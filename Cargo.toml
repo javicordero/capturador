@@ -1,0 +1,33 @@
+[package]
+name = "capturador"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+hot = ["rune/hot"]
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+
+# Cargo does not inherit [patch.crates-io] from dependencies; keep these on the same URL and rev as `rune`.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+
+[profile.rune-hot]
+inherits = "dev"
+debug = 0
+incremental = true
+
+[profile.rune-hot.package.png]
+opt-level = 3
+
+[profile.rune-hot.package.fdeflate]
+opt-level = 3
