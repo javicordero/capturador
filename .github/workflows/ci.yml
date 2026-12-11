@@ -1,0 +1,85 @@
+# CI for Capturador.
+#
+# The cross-check job only compiles on Linux/macOS: on non-Windows hosts
+# main.rs keeps a stub ("Fase 1 solo admite Windows.") on purpose until a real
+# Linux/macOS backend exists. Do not remove the stub in this phase; this job
+# just keeps the shared dependency tree compiling on those targets.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run on the same branch or PR cancels the previous one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows tests and checks
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        # rustup reads rust-toolchain.toml and installs the pinned channel.
+        run: rustup toolchain install
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Check tests
+        run: cargo check --locked --tests
+
+      - name: Check
+        run: cargo check --locked
+
+  cross-check:
+    name: Cross-check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        # Compile-time libraries needed by Rune/winit on Linux
+        # (see docs/swarm/reports/XPLAT-00-rune.md):
+        # - pkg-config: lets -sys build scripts locate wayland/xkbcommon.
+        # - libxkbcommon-dev: xkbcommon headers for winit's keyboard handling.
+        # - libwayland-dev: Wayland client headers for winit/sctk.
+        # No Vulkan or D-Bus -dev packages: this job only runs cargo check;
+        # Vulkan is loaded at runtime through ash/libloading and Rune's D-Bus
+        # stack (zbus) is pure Rust.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check
+        run: cargo check --locked
