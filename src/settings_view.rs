@@ -4151,8 +4151,7 @@ mod tests {
             }
         }
 
-        // Las filas vivas de Archivos se retraducen: tras el autoguardado la
-        // sección solo conserva la carpeta de datos.
+        // Las filas vivas de Archivos se retraducen al idioma de la vista.
         let en_files = SettingsView::model(
             &settings,
             &SettingsViewState::new(Section::Archivos).with_language(Lang::En),

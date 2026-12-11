@@ -39,8 +39,8 @@
 //!   [`naming::Template`] ya validada; si no, se copia el nombre del archivo
 //!   de origen. `naming` añade `.png` y rechaza plantillas inválidas.
 //! - La numeración de colisiones no es propia: [`with_suffix`] delega en
-//!   [`crate::batch::collision_name`], la regla única que también usan el
-//!   guardado del panel y el autoguardado.
+//!   [`crate::batch::collision_name`], la regla única que también usa el
+//!   guardado del panel.
 //! - [`SaveItem`] se construye desde `batch::Capture` en `ui.rs` (3 líneas, ver
 //!   el ejemplo de [`SaveItem`]).
 //!

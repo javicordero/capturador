@@ -31,7 +31,7 @@
 //! store. In particular, constructing a history root inside `Clipboard`, or in
 //! a directory containing/inside it, is rejected. A history root inside
 //! `%LOCALAPPDATA%\Capturador\Clipboard` can therefore never be opened. Files
-//! produced by `batch::save_one`, `batch::save_many`, autosave, or any other
+//! produced by `batch::save_one`, `batch::save_many`, or any other
 //! exporter are external exports: they are neither copied back implicitly nor
 //! removed. Unknown files inside the history root are preserved.
 //!

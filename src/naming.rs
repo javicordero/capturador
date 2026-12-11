@@ -5,7 +5,7 @@
         reason = "API de nombres completa: el binario usa una parte y las pruebas del módulo cubren el resto"
     )
 )]
-//! Autosave filename templates. The output is one Windows filename, never a path.
+//! Capture filename templates. The output is one Windows filename, never a path.
 //!
 //! A template is expanded strictly: every `{...}` field must be one of the
 //! documented variables ([`VARIABLES`]); unknown or malformed fields are an
@@ -167,9 +167,8 @@ pub fn example_preview() -> Result<String, String> {
 }
 
 /// A template that already produced a valid single file name for a
-/// representative capture. Building one lets Ajustes validate and preview a
-/// template once and hand it to [`crate::autosave::Destination`] without
-/// changing `Destination::new`'s signature.
+/// representative capture. Building one validates the template once, so
+/// callers can reuse it without re-parsing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Template(String);
 
