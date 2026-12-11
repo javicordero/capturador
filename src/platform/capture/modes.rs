@@ -2459,6 +2459,7 @@ mod tests {
     #[test]
     fn t4_dpi_awareness_check_is_fail_closed_in_all_five_modes() {
         let capture_src = production_source(include_str!("mod.rs"));
+        let overlay_src = production_source(include_str!("windows/overlay.rs"));
         let modes_src = production_source(include_str!("modes.rs"));
 
         assert_eq!(capture_src.matches("fn ensure_per_monitor_v2(").count(), 1);
@@ -2479,7 +2480,7 @@ mod tests {
         assert_eq!(capture_src.matches("DPI-aware por monitor").count(), 1);
         // Region propagates the error from `select_region_impl` too.
         assert_eq!(
-            capture_src
+            overlay_src
                 .matches("if let Err(error) = ensure_per_monitor_v2()")
                 .count(),
             1
@@ -2704,7 +2705,11 @@ mod tests {
         ];
         for source in [
             production_source(include_str!("mod.rs")),
+            production_source(include_str!("geometry.rs")),
+            production_source(include_str!("pixels.rs")),
             production_source(include_str!("modes.rs")),
+            production_source(include_str!("windows/gdi.rs")),
+            production_source(include_str!("windows/overlay.rs")),
         ] {
             for needle in needles {
                 assert!(
@@ -2759,6 +2764,12 @@ mod tests {
         let capture_src = production_source(include_str!("mod.rs"));
         let pixels_src = production_source(include_str!("pixels.rs"));
         let modes_src = production_source(include_str!("modes.rs"));
+        let overlay_src = production_source(include_str!("windows/overlay.rs"));
+        let geometry_src = production_source(include_str!("geometry.rs"));
+        assert_eq!(overlay_src.matches("fn crop_bgra_to_rgba(").count(), 0);
+        assert_eq!(geometry_src.matches("fn crop_bgra_to_rgba(").count(), 0);
+        assert_eq!(overlay_src.matches("fn crop_rgba(").count(), 0);
+        assert_eq!(geometry_src.matches("fn crop_rgba(").count(), 0);
         // Exactly one crop+conversion implementation in the capture code; this
         // module defines none and calls the parent's for its five modes. The
         // implementation lives in `pixels.rs`, so scan both production files.

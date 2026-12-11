@@ -363,6 +363,32 @@ mod tests {
 
     #[test]
     fn gdi_owners_do_not_leak_handles() {
+        // GDI object counts are process-wide: other tests running in parallel
+        // would make a zero-tolerance check flaky. Re-run this one test in an
+        // isolated child process (single test, one thread) and measure there.
+        if std::env::var_os("CAPTURADOR_GDI_LEAK_CHILD").is_some() {
+            measure_gdi_owners();
+            return;
+        }
+        let exe = std::env::current_exe().expect("test executable");
+        let output = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "platform::capture::windows::gdi::tests::gdi_owners_do_not_leak_handles",
+                "--test-threads=1",
+            ])
+            .env("CAPTURADOR_GDI_LEAK_CHILD", "1")
+            .output()
+            .expect("spawn isolated GDI probe");
+        assert!(
+            output.status.success(),
+            "isolated GDI probe failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn measure_gdi_owners() {
         // Warm-up: the first GDI use of the process may create one-time
         // bookkeeping objects. Measure the delta after that.
         {
@@ -387,19 +413,10 @@ mod tests {
             assert!(unsafe { buffer.ensure(8, 8) }.is_some());
             drop(buffer);
         }
-        // Other tests in the same process may hold GDI objects right now, so
-        // wait for them to finish. A real leak of ours would never go away.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let now = gdi_objects();
-            if now <= baseline {
-                return;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "GDI objects {now} > baseline {baseline}: leak"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        let after = gdi_objects();
+        assert_eq!(
+            after, baseline,
+            "GDI objects {after} != baseline {baseline}: leak"
+        );
     }
 }
