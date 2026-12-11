@@ -42,7 +42,9 @@ Take a screenshot, keep working, take another, and save everything when you're d
 
 ## Installation
 
-Capturador is in active development. There are no published releases or installers yet; build it from source.
+Capturador is in active development. A pre-release is available: [v0.1.0-rc1 on GitHub Releases](https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1). It is a preliminary release candidate for Windows x64, meant for testing the installer and the app, not a stable version. The Windows installer is unsigned, so SmartScreen (and some antivirus tools) may warn; verify the published SHA-256 checksum before running it.
+
+You can also build from source:
 
 ### Requirements
 

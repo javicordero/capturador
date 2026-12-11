@@ -42,7 +42,9 @@ Haz una captura, sigue trabajando, haz otra y guárdalo todo al terminar. Un ind
 
 ## Instalación
 
-Capturador está en desarrollo activo. Todavía no hay releases ni instaladores publicados; compílalo desde el código.
+Capturador está en desarrollo activo. Hay una pre-release disponible: [v0.1.0-rc1 en GitHub Releases](https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1). Es una release candidate preliminar para Windows x64, pensada para probar el instalador y la aplicación, no una versión estable. El instalador de Windows no está firmado, así que SmartScreen (y algunas herramientas antivirus) pueden avisar; verifica el checksum SHA-256 publicado antes de ejecutarlo.
+
+También puedes compilarlo desde el código:
 
 ### Requisitos
 
