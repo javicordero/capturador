@@ -39,13 +39,9 @@ use std::time::{Duration, Instant};
 
 use crate::preferences::PrintScreenChange;
 
-use windows_sys::Win32::{
-    Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS},
-    System::Registry::{
-        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD,
-        REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyW,
-        RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
-    },
+use crate::platform::{
+    RegistryError, RegistryHive, RegistryKey, delete_key as registry_delete_key,
+    delete_tree as registry_delete_tree,
 };
 
 const KEYBOARD_SUBKEY: &str = "Control Panel\\Keyboard";
@@ -210,7 +206,12 @@ pub fn policy() -> Policy {
 /// Restaura el valor previo **exacto**: si no existía, borra el valor; si
 /// existía, reescribe su mismo DWORD (nunca inventa un 1 ni un 0).
 pub fn restore(previous: Previous) -> Result<(), String> {
-    restore_at(HKEY_CURRENT_USER, KEYBOARD_SUBKEY, VALUE_NAME, previous)
+    restore_at(
+        RegistryHive::CurrentUser,
+        KEYBOARD_SUBKEY,
+        VALUE_NAME,
+        previous,
+    )
 }
 
 /// Texto de salida cuando la directiva de equipo retiene Impr Pant.
@@ -491,83 +492,53 @@ pub fn verify_state(state: &SnippingState) -> Verification {
 }
 
 fn read_user_value() -> Result<Option<u32>, String> {
-    read_dword(HKEY_CURRENT_USER, KEYBOARD_SUBKEY, VALUE_NAME)
+    read_dword(RegistryHive::CurrentUser, KEYBOARD_SUBKEY, VALUE_NAME)
 }
 
 fn read_policy_value() -> Result<Option<u32>, String> {
-    read_dword(HKEY_LOCAL_MACHINE, POLICY_SUBKEY, POLICY_NAME)
+    read_dword(RegistryHive::LocalMachine, POLICY_SUBKEY, POLICY_NAME)
 }
 
-/// Abre una clave y devuelve el código Win32 del fallo, sin interpretarlo.
-fn open_key_checked(root: HKEY, subkey: &str, access: u32) -> Result<Key, u32> {
-    let wide = wide(subkey);
-    let mut key: HKEY = std::ptr::null_mut();
-    // SAFETY: the subkey is NUL terminated and lives through the call; key is
-    // a valid out pointer.
-    let status = unsafe { RegOpenKeyExW(root, wide.as_ptr(), 0, access, &mut key) };
-    if status == ERROR_SUCCESS {
-        Ok(Key(key))
-    } else {
-        Err(status)
+/// Texto del código nativo para los mensajes existentes.
+fn status_text(error: RegistryError) -> String {
+    match error.code() {
+        Some(code) => code.to_string(),
+        None => format!("{error:?}"),
     }
 }
 
-fn open_key(root: HKEY, subkey: &str, access: u32) -> Result<Key, String> {
-    open_key_checked(root, subkey, access)
-        .map_err(|status| format!("no se pudo abrir el registro (código {status})"))
-}
-
-/// Traduce el par (código Win32, valor leído) a la semántica de lectura.
+/// Traduce el resultado de leer un DWORD a la semántica de lectura.
 ///
-/// `Ok(None)` solo cuando la clave o el valor no existen realmente
-/// (`ERROR_FILE_NOT_FOUND`/`ERROR_PATH_NOT_FOUND`): es lo único que se puede
-/// afirmar como «sin definir». Cualquier otro código (`ERROR_ACCESS_DENIED`,
-/// clave bloqueada, etc.) es un fallo de lectura y se devuelve como `Err`
-/// para que `classify` lo presente como `Unavailable`. Un `ERROR_SUCCESS`
-/// con `None` significa que el valor existe pero no es un DWORD válido.
-fn read_outcome(status: u32, value: Option<u32>) -> Result<Option<u32>, String> {
-    match status {
-        ERROR_SUCCESS => match value {
-            Some(value) => Ok(Some(value)),
-            None => Err("el valor de Impr Pant no es un DWORD".into()),
-        },
-        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
-        status => Err(format!(
-            "no se pudo leer el ajuste de Impr Pant (código {status}): \
-             puede ser un problema de acceso o de integridad de la clave"
+/// `Ok(None)` solo cuando la clave o el valor no existen realmente: es lo
+/// único que se puede afirmar como «sin definir». Cualquier otro fallo
+/// (acceso denegado, clave bloqueada, etc.) se devuelve como `Err` para que
+/// `classify` lo presente como `Unavailable`. Un valor existente que no es un
+/// DWORD válido tampoco es ausencia.
+fn read_outcome(value: Result<Option<u32>, RegistryError>) -> Result<Option<u32>, String> {
+    match value {
+        Ok(value) => Ok(value),
+        Err(RegistryError::NotFound | RegistryError::PathNotFound) => Ok(None),
+        Err(RegistryError::WrongType) => Err("el valor de Impr Pant no es un DWORD".into()),
+        Err(error) => Err(format!(
+            "no se pudo leer el ajuste de Impr Pant (código {}): \
+             puede ser un problema de acceso o de integridad de la clave",
+            status_text(error)
         )),
     }
 }
 
-fn read_dword(root: HKEY, subkey: &str, name: &str) -> Result<Option<u32>, String> {
-    let key = match open_key_checked(root, subkey, KEY_QUERY_VALUE) {
+fn read_dword(hive: RegistryHive, subkey: &str, name: &str) -> Result<Option<u32>, String> {
+    let key = match RegistryKey::open_query(hive, subkey) {
         Ok(key) => key,
         // Solo «no existe» se convierte en ausencia; el resto es un fallo real.
-        Err(status) => return read_outcome(status, None),
+        Err(error) => return read_outcome(Err(error)),
     };
-    read_dword_value(key.0, name)
+    read_dword_value(&key, name)
 }
 
 /// Igual que `read_dword` sobre una clave ya abierta.
-fn read_dword_value(key: HKEY, name: &str) -> Result<Option<u32>, String> {
-    let wide = wide(name);
-    let mut data = 0_u32;
-    let mut size = std::mem::size_of::<u32>() as u32;
-    let mut kind = 0_u32;
-    // SAFETY: data/size/kind are valid out buffers for a DWORD and the name is
-    // NUL terminated.
-    let status = unsafe {
-        RegQueryValueExW(
-            key,
-            wide.as_ptr(),
-            std::ptr::null(),
-            &mut kind,
-            (&mut data as *mut u32).cast(),
-            &mut size,
-        )
-    };
-    let value = (status == ERROR_SUCCESS && kind == REG_DWORD && size >= 4).then_some(data);
-    read_outcome(status, value)
+fn read_dword_value(key: &RegistryKey, name: &str) -> Result<Option<u32>, String> {
+    read_outcome(key.read_dword(name))
 }
 
 /// Captura el valor previo de una ubicación arbitraria, sin escribir.
@@ -575,90 +546,80 @@ fn read_dword_value(key: HKEY, name: &str) -> Result<Option<u32>, String> {
 /// La subclave es un parámetro para que las pruebas usen una clave temporal
 /// propia en vez del ajuste real del usuario.
 #[cfg(test)]
-fn capture_previous_at(root: HKEY, subkey: &str, name: &str) -> Result<Previous, String> {
-    Ok(match read_dword(root, subkey, name)? {
+fn capture_previous_at(hive: RegistryHive, subkey: &str, name: &str) -> Result<Previous, String> {
+    Ok(match read_dword(hive, subkey, name)? {
         Some(value) => Previous::Value(value),
         None => Previous::Missing,
     })
 }
 
-fn write_dword(root: HKEY, subkey: &str, name: &str, value: u32) -> Result<(), String> {
-    let key = open_key(root, subkey, KEY_SET_VALUE)?;
-    write_dword_value(key.0, name, value)
+fn write_dword(hive: RegistryHive, subkey: &str, name: &str, value: u32) -> Result<(), String> {
+    let key = RegistryKey::open_write(hive, subkey).map_err(|error| {
+        format!(
+            "no se pudo abrir el registro (código {})",
+            status_text(error)
+        )
+    })?;
+    write_dword_value(&key, name, value)
 }
 
 /// Igual que `write_dword` sobre una clave ya abierta.
-fn write_dword_value(key: HKEY, name: &str, value: u32) -> Result<(), String> {
-    let wide = wide(name);
-    let data = value.to_le_bytes();
-    // SAFETY: the name and 4-byte buffer are valid for the call.
-    let status = unsafe {
-        RegSetValueExW(
-            key,
-            wide.as_ptr(),
-            0,
-            REG_DWORD,
-            data.as_ptr(),
-            data.len() as u32,
+fn write_dword_value(key: &RegistryKey, name: &str, value: u32) -> Result<(), String> {
+    key.write_dword(name, value).map_err(|error| {
+        format!(
+            "no se pudo escribir el ajuste (código {})",
+            status_text(error)
         )
-    };
-    if status == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(format!("no se pudo escribir el ajuste (código {status})"))
-    }
+    })
 }
 
-fn delete_dword(root: HKEY, subkey: &str, name: &str) -> Result<(), String> {
-    let key = match open_key_checked(root, subkey, KEY_SET_VALUE) {
+fn delete_dword(hive: RegistryHive, subkey: &str, name: &str) -> Result<(), String> {
+    let key = match RegistryKey::open_write(hive, subkey) {
         Ok(key) => key,
         // Sin clave no hay valor que borrar: revertir «no existía» es
         // idempotente.
-        Err(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) => return Ok(()),
-        Err(status) => return Err(format!("no se pudo abrir el registro (código {status})")),
+        Err(RegistryError::NotFound | RegistryError::PathNotFound) => return Ok(()),
+        Err(error) => {
+            return Err(format!(
+                "no se pudo abrir el registro (código {})",
+                status_text(error)
+            ));
+        }
     };
-    delete_value(key.0, name)
+    delete_value(&key, name)
 }
 
 /// Borra un valor de una clave abierta; ausente no es error.
-fn delete_value(key: HKEY, name: &str) -> Result<(), String> {
-    let wide = wide(name);
-    // SAFETY: the NUL-terminated name is valid for the call.
-    let status = unsafe { RegDeleteValueW(key, wide.as_ptr()) };
-    // ERROR_FILE_NOT_FOUND: el valor ya no existe, mismo resultado.
-    if status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND {
-        Ok(())
-    } else {
-        Err(format!("no se pudo borrar el ajuste (código {status})"))
-    }
+fn delete_value(key: &RegistryKey, name: &str) -> Result<(), String> {
+    key.delete_value(name).map_err(|error| {
+        format!(
+            "no se pudo borrar el ajuste (código {})",
+            status_text(error)
+        )
+    })
 }
 
-fn restore_at(root: HKEY, subkey: &str, name: &str, previous: Previous) -> Result<(), String> {
+fn restore_at(
+    hive: RegistryHive,
+    subkey: &str,
+    name: &str,
+    previous: Previous,
+) -> Result<(), String> {
     match previous {
-        Previous::Missing => delete_dword(root, subkey, name),
-        Previous::Value(value) => write_dword(root, subkey, name, value),
+        Previous::Missing => delete_dword(hive, subkey, name),
+        Previous::Value(value) => write_dword(hive, subkey, name, value),
     }
 }
 
 #[cfg(test)]
-fn disable_keeping_previous_at(root: HKEY, subkey: &str, name: &str) -> Result<Previous, String> {
-    let previous = capture_previous_at(root, subkey, name)?;
-    write_dword(root, subkey, name, 0)?;
+fn disable_keeping_previous_at(
+    hive: RegistryHive,
+    subkey: &str,
+    name: &str,
+) -> Result<Previous, String> {
+    let previous = capture_previous_at(hive, subkey, name)?;
+    write_dword(hive, subkey, name, 0)?;
     Ok(previous)
-}
-
-fn wide(value: &str) -> Vec<u16> {
-    value.encode_utf16().chain([0]).collect()
-}
-
-struct Key(HKEY);
-impl Drop for Key {
-    fn drop(&mut self) {
-        // SAFETY: key was opened by open_key and is closed once.
-        unsafe {
-            RegCloseKey(self.0);
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -816,17 +777,17 @@ pub enum Reconcile {
 
 /// Lee el registro canónico. `Ok(None)` = no hay registro.
 pub fn read_record() -> Result<Option<Record>, String> {
-    read_record_at(HKEY_CURRENT_USER, RECORD_SUBKEY)
+    read_record_at(RegistryHive::CurrentUser, RECORD_SUBKEY)
 }
 
 /// Escribe (crea o reemplaza) el registro canónico completo.
 pub fn write_record(record: &Record) -> Result<(), String> {
-    write_record_at(HKEY_CURRENT_USER, RECORD_SUBKEY, record)
+    write_record_at(RegistryHive::CurrentUser, RECORD_SUBKEY, record)
 }
 
 /// Borra el registro canónico; que no exista no es error.
 pub fn clear_record() -> Result<(), String> {
-    clear_record_at(HKEY_CURRENT_USER, RECORD_SUBKEY)
+    clear_record_at(RegistryHive::CurrentUser, RECORD_SUBKEY)
 }
 
 impl Previous {
@@ -1122,16 +1083,21 @@ impl Backend for WindowsBackend {
         clear_record()
     }
     fn write_current(&mut self, value: u32) -> Result<(), String> {
-        write_dword(HKEY_CURRENT_USER, KEYBOARD_SUBKEY, VALUE_NAME, value)
+        write_dword(
+            RegistryHive::CurrentUser,
+            KEYBOARD_SUBKEY,
+            VALUE_NAME,
+            value,
+        )
     }
     fn restore_current(&mut self, previous: Previous) -> Result<(), String> {
         restore(previous)
     }
     fn read_legacy_installer(&self) -> Result<Option<LegacyInstallerBackup>, String> {
-        read_legacy_installer_at(HKEY_CURRENT_USER, LEGACY_INSTALLER_SUBKEY)
+        read_legacy_installer_at(RegistryHive::CurrentUser, LEGACY_INSTALLER_SUBKEY)
     }
     fn clear_legacy_installer(&mut self) -> Result<(), String> {
-        clear_record_at(HKEY_CURRENT_USER, LEGACY_INSTALLER_SUBKEY)
+        clear_record_at(RegistryHive::CurrentUser, LEGACY_INSTALLER_SUBKEY)
     }
 }
 
@@ -1478,32 +1444,33 @@ pub fn reconcile<B: Backend + ?Sized>(
 }
 
 fn read_legacy_installer_at(
-    root: HKEY,
+    hive: RegistryHive,
     subkey: &str,
 ) -> Result<Option<LegacyInstallerBackup>, String> {
-    let was_present = read_dword(root, subkey, "WasPresent")?;
-    let previous = read_dword(root, subkey, "PreviousValue")?;
+    let was_present = read_dword(hive, subkey, "WasPresent")?;
+    let previous = read_dword(hive, subkey, "PreviousValue")?;
     LegacyInstallerBackup::from_values(was_present, previous)
 }
 
-fn read_record_at(root: HKEY, subkey: &str) -> Result<Option<Record>, String> {
-    let key = match open_key_checked(root, subkey, KEY_QUERY_VALUE) {
+fn read_record_at(hive: RegistryHive, subkey: &str) -> Result<Option<Record>, String> {
+    let key = match RegistryKey::open_query(hive, subkey) {
         Ok(key) => key,
-        Err(ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND) => return Ok(None),
-        Err(status) => {
+        Err(RegistryError::NotFound | RegistryError::PathNotFound) => return Ok(None),
+        Err(error) => {
             return Err(format!(
-                "no se pudo abrir el registro de Impr Pant (código {status})"
+                "no se pudo abrir el registro de Impr Pant (código {})",
+                status_text(error)
             ));
         }
     };
-    let schema = read_dword_value(key.0, "Schema")?;
-    let active = read_dword_value(key.0, "Active")?;
-    let was_present = read_dword_value(key.0, "WasPresent")?;
-    let previous = read_dword_value(key.0, "PreviousValue")?;
-    let written = read_dword_value(key.0, "WrittenValue")?;
-    let origin = read_string_value(key.0, "Origin")?;
-    let changed_at = read_dword_value(key.0, "ChangedAt")?;
-    let last_change = read_string_value(key.0, "LastChange")?;
+    let schema = read_dword_value(&key, "Schema")?;
+    let active = read_dword_value(&key, "Active")?;
+    let was_present = read_dword_value(&key, "WasPresent")?;
+    let previous = read_dword_value(&key, "PreviousValue")?;
+    let written = read_dword_value(&key, "WrittenValue")?;
+    let origin = read_string_value(&key, "Origin")?;
+    let changed_at = read_dword_value(&key, "ChangedAt")?;
+    let last_change = read_string_value(&key, "LastChange")?;
 
     let Some(schema) = schema else {
         let empty = active.is_none()
@@ -1545,157 +1512,75 @@ fn read_record_at(root: HKEY, subkey: &str) -> Result<Option<Record>, String> {
     }))
 }
 
-fn write_record_at(root: HKEY, subkey: &str, record: &Record) -> Result<(), String> {
-    let key = create_key_for_write(root, subkey)?;
-    write_dword_value(key.0, "Schema", RECORD_SCHEMA)?;
-    write_dword_value(key.0, "Active", record.active as u32)?;
+fn write_record_at(hive: RegistryHive, subkey: &str, record: &Record) -> Result<(), String> {
+    let key = RegistryKey::create(hive, subkey).map_err(|error| {
+        format!(
+            "no se pudo crear el registro de Impr Pant (código {})",
+            status_text(error)
+        )
+    })?;
+    write_dword_value(&key, "Schema", RECORD_SCHEMA)?;
+    write_dword_value(&key, "Active", record.active as u32)?;
     match record.previous {
         Previous::Value(value) => {
-            write_dword_value(key.0, "WasPresent", 1)?;
-            write_dword_value(key.0, "PreviousValue", value)?;
+            write_dword_value(&key, "WasPresent", 1)?;
+            write_dword_value(&key, "PreviousValue", value)?;
         }
         Previous::Missing => {
-            write_dword_value(key.0, "WasPresent", 0)?;
-            delete_value(key.0, "PreviousValue")?;
+            write_dword_value(&key, "WasPresent", 0)?;
+            delete_value(&key, "PreviousValue")?;
         }
     }
-    write_dword_value(key.0, "WrittenValue", record.written)?;
+    write_dword_value(&key, "WrittenValue", record.written)?;
     match record.origin {
-        Some(origin) => write_string_value(key.0, "Origin", origin.as_str())?,
-        None => delete_value(key.0, "Origin")?,
+        Some(origin) => write_string_value(&key, "Origin", origin.as_str())?,
+        None => delete_value(&key, "Origin")?,
     }
     match record.changed_at {
-        Some(at) => write_dword_value(key.0, "ChangedAt", u32::try_from(at).unwrap_or(u32::MAX))?,
-        None => delete_value(key.0, "ChangedAt")?,
+        Some(at) => write_dword_value(&key, "ChangedAt", u32::try_from(at).unwrap_or(u32::MAX))?,
+        None => delete_value(&key, "ChangedAt")?,
     }
     match record.last_change {
-        Some(change) => write_string_value(key.0, "LastChange", change.as_str())?,
-        None => delete_value(key.0, "LastChange")?,
+        Some(change) => write_string_value(&key, "LastChange", change.as_str())?,
+        None => delete_value(&key, "LastChange")?,
     }
     Ok(())
 }
 
-fn clear_record_at(root: HKEY, subkey: &str) -> Result<(), String> {
-    let wide = wide(subkey);
-    // SAFETY: the subkey is NUL terminated and lives through the call.
-    let status = unsafe { RegDeleteTreeW(root, wide.as_ptr()) };
-    if status != ERROR_SUCCESS && status != ERROR_FILE_NOT_FOUND && status != ERROR_PATH_NOT_FOUND {
-        return Err(format!(
-            "no se pudo limpiar el registro de Impr Pant (código {status})"
-        ));
-    }
-    // SAFETY: same NUL-terminated subkey.
-    let status = unsafe { RegDeleteKeyW(root, wide.as_ptr()) };
-    match status {
-        ERROR_SUCCESS | ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(()),
-        status => Err(format!(
-            "no se pudo borrar la clave del registro de Impr Pant (código {status})"
-        )),
-    }
-}
-
-fn create_key_for_write(root: HKEY, subkey: &str) -> Result<Key, String> {
-    let wide = wide(subkey);
-    let mut key: HKEY = std::ptr::null_mut();
-    let mut disposition = 0_u32;
-    // SAFETY: the subkey is NUL terminated and lives through the call; key and
-    // disposition are valid out pointers.
-    let status = unsafe {
-        RegCreateKeyExW(
-            root,
-            wide.as_ptr(),
-            0,
-            std::ptr::null(),
-            REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
-            std::ptr::null(),
-            &mut key,
-            &mut disposition,
+fn clear_record_at(hive: RegistryHive, subkey: &str) -> Result<(), String> {
+    registry_delete_tree(hive, subkey).map_err(|error| {
+        format!(
+            "no se pudo limpiar el registro de Impr Pant (código {})",
+            status_text(error)
         )
-    };
-    if status == ERROR_SUCCESS {
-        Ok(Key(key))
-    } else {
-        Err(format!(
-            "no se pudo crear el registro de Impr Pant (código {status})"
-        ))
-    }
+    })?;
+    registry_delete_key(hive, subkey).map_err(|error| {
+        format!(
+            "no se pudo borrar la clave del registro de Impr Pant (código {})",
+            status_text(error)
+        )
+    })
 }
 
 /// Lee un valor SZ de una clave abierta. Un tipo inesperado se ignora
 /// (los campos de texto del registro son informativos), pero un fallo real
 /// de lectura se propaga.
-fn read_string_value(key: HKEY, name: &str) -> Result<Option<String>, String> {
-    let wide = wide(name);
-    let mut kind = 0_u32;
-    let mut size = 0_u32;
-    // SAFETY: kind/size are valid out pointers; a null data pointer asks for
-    // the size only.
-    let status = unsafe {
-        RegQueryValueExW(
-            key,
-            wide.as_ptr(),
-            std::ptr::null(),
-            &mut kind,
-            std::ptr::null_mut(),
-            &mut size,
+fn read_string_value(key: &RegistryKey, name: &str) -> Result<Option<String>, String> {
+    key.read_string(name).map_err(|error| {
+        format!(
+            "no se pudo leer el registro de Impr Pant (código {})",
+            status_text(error)
         )
-    };
-    if status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND {
-        return Ok(None);
-    }
-    if status != ERROR_SUCCESS {
-        return Err(format!(
-            "no se pudo leer el registro de Impr Pant (código {status})"
-        ));
-    }
-    if kind != REG_SZ {
-        return Ok(None);
-    }
-    let mut data = vec![0_u16; (size as usize / 2) + 1];
-    let mut read = size;
-    // SAFETY: data is large enough for `read` bytes plus the extra u16.
-    let status = unsafe {
-        RegQueryValueExW(
-            key,
-            wide.as_ptr(),
-            std::ptr::null(),
-            &mut kind,
-            data.as_mut_ptr().cast(),
-            &mut read,
-        )
-    };
-    if status != ERROR_SUCCESS {
-        return Err(format!(
-            "no se pudo leer el registro de Impr Pant (código {status})"
-        ));
-    }
-    let len = (read as usize / 2).min(data.len());
-    let text = String::from_utf16_lossy(&data[..len]);
-    Ok(Some(text.trim_end_matches('\0').to_string()))
+    })
 }
 
-fn write_string_value(key: HKEY, name: &str, value: &str) -> Result<(), String> {
-    let wide_name = wide(name);
-    let wide_value = wide(value);
-    // SAFETY: name and value are NUL terminated and live through the call.
-    let status = unsafe {
-        RegSetValueExW(
-            key,
-            wide_name.as_ptr(),
-            0,
-            REG_SZ,
-            wide_value.as_ptr().cast(),
-            (wide_value.len() * 2) as u32,
+fn write_string_value(key: &RegistryKey, name: &str, value: &str) -> Result<(), String> {
+    key.write_string(name, value).map_err(|error| {
+        format!(
+            "no se pudo escribir el registro de Impr Pant (código {})",
+            status_text(error)
         )
-    };
-    if status == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(format!(
-            "no se pudo escribir el registro de Impr Pant (código {status})"
-        ))
-    }
+    })
 }
 
 #[cfg(test)]
@@ -1704,12 +1589,6 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Mutex, MutexGuard};
     use std::time::{SystemTime, UNIX_EPOCH};
-
-    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
-    use windows_sys::Win32::System::Registry::{
-        KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCreateKeyExW, RegDeleteKeyW,
-        RegDeleteTreeW,
-    };
 
     #[test]
     fn missing_and_one_need_the_fix_zero_does_not() {
@@ -1943,27 +1822,27 @@ mod tests {
 
     #[test]
     fn read_outcome_only_maps_real_absence_to_none() {
-        assert_eq!(read_outcome(ERROR_SUCCESS, Some(1)), Ok(Some(1)));
+        assert_eq!(read_outcome(Ok(Some(1))), Ok(Some(1)));
         assert_eq!(
-            read_outcome(ERROR_FILE_NOT_FOUND, None),
+            read_outcome(Err(RegistryError::NotFound)),
             Ok(None),
             "clave inexistente = valor sin definir"
         );
-        assert_eq!(read_outcome(ERROR_PATH_NOT_FOUND, None), Ok(None));
+        assert_eq!(read_outcome(Err(RegistryError::PathNotFound)), Ok(None));
 
-        let denied = read_outcome(ERROR_ACCESS_DENIED, None);
+        let denied = read_outcome(Err(RegistryError::AccessDenied));
         assert!(
             denied.is_err(),
             "acceso denegado no puede presentarse como ausencia"
         );
         assert!(matches!(classify(denied), SnippingState::Unavailable(_)));
 
-        let other = read_outcome(87, None); // ERROR_INVALID_PARAMETER
+        let other = read_outcome(Err(RegistryError::Code(87))); // ERROR_INVALID_PARAMETER
         assert!(other.is_err());
         assert!(matches!(classify(other), SnippingState::Unavailable(_)));
 
-        // Éxito sin DWORD válido tampoco es ausencia.
-        assert!(read_outcome(ERROR_SUCCESS, None).is_err());
+        // Un valor existente que no es un DWORD válido tampoco es ausencia.
+        assert!(read_outcome(Err(RegistryError::WrongType)).is_err());
     }
 
     #[test]
@@ -2025,8 +1904,8 @@ mod tests {
                 .expect("reloj del sistema")
                 .as_nanos();
             let path = format!("{TEST_ROOT}\\{}-{nanos:x}-{unique:x}", std::process::id());
-            create_key(HKEY_CURRENT_USER, TEST_ROOT).expect("clave padre temporal");
-            create_key(HKEY_CURRENT_USER, &path).expect("clave temporal");
+            create_key(RegistryHive::CurrentUser, TEST_ROOT).expect("clave padre temporal");
+            create_key(RegistryHive::CurrentUser, &path).expect("clave temporal");
             Self {
                 path,
                 _guard: guard,
@@ -2042,69 +1921,29 @@ mod tests {
         fn drop(&mut self) {
             // Solo el subárbol único de esta prueba y, si quedó vacía, la
             // clave padre. La clave real de Impr Pant no se toca nunca.
-            let _ = delete_tree(HKEY_CURRENT_USER, &self.path);
-            let _ = delete_key(HKEY_CURRENT_USER, &self.path);
-            let _ = delete_key(HKEY_CURRENT_USER, TEST_ROOT);
+            let _ = delete_tree(RegistryHive::CurrentUser, &self.path);
+            let _ = delete_key(RegistryHive::CurrentUser, &self.path);
+            let _ = delete_key(RegistryHive::CurrentUser, TEST_ROOT);
         }
     }
 
-    fn create_key(root: HKEY, subkey: &str) -> Result<(), u32> {
-        let wide = wide(subkey);
-        let mut key: HKEY = std::ptr::null_mut();
-        let mut disposition = 0;
-        // SAFETY: the subkey is NUL terminated and lives through the call;
-        // key/disposition are valid out pointers.
-        let status = unsafe {
-            RegCreateKeyExW(
-                root,
-                wide.as_ptr(),
-                0,
-                std::ptr::null(),
-                REG_OPTION_NON_VOLATILE,
-                KEY_READ | KEY_WRITE,
-                std::ptr::null(),
-                &mut key,
-                &mut disposition,
-            )
-        };
-        if status == ERROR_SUCCESS {
-            // SAFETY: key was created/opened by the call above and is closed once.
-            unsafe { RegCloseKey(key) };
-            Ok(())
-        } else {
-            Err(status)
-        }
+    fn create_key(hive: RegistryHive, subkey: &str) -> Result<(), RegistryError> {
+        RegistryKey::create(hive, subkey).map(|_| ())
     }
 
-    fn delete_key(root: HKEY, subkey: &str) -> u32 {
-        let wide = wide(subkey);
-        // SAFETY: the subkey is NUL terminated and lives through the call.
-        unsafe { RegDeleteKeyW(root, wide.as_ptr()) }
+    fn delete_key(hive: RegistryHive, subkey: &str) -> Result<(), RegistryError> {
+        crate::platform::delete_key(hive, subkey)
     }
 
-    fn delete_tree(root: HKEY, subkey: &str) -> u32 {
-        let wide = wide(subkey);
-        // SAFETY: the subkey is NUL terminated and lives through the call.
-        unsafe { RegDeleteTreeW(root, wide.as_ptr()) }
+    fn delete_tree(hive: RegistryHive, subkey: &str) -> Result<(), RegistryError> {
+        crate::platform::delete_tree(hive, subkey)
     }
 
     /// Escribe un valor REG_SZ en la clave temporal (solo pruebas).
-    fn write_string(root: HKEY, subkey: &str, name: &str, value: &str) {
-        let key = open_key(root, subkey, KEY_SET_VALUE).expect("abrir clave temporal");
-        let wide_name = wide(name);
-        let wide_value = wide(value);
-        // SAFETY: the name and NUL-terminated value are valid for the call.
-        let status = unsafe {
-            RegSetValueExW(
-                key.0,
-                wide_name.as_ptr(),
-                0,
-                REG_SZ,
-                wide_value.as_ptr().cast(),
-                (wide_value.len() * 2) as u32,
-            )
-        };
-        assert_eq!(status, ERROR_SUCCESS, "escribir valor de prueba REG_SZ");
+    fn write_string(hive: RegistryHive, subkey: &str, name: &str, value: &str) {
+        let key = RegistryKey::open_write(hive, subkey).expect("abrir clave temporal");
+        key.write_string(name, value)
+            .expect("escribir valor de prueba REG_SZ");
     }
 
     /// Ciclo completo en una clave temporal: fija el valor inicial (si lo
@@ -2114,13 +1953,14 @@ mod tests {
         let key = TempKey::new();
         let path = key.path();
         if let Some(value) = initial {
-            write_dword(HKEY_CURRENT_USER, path, VALUE_NAME, value).expect("valor inicial");
+            write_dword(RegistryHive::CurrentUser, path, VALUE_NAME, value).expect("valor inicial");
         }
-        let previous = disable_keeping_previous_at(HKEY_CURRENT_USER, path, VALUE_NAME)
+        let previous = disable_keeping_previous_at(RegistryHive::CurrentUser, path, VALUE_NAME)
             .expect("capturar y escribir 0");
-        let during = read_dword(HKEY_CURRENT_USER, path, VALUE_NAME).expect("lectura intermedia");
-        restore_at(HKEY_CURRENT_USER, path, VALUE_NAME, previous).expect("revertir");
-        let after = read_dword(HKEY_CURRENT_USER, path, VALUE_NAME).expect("lectura final");
+        let during =
+            read_dword(RegistryHive::CurrentUser, path, VALUE_NAME).expect("lectura intermedia");
+        restore_at(RegistryHive::CurrentUser, path, VALUE_NAME, previous).expect("revertir");
+        let after = read_dword(RegistryHive::CurrentUser, path, VALUE_NAME).expect("lectura final");
         (previous, during, after)
     }
 
@@ -2129,23 +1969,33 @@ mod tests {
         let key = TempKey::new();
         let path = key.path();
         assert_eq!(
-            read_dword(HKEY_CURRENT_USER, path, VALUE_NAME),
+            read_dword(RegistryHive::CurrentUser, path, VALUE_NAME),
             Ok(None),
             "ausente"
         );
-        write_dword(HKEY_CURRENT_USER, path, VALUE_NAME, 1).expect("escribir 1");
-        assert_eq!(read_dword(HKEY_CURRENT_USER, path, VALUE_NAME), Ok(Some(1)));
-        write_dword(HKEY_CURRENT_USER, path, VALUE_NAME, 0).expect("escribir 0");
-        assert_eq!(read_dword(HKEY_CURRENT_USER, path, VALUE_NAME), Ok(Some(0)));
-        write_dword(HKEY_CURRENT_USER, path, VALUE_NAME, 7).expect("escribir 7");
+        write_dword(RegistryHive::CurrentUser, path, VALUE_NAME, 1).expect("escribir 1");
         assert_eq!(
-            read_dword(HKEY_CURRENT_USER, path, VALUE_NAME),
+            read_dword(RegistryHive::CurrentUser, path, VALUE_NAME),
+            Ok(Some(1))
+        );
+        write_dword(RegistryHive::CurrentUser, path, VALUE_NAME, 0).expect("escribir 0");
+        assert_eq!(
+            read_dword(RegistryHive::CurrentUser, path, VALUE_NAME),
+            Ok(Some(0))
+        );
+        write_dword(RegistryHive::CurrentUser, path, VALUE_NAME, 7).expect("escribir 7");
+        assert_eq!(
+            read_dword(RegistryHive::CurrentUser, path, VALUE_NAME),
             Ok(Some(7)),
             "otro valor no se confunde con 1"
         );
-        delete_dword(HKEY_CURRENT_USER, path, VALUE_NAME).expect("borrar");
-        assert_eq!(read_dword(HKEY_CURRENT_USER, path, VALUE_NAME), Ok(None));
-        delete_dword(HKEY_CURRENT_USER, path, VALUE_NAME).expect("borrar dos veces es idempotente");
+        delete_dword(RegistryHive::CurrentUser, path, VALUE_NAME).expect("borrar");
+        assert_eq!(
+            read_dword(RegistryHive::CurrentUser, path, VALUE_NAME),
+            Ok(None)
+        );
+        delete_dword(RegistryHive::CurrentUser, path, VALUE_NAME)
+            .expect("borrar dos veces es idempotente");
     }
 
     #[test]
@@ -2173,19 +2023,27 @@ mod tests {
 
     #[test]
     fn temporary_key_operations_never_touch_the_real_setting() {
-        // Lectura (nunca escritura) del ajuste real, antes y después.
-        let before = read_user_value();
+        // Todas las operaciones reciben una ruta temporal bajo TEST_ROOT: el
+        // ajuste real de Impr Pant no se consulta ni se escribe en pruebas.
         let key = TempKey::new();
-        let path = key.path();
-        write_dword(HKEY_CURRENT_USER, path, VALUE_NAME, 1).expect("escribir 1 temporal");
-        let previous = disable_keeping_previous_at(HKEY_CURRENT_USER, path, VALUE_NAME)
+        let path = key.path().to_owned();
+        assert!(path.starts_with(TEST_ROOT));
+        write_dword(RegistryHive::CurrentUser, &path, VALUE_NAME, 1).expect("escribir 1 temporal");
+        let previous = disable_keeping_previous_at(RegistryHive::CurrentUser, &path, VALUE_NAME)
             .expect("capturar y escribir 0 temporal");
         assert_eq!(previous, Previous::Value(1));
-        restore_at(HKEY_CURRENT_USER, path, VALUE_NAME, previous).expect("revertir temporal");
-        assert_eq!(read_dword(HKEY_CURRENT_USER, path, VALUE_NAME), Ok(Some(1)));
+        restore_at(RegistryHive::CurrentUser, &path, VALUE_NAME, previous)
+            .expect("revertir temporal");
+        assert_eq!(
+            read_dword(RegistryHive::CurrentUser, &path, VALUE_NAME),
+            Ok(Some(1))
+        );
         drop(key);
-        let after = read_user_value();
-        assert_eq!(before, after, "el ajuste real de Impr Pant no cambia");
+        assert_eq!(
+            read_dword(RegistryHive::CurrentUser, &path, VALUE_NAME),
+            Ok(None),
+            "la clave temporal se limpia al soltarla"
+        );
     }
 
     /// Doble en memoria del registro para F3: ninguna prueba toca el HKCU real.
@@ -2689,7 +2547,7 @@ mod tests {
     fn record_roundtrips_and_clears_in_a_temporary_key() {
         let key = TempKey::new();
         let path = key.path();
-        assert_eq!(read_record_at(HKEY_CURRENT_USER, path), Ok(None));
+        assert_eq!(read_record_at(RegistryHive::CurrentUser, path), Ok(None));
 
         let records = [
             Record {
@@ -2718,17 +2576,17 @@ mod tests {
             },
         ];
         for record in records {
-            write_record_at(HKEY_CURRENT_USER, path, &record).expect("escribir registro");
+            write_record_at(RegistryHive::CurrentUser, path, &record).expect("escribir registro");
             assert_eq!(
-                read_record_at(HKEY_CURRENT_USER, path),
+                read_record_at(RegistryHive::CurrentUser, path),
                 Ok(Some(record)),
                 "el registro completo va y vuelve"
             );
         }
 
-        clear_record_at(HKEY_CURRENT_USER, path).expect("limpiar");
-        assert_eq!(read_record_at(HKEY_CURRENT_USER, path), Ok(None));
-        clear_record_at(HKEY_CURRENT_USER, path).expect("limpiar dos veces es idempotente");
+        clear_record_at(RegistryHive::CurrentUser, path).expect("limpiar");
+        assert_eq!(read_record_at(RegistryHive::CurrentUser, path), Ok(None));
+        clear_record_at(RegistryHive::CurrentUser, path).expect("limpiar dos veces es idempotente");
     }
 
     #[test]
@@ -2736,17 +2594,17 @@ mod tests {
         let key = TempKey::new();
         let path = key.path();
         assert_eq!(
-            read_record_at(HKEY_CURRENT_USER, path),
+            read_record_at(RegistryHive::CurrentUser, path),
             Ok(None),
             "clave vacía = sin registro"
         );
 
-        write_dword(HKEY_CURRENT_USER, path, "WasPresent", 0).expect("dato sin schema");
-        let error = read_record_at(HKEY_CURRENT_USER, path).unwrap_err();
+        write_dword(RegistryHive::CurrentUser, path, "WasPresent", 0).expect("dato sin schema");
+        let error = read_record_at(RegistryHive::CurrentUser, path).unwrap_err();
         assert!(error.contains("Schema"), "{error}");
 
-        write_dword(HKEY_CURRENT_USER, path, "Schema", 2).expect("schema futuro");
-        let error = read_record_at(HKEY_CURRENT_USER, path).unwrap_err();
+        write_dword(RegistryHive::CurrentUser, path, "Schema", 2).expect("schema futuro");
+        let error = read_record_at(RegistryHive::CurrentUser, path).unwrap_err();
         assert!(error.contains("no soportado"), "{error}");
     }
 
@@ -2754,9 +2612,9 @@ mod tests {
     fn record_rejects_was_present_without_previous() {
         let key = TempKey::new();
         let path = key.path();
-        write_dword(HKEY_CURRENT_USER, path, "Schema", 1).expect("schema");
-        write_dword(HKEY_CURRENT_USER, path, "WasPresent", 1).expect("was present");
-        let error = read_record_at(HKEY_CURRENT_USER, path).unwrap_err();
+        write_dword(RegistryHive::CurrentUser, path, "Schema", 1).expect("schema");
+        write_dword(RegistryHive::CurrentUser, path, "WasPresent", 1).expect("was present");
+        let error = read_record_at(RegistryHive::CurrentUser, path).unwrap_err();
         assert!(error.contains("PreviousValue"), "{error}");
     }
 
@@ -2764,8 +2622,8 @@ mod tests {
     fn record_defaults_written_and_active_when_absent() {
         let key = TempKey::new();
         let path = key.path();
-        write_dword(HKEY_CURRENT_USER, path, "Schema", 1).expect("schema");
-        let record = read_record_at(HKEY_CURRENT_USER, path)
+        write_dword(RegistryHive::CurrentUser, path, "Schema", 1).expect("schema");
+        let record = read_record_at(RegistryHive::CurrentUser, path)
             .expect("lectura")
             .expect("registro");
         assert!(!record.active, "Active ausente = 0");
@@ -2780,10 +2638,10 @@ mod tests {
     fn record_tolerates_unknown_origin_and_last_change() {
         let key = TempKey::new();
         let path = key.path();
-        write_dword(HKEY_CURRENT_USER, path, "Schema", 1).expect("schema");
-        write_string(HKEY_CURRENT_USER, path, "Origin", "version-futura");
-        write_string(HKEY_CURRENT_USER, path, "LastChange", "mismatch");
-        let record = read_record_at(HKEY_CURRENT_USER, path)
+        write_dword(RegistryHive::CurrentUser, path, "Schema", 1).expect("schema");
+        write_string(RegistryHive::CurrentUser, path, "Origin", "version-futura");
+        write_string(RegistryHive::CurrentUser, path, "LastChange", "mismatch");
+        let record = read_record_at(RegistryHive::CurrentUser, path)
             .expect("lectura")
             .expect("registro");
         assert_eq!(record.origin, None, "un origen desconocido no rompe");
@@ -2793,8 +2651,8 @@ mod tests {
         );
 
         // Un tipo inesperado en un campo informativo tampoco invalida el registro.
-        write_dword(HKEY_CURRENT_USER, path, "Origin", 7).expect("origin no textual");
-        let record = read_record_at(HKEY_CURRENT_USER, path)
+        write_dword(RegistryHive::CurrentUser, path, "Origin", 7).expect("origin no textual");
+        let record = read_record_at(RegistryHive::CurrentUser, path)
             .expect("lectura")
             .expect("registro");
         assert_eq!(record.origin, None);
@@ -2815,15 +2673,15 @@ mod tests {
         let path = key.path();
         let mut record = test_record(true, Previous::Value(1), 0);
         record.changed_at = Some(1_700_000_000);
-        write_record_at(HKEY_CURRENT_USER, path, &record).expect("escribir");
+        write_record_at(RegistryHive::CurrentUser, path, &record).expect("escribir");
         assert_eq!(
-            read_record_at(HKEY_CURRENT_USER, path).expect("leer"),
+            read_record_at(RegistryHive::CurrentUser, path).expect("leer"),
             Some(record.clone())
         );
 
         record.changed_at = Some(u32::MAX as u64 + 1);
-        write_record_at(HKEY_CURRENT_USER, path, &record).expect("escribir");
-        let read = read_record_at(HKEY_CURRENT_USER, path)
+        write_record_at(RegistryHive::CurrentUser, path, &record).expect("escribir");
+        let read = read_record_at(RegistryHive::CurrentUser, path)
             .expect("leer")
             .expect("registro");
         assert_eq!(read.changed_at, Some(u32::MAX as u64), "se satura al DWORD");
