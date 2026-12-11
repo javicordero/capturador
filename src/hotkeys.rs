@@ -1630,9 +1630,9 @@ mod tests {
     fn plan_batch_reserves_names_without_disk() {
         let set = occupied(&["y.png"]);
         let sources = vec![
-            PathBuf::from("in\\x.png"),
-            PathBuf::from("in\\x.png"),
-            PathBuf::from("in\\y.png"),
+            PathBuf::from("in/x.png"),
+            PathBuf::from("in/x.png"),
+            PathBuf::from("in/y.png"),
         ];
         let plan = plan_batch(&dir(), &sources, exists_in(&set));
         assert!(plan.failures.is_empty());
@@ -1658,7 +1658,7 @@ mod tests {
     // 20
     #[test]
     fn plan_batch_reports_bad_sources_without_aborting() {
-        let sources = vec![PathBuf::from("in\\ok.png"), PathBuf::from("")];
+        let sources = vec![PathBuf::from("in/ok.png"), PathBuf::from("")];
         let set = occupied(&[]);
         let plan = plan_batch(&dir(), &sources, exists_in(&set));
         assert_eq!(plan.items.len(), 1);
@@ -1671,7 +1671,7 @@ mod tests {
     // 21
     #[test]
     fn large_batch_produces_unique_names() {
-        let sources = vec![PathBuf::from("in\\captura.png"); 1_000];
+        let sources = vec![PathBuf::from("in/captura.png"); 1_000];
         let set = occupied(&[]);
         let plan = plan_batch(&dir(), &sources, exists_in(&set));
         assert!(plan.failures.is_empty());
@@ -1692,9 +1692,9 @@ mod tests {
     #[test]
     fn save_outcome_tracks_failures_renames_and_cancellation() {
         let mut outcome = SaveOutcome::new();
-        outcome.record_saved("in\\a.png", "out\\a.png");
-        outcome.record_saved("in\\b.png", "out\\b (1).png");
-        outcome.record_failure("in\\c.png", "bloqueado");
+        outcome.record_saved("in/a.png", "out/a.png");
+        outcome.record_saved("in/b.png", "out/b (1).png");
+        outcome.record_failure("in/c.png", "bloqueado");
         assert_eq!(outcome.attempted(), 3);
         assert_eq!(outcome.saved.len(), 2);
         assert_eq!(outcome.failures.len(), 1);
