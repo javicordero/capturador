@@ -307,18 +307,18 @@ impl Store {
     /// el destino de historial permanece intacto y este método solo **copia**.
     ///
     /// El id devuelto pertenece a esta copia del lote, no al id de historial.
-    /// Se valida que `bytes` sea un PNG que decodifica (firma, estructura y
-    /// dimensiones no nulas) antes de escribir nada.
+    /// Se valida la firma, la cabecera IHDR, el CRC de cada chunk y el IEND
+    /// final antes de escribir nada, con el mismo verificador estructural que
+    /// usa el historial. Los píxeles **no** se decodifican: los bytes se copian
+    /// verbatim y el raster solo haría falta para leer ancho/alto, que ya está
+    /// en la cabecera. Un PNG con el contenedor íntegro pero el flujo zlib
+    /// dañado se acepta aquí y fallará al consumirlo.
     pub fn import_png(&mut self, bytes: &[u8]) -> Result<Capture, String> {
-        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-            return Err("El contenido no es un PNG (falta la firma)".into());
-        }
-        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+        let header = crate::png::parse_png_header(bytes)
             .map_err(|error| format!("PNG inválido: {error}"))?;
-        let (width, height) = (decoded.width(), decoded.height());
-        if width == 0 || height == 0 {
-            return Err("El PNG no tiene dimensiones válidas".into());
-        }
+        crate::png::verify_png_container(bytes)
+            .map_err(|error| format!("PNG inválido: {error}"))?;
+        let (width, height) = (header.width, header.height);
         self.store_png((width, height), |writer| {
             writer.write_all(bytes).map_err(|error| error.to_string())
         })
@@ -961,6 +961,37 @@ mod tests {
         assert!(store.import_png(b"\x89PNG\r\n\x1a\n").is_err());
         let files = fs::read_dir(&store.dir).unwrap().count();
         assert_eq!(files, 3); // source + dos importados, sin residuos
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// La importación valida el contenedor sin decodificar píxeles: un IDAT
+    /// con el CRC roto se rechaza, y un IDAT con CRC correcto pero zlib dañado
+    /// se acepta (el fallo se difiere al consumidor), igual que en el historial.
+    #[test]
+    fn import_png_validates_the_container_without_decoding_pixels() {
+        let root = scratch("import-header");
+        let mut store = Store::under(&root).unwrap();
+        let mut bytes = png_bytes(2, 3, &[9; 24]);
+        let idat = bytes
+            .windows(4)
+            .position(|window| window == b"IDAT")
+            .expect("chunk IDAT");
+        bytes[idat + 4] ^= 0xFF; // cabecera zlib inválida, CRC del chunk obsoleto
+        assert!(store.import_png(&bytes).is_err(), "CRC de IDAT inválido");
+
+        // Recalcula el CRC del chunk: contenedor íntegro, flujo zlib dañado.
+        let data_len = u32::from_be_bytes(bytes[idat - 4..idat].try_into().unwrap()) as usize;
+        let crc_offset = idat + 4 + data_len;
+        let crc = crate::png::crc32(&bytes[idat..crc_offset]);
+        bytes[crc_offset..crc_offset + 4].copy_from_slice(&crc.to_be_bytes());
+        assert!(
+            image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).is_err(),
+            "el PNG corrupto no decodifica entero"
+        );
+
+        let imported = store.import_png(&bytes).unwrap();
+        assert_eq!(imported.dimensions, (2, 3));
+        assert_eq!(fs::read(&imported.path).unwrap(), bytes);
         fs::remove_dir_all(&root).unwrap();
     }
 
