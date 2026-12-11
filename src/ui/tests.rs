@@ -2478,3 +2478,130 @@ fn default_printscreen_dispatches_the_replace_capture() {
         assert!(!describe_shortcut_action(action).is_empty());
     }
 }
+// ---------------------------------------------------------------------------
+// Geometría de la fachada con las constantes reales del panel
+//
+// Estas aserciones vivían en `platform::geometry` bajo el gate Windows porque
+// necesitan `ui`; aquí `ui` existe y se conserva la misma cobertura.
+// ---------------------------------------------------------------------------
+
+/// 175 %, la escala a la que se midió el panel (PNL-05).
+const DPI_175: u32 = 168;
+/// 150 %, la escala intermedia que Windows ofrece en los mismos monitores.
+const DPI_150: u32 = 144;
+
+/// Alto de cliente de cada variante del panel con la banda del aviso, derivado
+/// de las constantes que lo construyen para que no vuelva a desfasarse si
+/// `PANEL_SIZE` se mueve.
+fn banded_panel_heights() -> (f32, f32) {
+    (
+        crate::panel_view::panel_height(PANEL_SIZE.1, true),
+        crate::panel_view::panel_height(PANEL_SIZE_EXPANDED.1, true),
+    )
+}
+
+#[test]
+fn panel_points_become_physical_pixels_at_the_window_dpi() {
+    assert_eq!(
+        platform::client_pixels(PANEL_SIZE.0, PANEL_SIZE.1, 96),
+        (572, 176)
+    );
+    assert_eq!(
+        platform::client_pixels(PANEL_SIZE.0, PANEL_SIZE.1, DPI_175),
+        (1001, 308),
+        "176 pt a 175 % son 308 px exactos"
+    );
+}
+
+#[test]
+fn the_notice_band_is_37_pt_tall_for_both_panels_at_175_percent() {
+    let (band, expanded) = banded_panel_heights();
+    assert_eq!(band, 213.0, "WIN-01 fija 176 + 37 con banda");
+    assert_eq!(expanded, 245.0, "WIN-01 fija 208 + 37 con banda");
+    // 213 * 1,75 = 372,75 -> 373; 245 * 1,75 = 428,75 -> 429.
+    assert_eq!(
+        platform::client_pixels(PANEL_SIZE.0, band, DPI_175),
+        (1001, 373)
+    );
+    assert_eq!(
+        platform::client_pixels(PANEL_SIZE_EXPANDED.0, expanded, DPI_175),
+        (1001, 429)
+    );
+}
+
+#[test]
+fn panel_and_expanded_client_at_150_percent_come_from_client_pixels() {
+    // 572 -> 858; 176 -> 264; 213 -> 319,5 -> 320; 208 -> 312; 245 -> 367,5 -> 368.
+    let (band, expanded) = banded_panel_heights();
+    assert_eq!(
+        platform::client_pixels(PANEL_SIZE.0, PANEL_SIZE.1, DPI_150),
+        (858, 264)
+    );
+    assert_eq!(
+        platform::client_pixels(PANEL_SIZE.0, band, DPI_150),
+        (858, 320)
+    );
+    assert_eq!(
+        platform::client_pixels(PANEL_SIZE_EXPANDED.0, PANEL_SIZE_EXPANDED.1, DPI_150),
+        (858, 312)
+    );
+    assert_eq!(
+        platform::client_pixels(PANEL_SIZE_EXPANDED.0, expanded, DPI_150),
+        (858, 368)
+    );
+}
+
+#[test]
+fn borderless_window_removes_the_frame_rune_added() {
+    // Medida real de PNL-05: rect == cliente a 168 dpi; el panel nuevo pide 572 x 213 pt.
+    let band = banded_panel_heights().0;
+    let outer = (1179, 542);
+    let client = (1179, 542);
+    assert_eq!(
+        platform::non_client_size(outer, client),
+        (0, 0),
+        "borderless: no-cliente real 0"
+    );
+    assert_eq!(
+        platform::plan_client_fit(PANEL_SIZE.0, band, DPI_175, outer, client),
+        Some((1001, 373)),
+        "el cliente pedido, sin los 24 x 64 px del marco teórico"
+    );
+}
+
+#[test]
+fn an_exact_client_is_a_no_op() {
+    let band = banded_panel_heights().0;
+    let outer = (1001, 373);
+    let client = (1001, 373);
+    assert_eq!(
+        platform::plan_client_fit(PANEL_SIZE.0, band, DPI_175, outer, client),
+        None,
+        "idempotente: aplicar el ajuste dos veces no cambia nada"
+    );
+    assert_eq!(
+        platform::plan_client_fit(
+            PANEL_SIZE.0,
+            PANEL_SIZE.1,
+            DPI_175,
+            (1001, 308),
+            (1001, 308)
+        ),
+        None
+    );
+}
+
+#[test]
+fn a_missing_measurement_asks_for_the_exact_panel_size() {
+    assert_eq!(
+        platform::plan_client_fit(
+            PANEL_SIZE_EXPANDED.0,
+            PANEL_SIZE_EXPANDED.1,
+            96,
+            (0, 0),
+            (0, 0)
+        ),
+        Some((572, 208)),
+        "sin medida todavía: se pide el tamaño exacto"
+    );
+}

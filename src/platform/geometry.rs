@@ -69,111 +69,26 @@ pub(crate) fn round_region(size: (i32, i32), radius_px: i32) -> (i32, i32, i32) 
     )
 }
 
-// Estas pruebas fijan constantes de la UI, que sigue gateada a Windows; se
-// activarán en todos los hosts cuando `ui` deje de estarlo (F2/F7).
-#[cfg(all(test, windows))]
+// Pruebas puras: no tocan `ui` ni Win32, así que corren en cualquier host.
+// Las aserciones que fijan las constantes del panel viven en `ui::tests`,
+// donde `ui` sí existe.
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::{PANEL_SIZE, PANEL_SIZE_EXPANDED};
 
-    /// 175 %, the scale the panel was measured at (PNL-05).
+    /// 175 %, la escala a la que se midió el panel (PNL-05).
     const DPI_175: u32 = 168;
-    /// 150 %, the intermediate scale Windows offers on the same displays.
-    const DPI_150: u32 = 144;
-
-    /// Client height of each panel variant with the notice band, derived from the constants
-    /// it is built from so these tests cannot drift again when `PANEL_SIZE` moves.
-    fn banded_panel_heights() -> (f32, f32) {
-        (
-            crate::panel_view::panel_height(PANEL_SIZE.1, true),
-            crate::panel_view::panel_height(PANEL_SIZE_EXPANDED.1, true),
-        )
-    }
 
     #[test]
-    fn points_become_physical_pixels_at_the_window_dpi() {
+    fn dpi_scale_never_divides_by_zero() {
         assert_eq!(dpi_scale(0), 1.0, "un dpi ilegible cae a 96");
         assert_eq!(dpi_scale(96), 1.0);
         assert_eq!(dpi_scale(DPI_175), 1.75);
-        assert_eq!(client_pixels(PANEL_SIZE.0, PANEL_SIZE.1, 96), (572, 176));
-        assert_eq!(
-            client_pixels(PANEL_SIZE.0, PANEL_SIZE.1, DPI_175),
-            (1001, 308),
-            "176 pt a 175 % son 308 px exactos"
-        );
+    }
+
+    #[test]
+    fn a_zero_client_is_never_zero_sized() {
         assert_eq!(client_pixels(0.0, 0.0, 96), (1, 1), "Windows no admite 0");
-    }
-
-    #[test]
-    fn the_notice_band_is_37_pt_tall_for_both_panels_at_175_percent() {
-        let (band, expanded) = banded_panel_heights();
-        assert_eq!(band, 213.0, "WIN-01 fija 176 + 37 con banda");
-        assert_eq!(expanded, 245.0, "WIN-01 fija 208 + 37 con banda");
-        // 213 * 1,75 = 372,75 -> 373; 245 * 1,75 = 428,75 -> 429.
-        assert_eq!(client_pixels(PANEL_SIZE.0, band, DPI_175), (1001, 373));
-        assert_eq!(
-            client_pixels(PANEL_SIZE_EXPANDED.0, expanded, DPI_175),
-            (1001, 429)
-        );
-    }
-
-    #[test]
-    fn panel_and_expanded_client_at_150_percent_come_from_client_pixels() {
-        // 572 -> 858; 176 -> 264; 213 -> 319,5 -> 320; 208 -> 312; 245 -> 367,5 -> 368.
-        let (band, expanded) = banded_panel_heights();
-        assert_eq!(
-            client_pixels(PANEL_SIZE.0, PANEL_SIZE.1, DPI_150),
-            (858, 264)
-        );
-        assert_eq!(client_pixels(PANEL_SIZE.0, band, DPI_150), (858, 320));
-        assert_eq!(
-            client_pixels(PANEL_SIZE_EXPANDED.0, PANEL_SIZE_EXPANDED.1, DPI_150),
-            (858, 312)
-        );
-        assert_eq!(
-            client_pixels(PANEL_SIZE_EXPANDED.0, expanded, DPI_150),
-            (858, 368)
-        );
-    }
-
-    #[test]
-    fn borderless_window_removes_the_frame_rune_added() {
-        // Medida real de PNL-05: rect == cliente a 168 dpi; el panel nuevo pide 572 x 213 pt.
-        let band = banded_panel_heights().0;
-        let outer = (1179, 542);
-        let client = (1179, 542);
-        assert_eq!(
-            non_client_size(outer, client),
-            (0, 0),
-            "borderless: no-cliente real 0"
-        );
-        assert_eq!(
-            plan_client_fit(PANEL_SIZE.0, band, DPI_175, outer, client),
-            Some((1001, 373)),
-            "el cliente pedido, sin los 24 x 64 px del marco teórico"
-        );
-    }
-
-    #[test]
-    fn an_exact_client_is_a_no_op() {
-        let band = banded_panel_heights().0;
-        let outer = (1001, 373);
-        let client = (1001, 373);
-        assert_eq!(
-            plan_client_fit(PANEL_SIZE.0, band, DPI_175, outer, client),
-            None,
-            "idempotente: aplicar el ajuste dos veces no cambia nada"
-        );
-        assert_eq!(
-            plan_client_fit(
-                PANEL_SIZE.0,
-                PANEL_SIZE.1,
-                DPI_175,
-                (1001, 308),
-                (1001, 308)
-            ),
-            None
-        );
     }
 
     #[test]
@@ -189,17 +104,6 @@ mod tests {
     #[test]
     fn negative_measurements_never_shrink_the_client() {
         assert_eq!(non_client_size((100, 100), (120, 130)), (0, 0));
-        assert_eq!(
-            plan_client_fit(
-                PANEL_SIZE_EXPANDED.0,
-                PANEL_SIZE_EXPANDED.1,
-                96,
-                (0, 0),
-                (0, 0)
-            ),
-            Some((572, 208)),
-            "sin medida todavía: se pide el tamaño exacto"
-        );
     }
 
     #[test]
