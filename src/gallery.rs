@@ -46,6 +46,9 @@ use crate::{
 pub const THUMB_MAX_PX: u32 = 224;
 /// Miniaturas decodificadas a la vez; el resto se descarta por LRU.
 pub const MAX_CACHED_THUMBS: usize = 48;
+/// Miniaturas retenidas mientras la galería está oculta: ninguna textura en
+/// frío; al mostrarse se vuelven a pedir las visibles bajo demanda.
+pub const MAX_COLD_THUMBS: usize = 0;
 /// Lado lógico de referencia para decodificar una miniatura.
 pub const THUMB_EDGE_PT: f32 = 112.0;
 /// Ancho de celda de la rejilla, en puntos.
@@ -213,6 +216,7 @@ pub struct Gallery {
     visible: BTreeSet<u64>,
     used: HashMap<u64, u64>,
     tick: u64,
+    shown: bool,
     theme: Theme,
     language: Language,
 }
@@ -244,6 +248,7 @@ impl Gallery {
             visible: BTreeSet::new(),
             used: HashMap::new(),
             tick: 0,
+            shown: true,
             theme: Theme::Dark,
             language: Language::Es,
         }
@@ -334,21 +339,10 @@ impl Gallery {
             self.anchor = None;
         }
 
-        let mut wanted = self.visible.clone();
-        wanted.extend(self.selected.iter().copied());
-        if wanted.is_empty() {
-            wanted.extend(
-                self.items
-                    .iter()
-                    .take(MAX_CACHED_THUMBS)
-                    .map(|item| item.id),
-            );
-        }
-
+        let wanted = self.wanted_ids();
         let mut old = std::mem::take(&mut self.thumbnails);
-        let previous_len = old.len();
-        let mut next = HashMap::with_capacity(old.len().min(wanted.len()).max(1));
-        let mut changed = previous_len != wanted.len().min(self.items.len());
+        let mut next = HashMap::with_capacity(wanted.len().max(1));
+        let mut changed = old.len() != wanted.len();
         for item in &self.items {
             if !wanted.contains(&item.id) {
                 continue;
@@ -385,15 +379,75 @@ impl Gallery {
         changed
     }
 
+    /// Tope efectivo de la caché: el normal mientras la galería se ve y el
+    /// presupuesto en frío mientras está oculta.
+    fn cache_limit(&self) -> usize {
+        if self.shown {
+            MAX_CACHED_THUMBS
+        } else {
+            MAX_COLD_THUMBS
+        }
+    }
+
+    /// IDs que la caché debe retener: visibles primero, después los
+    /// seleccionados más recientes y, si sobra espacio, el resto de la LRU.
+    /// Nunca devuelve más IDs que el tope efectivo.
+    fn wanted_ids(&self) -> BTreeSet<u64> {
+        let limit = self.cache_limit();
+        if limit == 0 {
+            return BTreeSet::new();
+        }
+        if self.visible.is_empty() && self.selected.is_empty() {
+            return self.items.iter().take(limit).map(|item| item.id).collect();
+        }
+
+        // (prioridad, recencia, id): mayor prioridad y mayor recencia primero.
+        let mut ranked = self
+            .items
+            .iter()
+            .filter_map(|item| {
+                let priority = self.cache_priority(item.id);
+                (priority > 0 || self.thumbnails.contains_key(&item.id)).then_some((
+                    priority,
+                    self.used.get(&item.id).copied().unwrap_or(0),
+                    item.id,
+                ))
+            })
+            .collect::<Vec<_>>();
+        ranked.sort_by_key(|(priority, used, id)| {
+            (std::cmp::Reverse(*priority), std::cmp::Reverse(*used), *id)
+        });
+        ranked
+            .into_iter()
+            .take(limit)
+            .map(|(_, _, id)| id)
+            .collect()
+    }
+
+    /// Prioridad de desalojo: visible > seleccionado > LRU.
+    fn cache_priority(&self, id: u64) -> u8 {
+        if self.visible.contains(&id) {
+            2
+        } else if self.selected.contains(&id) {
+            1
+        } else {
+            0
+        }
+    }
+
     fn touch(&mut self, id: u64) {
         self.tick = self.tick.wrapping_add(1);
         self.used.insert(id, self.tick);
     }
 
-    /// Decodifica `id` si aún no está en la caché.
+    /// Decodifica `id` si aún no está en la caché. Oculta no decodifica:
+    /// el siguiente poll al mostrarse vuelve a pedir lo visible.
     pub fn ensure_thumbnail(&mut self, id: u64) -> bool {
         if self.thumbnails.contains_key(&id) {
             self.touch(id);
+            return false;
+        }
+        if !self.shown {
             return false;
         }
         let Some(item) = self.items.iter().find(|item| item.id == id) else {
@@ -432,18 +486,42 @@ impl Gallery {
         changed || scheduled
     }
 
+    /// Desaloja hasta caber en el tope efectivo: primero la LRU ajena,
+    /// después los seleccionados más antiguos y, solo si aún sobra, los
+    /// visibles menos recientes. Nunca toca ítems, selección ni ancla.
     fn evict_lru(&mut self) {
-        while self.thumbnails.len() > MAX_CACHED_THUMBS {
+        let limit = self.cache_limit();
+        while self.thumbnails.len() > limit {
             let victim = self
                 .thumbnails
                 .keys()
-                .filter(|id| !self.visible.contains(id) && !self.selected.contains(id))
-                .min_by_key(|id| self.used.get(id).copied().unwrap_or(0))
+                .min_by_key(|id| {
+                    (
+                        self.cache_priority(**id),
+                        self.used.get(*id).copied().unwrap_or(0),
+                    )
+                })
                 .copied();
             let Some(victim) = victim else { break };
             self.thumbnails.remove(&victim);
             self.used.remove(&victim);
         }
+    }
+
+    /// Marca la galería como mostrada u oculta. Al ocultarla recorta la caché
+    /// al presupuesto en frío sin tocar ítems, selección, ancla ni scroll; al
+    /// mostrarla invalida la sincronización para que el siguiente poll vuelva
+    /// a decodificar lo visible (y lo seleccionado) bajo demanda.
+    pub fn set_window_visible(&mut self, visible: bool) -> bool {
+        if self.shown == visible {
+            return false;
+        }
+        self.shown = visible;
+        self.synced = None;
+        if !visible {
+            self.evict_lru();
+        }
+        true
     }
 
     /// IDs seleccionados en orden visible, sin duplicados.
@@ -643,10 +721,14 @@ pub fn setup(s: &mut Gallery, waker: Waker) {
     s.connect_waker(waker);
 }
 
-/// Hook de polling: reconcilia miniaturas con la escala actual.
-pub fn poll(s: &mut Gallery, _seconds: f64, _tx: &mut Tx) -> bool {
+/// Hook de polling: sigue la visibilidad de la ventana (Rune despierta el
+/// poll al ocultarse o mostrarse, aunque no se dibuje ningún fotograma) y
+/// reconcilia miniaturas con la escala actual.
+pub fn poll(s: &mut Gallery, _seconds: f64, tx: &mut Tx) -> bool {
+    let mut changed = s.set_window_visible(tx.window_visible());
     let scale = s.thumbnail_scale;
-    s.sync_thumbnails(scale)
+    changed |= s.sync_thumbnails(scale);
+    changed
 }
 
 impl Gallery {
@@ -1611,6 +1693,178 @@ mod tests {
         let mut gallery = Gallery::with_items(|_, _| {}, items());
         gallery.sync_thumbnails(1.0);
         assert!(!gallery.sync_thumbnails(1.0));
+    }
+
+    fn many_items(count: u64) -> Vec<Item> {
+        (1..=count)
+            .map(|id| item(id, &format!("captura-{id}.png")))
+            .collect()
+    }
+
+    /// Inserta una miniatura real (decodificación diferida) con su recencia.
+    fn fill_cache(gallery: &mut Gallery, count: u64) {
+        for id in 1..=count {
+            let path = PathBuf::from(format!("captura-{id}.png"));
+            let image = gallery.cache.file_scaled(&path, THUMB_EDGE_PT, 1.0);
+            gallery.thumbnails.insert(
+                id,
+                CachedThumbnail {
+                    path,
+                    render_scale: 1.0,
+                    image,
+                },
+            );
+            gallery.used.insert(id, id);
+        }
+    }
+
+    #[test]
+    fn select_all_never_grows_the_thumbnail_cache_past_the_cap() {
+        let mut gallery = Gallery::with_items(|_, _| {}, many_items(200));
+        gallery.sync_thumbnails(1.0);
+        assert_eq!(gallery.thumbnail_count(), MAX_CACHED_THUMBS);
+
+        gallery.select_all();
+        assert_eq!(gallery.selected_ids().len(), 200);
+        let items = gallery.items.clone();
+        gallery.set_items(items);
+        assert!(gallery.thumbnail_count() <= MAX_CACHED_THUMBS);
+        assert_eq!(
+            gallery.selected_ids().len(),
+            200,
+            "el tope de caché no cambia la selección"
+        );
+
+        for id in 1..=200 {
+            gallery.ensure_thumbnail(id);
+            assert!(
+                gallery.thumbnail_count() <= MAX_CACHED_THUMBS,
+                "la caché creció con {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn eviction_keeps_visible_before_selected_and_selected_before_lru() {
+        let mut gallery = Gallery::with_items(|_, _| {}, many_items(200));
+        fill_cache(&mut gallery, 50);
+        gallery.visible.insert(1);
+        gallery.selected.insert(2);
+        gallery.selected.insert(3);
+
+        gallery.evict_lru();
+
+        assert_eq!(gallery.thumbnail_count(), MAX_CACHED_THUMBS);
+        assert!(
+            gallery.thumbnails.contains_key(&1),
+            "la visible más antigua se conserva"
+        );
+        assert!(
+            gallery.thumbnails.contains_key(&2),
+            "la seleccionada más antigua gana a la LRU"
+        );
+        assert!(gallery.thumbnails.contains_key(&3));
+        assert!(
+            !gallery.thumbnails.contains_key(&4),
+            "la LRU más antigua cae primero"
+        );
+        assert!(!gallery.thumbnails.contains_key(&5));
+        assert!(
+            gallery.thumbnails.contains_key(&50),
+            "la LRU reciente se conserva"
+        );
+    }
+
+    #[test]
+    fn visible_priority_wins_even_when_visible_exceeds_the_cap() {
+        let mut gallery = Gallery::with_items(|_, _| {}, many_items(200));
+        fill_cache(&mut gallery, 50);
+        for id in 1..=49 {
+            gallery.visible.insert(id);
+        }
+        gallery.selected.insert(50);
+
+        gallery.evict_lru();
+
+        assert_eq!(gallery.thumbnail_count(), MAX_CACHED_THUMBS);
+        assert!(
+            !gallery.thumbnails.contains_key(&50),
+            "lo seleccionado cede ante lo visible"
+        );
+        assert!(
+            !gallery.thumbnails.contains_key(&1),
+            "dentro de los visibles cae el menos reciente"
+        );
+        assert!(gallery.thumbnails.contains_key(&2));
+        assert!(gallery.thumbnails.contains_key(&49));
+    }
+
+    #[test]
+    fn hiding_empties_the_cache_and_showing_rebuilds_on_demand() {
+        let mut gallery = Gallery::with_items(|_, _| {}, many_items(10));
+        gallery.sync_thumbnails(1.0);
+        gallery.set_thumbnail_visible(1, true);
+        gallery.set_thumbnail_visible(2, true);
+        gallery.toggle_item(5);
+        assert_eq!(gallery.thumbnail_count(), 10);
+
+        assert!(gallery.set_window_visible(false));
+        assert_eq!(gallery.thumbnail_count(), MAX_COLD_THUMBS);
+        assert!(gallery.thumbnails.is_empty());
+        assert_eq!(
+            gallery.selected_ids(),
+            [5],
+            "la selección sobrevive al recorte en frío"
+        );
+        assert_eq!(gallery.target_id(), Some(5));
+        assert!(!gallery.set_window_visible(false), "ocultar dos veces es no-op");
+
+        assert!(gallery.set_window_visible(true));
+        assert!(
+            gallery.sync_thumbnails(1.0),
+            "mostrarse vuelve a pedir miniaturas"
+        );
+        assert_eq!(
+            gallery.thumbnail_count(),
+            3,
+            "solo visibles (1, 2) y la seleccionada (5)"
+        );
+        for id in [1, 2, 5] {
+            assert!(gallery.thumbnails.contains_key(&id), "falta {id}");
+        }
+        assert_eq!(gallery.selected_ids(), [5]);
+    }
+
+    #[test]
+    fn visibility_and_sync_are_noops_when_nothing_changed() {
+        let mut gallery = Gallery::with_items(|_, _| {}, items());
+        assert!(!gallery.set_window_visible(true), "ya está visible");
+        gallery.sync_thumbnails(1.0);
+        assert!(!gallery.sync_thumbnails(1.0));
+        assert!(gallery.set_window_visible(false));
+        assert!(!gallery.set_window_visible(false));
+        assert!(!gallery.sync_thumbnails(1.0), "oculta y ya recortada");
+        assert!(gallery.set_window_visible(true));
+        assert!(!gallery.set_window_visible(true));
+    }
+
+    #[test]
+    fn poll_trims_the_cache_when_the_window_hides_and_rebuilds_it_when_shown() {
+        let mut gallery = Gallery::with_items(|_, _| {}, many_items(20));
+        gallery.sync_thumbnails(1.0);
+        gallery.set_thumbnail_visible(3, true);
+        let mut runtime = Runtime::new(gallery, view, WINDOW_SIZE, Env::new(true, 1.0));
+        runtime.poll = Some(poll);
+        runtime.frame(0.0);
+        assert!(runtime.state.thumbnail_count() > 0);
+
+        runtime.set_live_visible(false);
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(runtime.state.thumbnail_count(), MAX_COLD_THUMBS);
+
+        runtime.set_live_visible(true);
+        runtime.frame(2.0 / 60.0);
+        assert!(runtime.state.thumbnail_count() > 0);
     }
 
     #[test]
