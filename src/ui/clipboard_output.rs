@@ -16,15 +16,18 @@ impl State {
             return;
         };
         let sequence = crate::clipboard::sequence();
-        self.busy = true;
+        let Some(op) = self.begin_op() else {
+            return;
+        };
         let worker = thread::Builder::new()
             .name("capturador-paths".into())
             .spawn(move || {
+                // Se suelta al final del worker, también en error o pánico.
+                let _busy = op;
                 let result = platform::with_clipboard_owner(|owner| {
                     crate::clipboard::publish_paths(owner, &paths, sequence)
                 });
                 handle.update(move |s, _| {
-                    s.busy = false;
                     s.message = match result {
                         Ok(()) => crate::i18n::trf(
                             s.preferences.language,
@@ -40,7 +43,8 @@ impl State {
                 });
             });
         if let Err(e) = worker {
-            self.busy = false;
+            // El closure no llegó a ejecutarse: el guard se soltó y su fin
+            // llega encolado al hilo de UI.
             self.message = crate::i18n::trf(
                 self.preferences.language,
                 "message.paths_copy_start_failed",
@@ -73,17 +77,20 @@ impl State {
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        self.busy = true;
+        let Some(op) = self.begin_op() else {
+            return;
+        };
         self.message =
             crate::i18n::tr(self.preferences.language, "message.clipboard_preparing").into();
         let worker = thread::Builder::new()
             .name("capturador-clipboard".into())
             .spawn(move || {
+                // Se suelta al final del worker, también en error o pánico.
+                let _busy = op;
                 let result = platform::with_clipboard_owner(|owner| {
                     crate::clipboard::publish(owner, &paths, &last, expected_sequence)
                 });
                 handle.update(move |s, _| {
-                    s.busy = false;
                     s.message = match result {
                         Ok(()) => copied_message(s.preferences.language, paths.len()),
                         Err(e) => crate::i18n::trf(
@@ -95,7 +102,8 @@ impl State {
                 });
             });
         if let Err(e) = worker {
-            self.busy = false;
+            // El closure no llegó a ejecutarse: el guard se soltó y su fin
+            // llega encolado al hilo de UI.
             self.message = crate::i18n::trf(
                 self.preferences.language,
                 "message.copy_failed",

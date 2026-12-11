@@ -55,7 +55,11 @@ impl State {
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        self.busy = true;
+        // El guard ocupa `busy` mientras el diálogo o el worker estén vivos y
+        // lo libera también si el hilo de guardado entra en pánico.
+        let Some(op) = self.begin_op() else {
+            return;
+        };
         let single = Self::save_dialog_is_file(paths.len());
         let options = FileDialogOptions {
             title: if single {
@@ -75,6 +79,8 @@ impl State {
                     thread::Builder::new()
                         .name("capturador-save".into())
                         .spawn(move || {
+                            // Se suelta al final del worker, también en error o pánico.
+                            let _busy = op;
                             let result = if single {
                                 batch::save_one(&paths[0], &target)
                                     .map(|p| format!("Guardada: {}", p.display()))
@@ -84,7 +90,6 @@ impl State {
                                 })
                             };
                             handle.update(move |s, _| {
-                                s.busy = false;
                                 s.message = result.unwrap_or_else(|e| {
                                     crate::i18n::trf(
                                         s.preferences.language,
@@ -95,7 +100,8 @@ impl State {
                             });
                         });
                 if let Err(e) = worker {
-                    s.busy = false;
+                    // Si el hilo no arrancó, su closure (y el guard) se soltó:
+                    // el fin de la operación llega encolado al hilo de UI.
                     s.message = crate::i18n::trf(
                         s.preferences.language,
                         "message.save_start_failed",
@@ -104,11 +110,11 @@ impl State {
                 }
             }
             Ok(None) => {
-                s.busy = false;
+                s.finish_op(op);
                 s.message = "Guardado cancelado.".into();
             }
             Err(e) => {
-                s.busy = false;
+                s.finish_op(op);
                 s.message = crate::i18n::trf(
                     s.preferences.language,
                     "message.save_dialog_unavailable",

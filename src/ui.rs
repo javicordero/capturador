@@ -84,6 +84,11 @@ use settings_bridge::apply_settings_action;
 pub struct State {
     pub batch: Batch,
     pub busy: bool,
+    /// Operaciones vivas que derivan `busy` (ver [`State::begin_op`]). El
+    /// campo `busy` sigue siendo la fuente autoritativa que leen los demás
+    /// módulos; este registro solo permite que cada guard libere la suya.
+    busy_ops: BTreeSet<u64>,
+    next_busy_op: u64,
     pub message: String,
     pub preferences: Preferences,
     shortcuts: [Registration; ACTION_COUNT],
@@ -158,4 +163,137 @@ pub struct State {
 pub enum PanelSecondary {
     Modes,
     Combine,
+}
+
+/// Token RAII de una operación que ocupa `busy`.
+///
+/// Al soltarse (fin normal, error o pánico) libera su operación. En el hilo de
+/// UI se puede cerrar antes con [`State::finish_op`] para no reencolar nada.
+pub struct BusyOp {
+    id: u64,
+    release: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl BusyOp {
+    fn new(id: u64, release: impl FnOnce() + Send + 'static) -> Self {
+        Self {
+            id,
+            release: Some(Box::new(release)),
+        }
+    }
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+    fn disarm(&mut self) {
+        self.release = None;
+    }
+}
+
+impl Drop for BusyOp {
+    fn drop(&mut self) {
+        if let Some(release) = self.release.take() {
+            release();
+        }
+    }
+}
+
+impl State {
+    /// Marca una operación nueva si `busy` está libre. Devuelve el guard que
+    /// la libera al soltarse, también durante el desenrollado de un pánico.
+    pub fn begin_op(&mut self) -> Option<BusyOp> {
+        if self.busy {
+            return None;
+        }
+        // `busy` manda: un token viejo (p. ej. tras un `busy = false` directo
+        // de otro módulo) ya no representa ninguna operación viva.
+        self.busy_ops.clear();
+        let id = self.next_busy_op;
+        self.next_busy_op = self.next_busy_op.wrapping_add(1);
+        self.busy_ops.insert(id);
+        self.busy = true;
+        let handle = self.handle.clone();
+        Some(BusyOp::new(id, move || {
+            if let Some(handle) = handle {
+                handle.update(move |s, _| s.end_op(id));
+            }
+        }))
+    }
+    /// Libera la operación `id`; solo apaga `busy` si era la última viva.
+    ///
+    /// Un token tardío (de una operación ya reemplazada) no toca nada, así no
+    /// puede liberar una operación posterior.
+    pub fn end_op(&mut self, id: u64) {
+        if self.busy_ops.remove(&id) && self.busy_ops.is_empty() {
+            self.busy = false;
+        }
+    }
+    /// Cierra el token en el hilo de UI sin reencolar una actualización.
+    pub fn finish_op(&mut self, mut op: BusyOp) {
+        let id = op.id();
+        op.disarm();
+        self.end_op(id);
+    }
+}
+
+#[cfg(test)]
+mod busy_guard_tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::atomic::AtomicBool;
+
+    #[test]
+    fn busy_op_releases_on_panic() {
+        let released = Arc::new(AtomicBool::new(false));
+        let flag = released.clone();
+        let outcome = catch_unwind(AssertUnwindSafe(|| {
+            let _op = BusyOp::new(7, move || flag.store(true, Ordering::SeqCst));
+            panic!("fallo simulado");
+        }));
+        assert!(outcome.is_err(), "el pánico se propaga");
+        assert!(
+            released.load(Ordering::SeqCst),
+            "el guard libera al desenrollarse"
+        );
+    }
+
+    #[test]
+    fn busy_op_releases_on_error() {
+        let released = Arc::new(AtomicBool::new(false));
+        let flag = released.clone();
+        let outcome = (|| -> Result<(), &'static str> {
+            let _op = BusyOp::new(8, move || flag.store(true, Ordering::SeqCst));
+            Err("fallo simulado")
+        })();
+        assert_eq!(outcome, Err("fallo simulado"));
+        assert!(
+            released.load(Ordering::SeqCst),
+            "el guard libera al salir por error"
+        );
+    }
+
+    #[test]
+    fn begin_op_derives_busy_and_is_exclusive() {
+        let mut state = State::default();
+        assert!(!state.busy);
+        let op = state.begin_op().expect("libre");
+        assert!(state.busy);
+        assert!(state.begin_op().is_none(), "busy es una sola operación");
+        state.finish_op(op);
+        assert!(!state.busy, "sin operaciones vivas busy se apaga");
+    }
+
+    #[test]
+    fn a_stale_token_cannot_release_a_later_operation() {
+        let mut state = State::default();
+        let first = state.begin_op().expect("libre");
+        let first_id = first.id();
+        state.finish_op(first);
+        assert!(!state.busy);
+
+        let second = state.begin_op().expect("libre otra vez");
+        state.end_op(first_id);
+        assert!(state.busy, "el token viejo no libera la operación nueva");
+        state.finish_op(second);
+        assert!(!state.busy);
+    }
 }
