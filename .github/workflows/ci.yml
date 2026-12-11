@@ -83,3 +83,55 @@ jobs:
 
       - name: Check
         run: cargo check --locked
+
+  linux-package:
+    name: Linux packaging (.deb and tarball)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        # Same build libraries as cross-check, plus the Debian packaging and
+        # metadata validation tools the packaging scripts use when present.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev \
+            desktop-file-utils \
+            appstream
+
+      - name: Rust toolchain
+        run: rustup toolchain install
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      # Version, package metadata and the installed file list come from
+      # Cargo.toml and packaging/linux/, never from a second copy.
+      - name: Build Debian package
+        run: packaging/linux/build-deb.sh
+
+      - name: Build portable tarball
+        run: packaging/linux/build-tarball.sh --skip-build
+
+      # AppImage is intentionally not built in CI yet: it needs linuxdeploy and
+      # appimagetool (two AppImages) plus FUSE, and the AppDir/library curation
+      # has not been validated on a real Linux machine. Enable it once that
+      # validation exists:
+      # - name: Build AppImage
+      #   run: packaging/linux/build-appimage.sh --skip-build
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturador-linux
+          path: |
+            packaging/linux/out/*.deb
+            packaging/linux/out/*.deb.sha256
+            packaging/linux/out/*.tar.gz
+            packaging/linux/out/*.tar.gz.sha256
+          if-no-files-found: error

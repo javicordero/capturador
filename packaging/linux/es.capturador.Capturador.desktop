@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Capturador
+GenericName=Screen Capture Tool
+GenericName[es]=Herramienta de captura de pantalla
+Comment=Capture, annotate and save screenshots
+Comment[es]=Captura, anota y guarda capturas de pantalla
+Exec=capturador
+Icon=capturador
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=screenshot;screen;capture;annotation;snip;
+Keywords[es]=captura;pantalla;recorte;anotacion;captura de pantalla;
+StartupNotify=true
+# X11 WM_CLASS is "capturador" (winit derives it from argv[0] when the app
+# sets no app id). Keep this in sync if src/main.rs ever calls rune::set_app_id.
+StartupWMClass=capturador
