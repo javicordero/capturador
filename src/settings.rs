@@ -1187,20 +1187,21 @@ fn same_chord(first: &str, second: &str) -> bool {
     }
 }
 
-/// `true` si el atajo es Impr Pant sin modificadores (la ruta del hilo).
+/// `true` si el atajo es Impr Pant sin modificadores.
 fn chord_is_printscreen(value: &str) -> bool {
-    crate::hotkey_host::Chord::parse(value).is_ok_and(|chord| chord.needs_thread_hotkey())
+    crate::hotkey_host::Chord::parse(value).is_ok_and(|chord| chord.is_bare_printscreen())
 }
 
 /// Valida sintaxis y reservas de un atajo antes de aceptarlo en Ajustes.
 ///
-/// Impr Pant sin modificadores es válido (va al hilo propio); el resto pasa por
-/// `hotkeys::validate_global`, que reserva `Ctrl+S` para la ventana.
+/// Impr Pant sin modificadores es válido (en Windows va al hilo propio y en
+/// Linux lo registra Rune); el resto pasa por `hotkeys::validate_global`, que
+/// reserva `Ctrl+S` para la ventana.
 fn validate_recorded_hotkey(value: &str) -> Result<(), String> {
     // Impr Pant sin modificadores es válido aunque `hotkeys::parse` exija
-    // Ctrl o Alt: va al hilo propio. El resto se valida con el analizador de
-    // Rune, que acepta más teclas que el registro de hilo.
-    if crate::hotkey_host::Chord::parse(value).is_ok_and(|chord| chord.needs_thread_hotkey()) {
+    // Ctrl o Alt. El resto se valida con el analizador de Rune, que acepta más
+    // teclas que el registro de hilo.
+    if crate::hotkey_host::Chord::parse(value).is_ok_and(|chord| chord.is_bare_printscreen()) {
         return Ok(());
     }
     crate::hotkeys::validate_global(value).map_err(|error| error.to_string())?;

@@ -118,6 +118,15 @@ impl Chord {
         Ok(Self { modifiers, vk })
     }
 
+    /// `true` para Impr Pant sin modificadores, en cualquier plataforma.
+    ///
+    /// Es la tecla que en Windows no se retiene sobre una ventana (RC-02) y la
+    /// que en Linux registra Rune como atajo de ventana. No dice nada del host:
+    /// eso lo decide [`Self::needs_thread_hotkey`].
+    pub fn is_bare_printscreen(&self) -> bool {
+        self.modifiers == 0 && self.vk == VK_SNAPSHOT
+    }
+
     /// `true` solo para Impr Pant sin modificadores, y solo en Windows.
     ///
     /// Es el único caso medido en que Windows no retiene el registro ligado a
@@ -128,7 +137,7 @@ impl Chord {
     /// ninguna ventana ni de su visibilidad: esta función no recibe ni
     /// consulta ese estado a propósito.
     pub fn needs_thread_hotkey(&self) -> bool {
-        needs_thread_hotkey_on(cfg!(windows), self.modifiers, self.vk)
+        cfg!(windows) && self.is_bare_printscreen()
     }
 
     /// Elige la forma de registro como valor explícito, para que `ui.rs` no
@@ -313,6 +322,10 @@ mod tests {
     #[test]
     fn only_plain_printscreen_needs_the_thread_host_on_windows() {
         let bare = chord("Impr Pant");
+        assert!(bare.is_bare_printscreen());
+        assert!(chord("impr pant").is_bare_printscreen());
+        assert!(!chord("Ctrl+Impr Pant").is_bare_printscreen());
+        assert!(!chord("Ctrl+Mayús+S").is_bare_printscreen());
         assert_eq!(bare.needs_thread_hotkey(), cfg!(windows));
         assert_eq!(chord("impr pant").needs_thread_hotkey(), cfg!(windows));
         assert!(!chord("Ctrl+Impr Pant").needs_thread_hotkey());
