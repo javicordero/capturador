@@ -7,6 +7,7 @@ mod clipboard;
 mod dpi;
 mod folder;
 mod frame;
+mod input;
 mod lifecycle;
 mod locale;
 mod naming;
@@ -24,6 +25,7 @@ pub use dpi::*;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub use folder::*;
 pub use frame::*;
+pub use input::*;
 pub use lifecycle::*;
 pub use locale::*;
 pub use naming::*;

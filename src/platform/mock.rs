@@ -50,6 +50,12 @@ pub fn read_hkcu_string(_subkey: &str, _value: &str) -> Option<String> {
     None
 }
 
+/// Fuera de Windows no hay distribución Win32 que consultar: ninguna tecla
+/// produce un carácter AltGr que deba avisarse.
+pub fn active_layout_char(_vk: u16) -> Option<char> {
+    None
+}
+
 /// Abrir archivos fuera de Windows no tiene implementación todavía: se
 /// devuelve el mismo error explícito de antes en vez de fingir éxito.
 pub fn open_in_default_app(_path: &std::path::Path) -> Result<(), String> {
