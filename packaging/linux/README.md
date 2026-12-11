@@ -17,11 +17,11 @@ Windows only. No real package has been built or installed on Linux, and the CI
 | AppImage | Supported | `build-appimage.sh` | No sandbox and no repository; needs `linuxdeploy` + `appimagetool` on Linux |
 | Tarball `.tar.gz` | Supported | `build-tarball.sh` | Fallback for CI and advanced users; includes a per-user `install.sh` |
 | RPM | Later | - | Cheap to add with `cargo-generate-rpm` if Fedora users appear |
-| Flatpak | Later | - | Needs Wayland portal capture, app id wiring, license and vendored Rune first |
+| Flatpak | Later | - | Needs Wayland portal capture, app id wiring and vendored Rune first |
 | Snap | Not planned | - | Strict confinement fights X11 grabs and the tray; no WSL validation |
 
-Flatpak is deliberately not created here: the project still has no license,
-the window does not set `app_id`, Wayland capture is pending, autostart uses
+Flatpak is deliberately not created here: the window does not set
+`app_id`, Wayland capture is pending, autostart uses
 XDG directly instead of the Background portal, and the tray has no SNI portal.
 A manifest now would be a sandbox that cannot run the app properly.
 
@@ -174,14 +174,11 @@ binary, `install.sh` (per-user install into `${PREFIX:-$HOME/.local}`),
   made for this packaging work; `render-icons.ps1` generated the hicolor
   PNGs with GDI+ (no new tool). Replace both when a real brand asset exists.
   On Linux the SVG can be re-rendered with `rsvg-convert` or Inkscape.
-- **Licence:** the project declares none (no `LICENSE`, no `license` field).
-  Nothing here invents one: `project_license` is `NOASSERTION` and the
-  Debian copyright file says so explicitly. AppStream requires a real SPDX
-  license, so **the package must not be published until the owner chooses
-  one**; then set `license` in `Cargo.toml`, replace `NOASSERTION`, and update
-  the copyright file. `metadata_license` (`CC0-1.0`) covers only this
-  metadata file. Third-party notices stay in `packaging/TERCEROS.txt` and
-  `packaging/licenses/`.
+- **Licence:** the project is MIT (`LICENSE` at the repository root and
+  `license = "MIT"` in `Cargo.toml`), so `project_license` is `MIT` and the
+  Debian copyright file declares the same. `metadata_license` (`CC0-1.0`)
+  covers only this metadata file. Third-party notices stay in
+  `packaging/TERCEROS.txt` and `packaging/licenses/`.
 - **Maintainer:** `Javier Cordero <javicordero@users.noreply.github.com>`
   (GitHub noreply address, as the research suggests) until a public address
   is decided.

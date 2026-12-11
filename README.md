@@ -165,4 +165,4 @@ Follow me for new projects, software development and AI experiments.
 
 ## License
 
-No license has been declared for this project yet. Third-party licenses are documented in [packaging/TERCEROS.txt](packaging/TERCEROS.txt) and [packaging/licenses/](packaging/licenses/).
+Capturador is released under the [MIT License](LICENSE). Third-party licenses are documented in [packaging/TERCEROS.txt](packaging/TERCEROS.txt) and [packaging/licenses/](packaging/licenses/).

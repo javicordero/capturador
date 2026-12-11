@@ -165,4 +165,4 @@ Sígueme para conocer nuevos proyectos, desarrollo de software y experimentos co
 
 ## Licencia
 
-El proyecto todavía no declara una licencia propia. Las licencias de terceros están documentadas en [packaging/TERCEROS.txt](packaging/TERCEROS.txt) y [packaging/licenses/](packaging/licenses/).
+Capturador se distribuye bajo la [licencia MIT](LICENSE). Las licencias de terceros están documentadas en [packaging/TERCEROS.txt](packaging/TERCEROS.txt) y [packaging/licenses/](packaging/licenses/).

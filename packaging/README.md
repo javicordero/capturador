@@ -335,8 +335,8 @@ Pendiente antes de una distribución pública:
 
 - Auditoría de todo el árbol transitivo con `cargo-about`/`cargo-deny`; la
   lista está en `Cargo.lock`, pero no se han resuelto todas las licencias.
-- Decidir e incluir la licencia propia del proyecto (el repositorio no la
-  declara).
+- La licencia propia ya está incluida: MIT (`LICENSE` en la raíz y
+  `license = "MIT"` en `Cargo.toml`).
 - Sustituir los avisos por los textos completos que falten si la auditoría
   detecta obligaciones adicionales.
 

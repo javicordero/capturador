@@ -464,11 +464,12 @@ cadena PNG) en `packaging\licenses\` y un resumen en
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
 | Inno Setup | 6.3+ (build) | Licencia de Inno Setup; no es dependencia de ejecución |
 
+Capturador se distribuye bajo la licencia MIT (`LICENSE` en la raíz).
+
 Pendiente antes de publicar:
 
 - auditoría de dependencias transitivas (`cargo-about`/`cargo-deny`) sobre
   `Cargo.lock`;
-- decidir e incluir la licencia propia del proyecto;
 - completar cualquier texto de licencia que la auditoría requiera.
 
 ## Firma Authenticode

@@ -44,7 +44,7 @@ Pendiente antes de una distribución pública
   auditoría automatizada de sus licencias (por ejemplo, cargo-about o
   cargo-deny) todavía no se ha ejecutado. Es necesaria para afirmar
   cumplimiento de todo el árbol, no solo de las dependencias principales.
-- El repositorio de Capturador no declara todavía una licencia propia. Debe
-  decidirse e incluirse antes de publicar binarios.
+- Capturador se distribuye bajo la licencia MIT; el texto está en LICENSE,
+  en la raíz del repositorio.
 - La firma Authenticode del ejecutable y del instalador está pendiente; no
   afecta a estas licencias, pero sí a SmartScreen y a la confianza del usuario.

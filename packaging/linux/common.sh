@@ -185,8 +185,8 @@ runtime_depends() {
         sed 's/,/, /g'
 }
 
-# Writes the Debian copyright file. The project declares no license, so this
-# file asserts none (NOASSERTION) instead of inventing one.
+# Writes the Debian copyright file. Capturador is MIT, so the file declares
+# that license and includes its full notice and permission text.
 # Args: staging root.
 install_docs() {
     root=$1
@@ -194,18 +194,32 @@ install_docs() {
     install -d "$docdir"
     cp "$REPO_ROOT/packaging/TERCEROS.txt" "$docdir/TERCEROS.txt"
     cp -R "$REPO_ROOT/packaging/licenses" "$docdir/licenses"
+    cp "$REPO_ROOT/LICENSE" "$docdir/LICENSE"
     url=$(project_url)
     {
         printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n'
         printf 'Upstream-Name: Capturador\n'
         if [ -n "$url" ]; then printf 'Source: %s\n' "$url"; fi
-        printf 'Comment: The upstream project declares no license of its own yet.\n'
         printf 'Files: *\n'
-        printf 'Copyright: the Capturador authors\n'
-        printf 'License: NOASSERTION\n'
-        printf ' No license is declared by the upstream project and this package does\n'
-        printf ' not assert one. Third-party components keep their own licenses, shipped\n'
-        printf ' in /usr/share/doc/%s/licenses and summarized in TERCEROS.txt.\n' "$APP_NAME"
+        printf 'Copyright: 2026 Javi Cordero\n'
+        printf 'License: MIT\n'
+        printf ' Permission is hereby granted, free of charge, to any person obtaining a copy\n'
+        printf ' of this software and associated documentation files (the "Software"), to deal\n'
+        printf ' in the Software without restriction, including without limitation the rights\n'
+        printf ' to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n'
+        printf ' copies of the Software, and to permit persons to whom the Software is\n'
+        printf ' furnished to do so, subject to the following conditions:\n'
+        printf ' .\n'
+        printf ' The above copyright notice and this permission notice shall be included in all\n'
+        printf ' copies or substantial portions of the Software.\n'
+        printf ' .\n'
+        printf ' THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n'
+        printf ' IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n'
+        printf ' FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n'
+        printf ' AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n'
+        printf ' LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n'
+        printf ' OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n'
+        printf ' SOFTWARE.\n'
     } > "$docdir/copyright"
 }
 

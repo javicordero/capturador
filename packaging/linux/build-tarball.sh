@@ -117,7 +117,7 @@ chmod 755 "$ROOT/install.sh"
     printf 'backend.\n'
     printf '\n'
     printf 'Source: %s\n' "$(project_url)"
-    printf 'No license has been declared by the project yet.\n'
+    printf 'License: MIT (see usr/share/doc/capturador/LICENSE).\n'
 } > "$ROOT/README.txt"
 
 ARCHIVE=$OUTPUT_DIR/$NAME.tar.gz

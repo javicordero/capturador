@@ -99,10 +99,10 @@ not send screenshots or text to any service.
 
 ## License
 
-The project **does not declare a license yet**. Third-party licenses are
-documented in `packaging/TERCEROS.txt` and `packaging/licenses/`. This release
-is published as a test pre-release; the license must be decided before a
-stable distribution.
+Capturador is released under the MIT License (see `LICENSE`). This
+pre-release was published before the license was adopted; third-party
+licenses are documented in `packaging/TERCEROS.txt` and
+`packaging/licenses/`.
 
 ## Feedback
 

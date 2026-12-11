@@ -46,7 +46,7 @@ La suite respalda que el comportamiento en Windows no cambió.
 usuario (captura X11 interactiva, atajos, bandeja, portapapeles, DPI mixto y
 hardware), aunque compilar, `cargo test`, el `.deb` y el arranque X11 ya se
 verificaron en WSL2; backend macOS; retirada del gate maestro (etapas 1–2);
-licencia declarada e icono definitivo antes de distribuir; y validación manual
+icono definitivo antes de distribuir; y validación manual
 de la captura en Windows (overlay, picker y GDI) fuera de la suite.
 
 ## Estado de la última ejecución (2026-12-11, ronda Impr Pant F1–F5 y cierre documental)

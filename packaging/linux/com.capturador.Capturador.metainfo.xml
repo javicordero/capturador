@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>com.capturador.Capturador</id>
-  <!-- This file only is dedicated to the public domain; the application has
-       no declared license yet (see packaging/linux/README.md). -->
+  <!-- This metadata file is dedicated to the public domain (CC0-1.0); the
+       application itself is MIT (see LICENSE at the repository root and
+       https://spdx.org/licenses/MIT.html). -->
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>NOASSERTION</project_license>
+  <project_license>MIT</project_license>
   <name>Capturador</name>
   <summary>Capture and annotate screenshots</summary>
   <summary xml:lang="es">Captura y anota la pantalla</summary>

@@ -211,8 +211,8 @@ informes en `reports/`.
   `639eaf78c1928a3f3ecd0e6e321c53c46dd04dfec65a939e1c377b8c7a02c4ae`), se
   instaló con `dpkg -i --force-depends`, arrancó en X11 bajo WSLg y se
   desinstaló. Los scripts siguen validados estructuralmente en Windows
-  (`build-deb.ps1`, dry runs, `sh -n`, YAML de CI). Bloqueos: sin licencia
-  declarada (AppStream hoy `NOASSERTION`) y el icono es provisional.
+  (`build-deb.ps1`, dry runs, `sh -n`, YAML de CI). La licencia ya está
+  declarada (MIT); bloqueo restante: el icono es provisional.
 - **Release e instalador compilados el 2026-12-11**: `capturador.exe` de
   36 185 088 bytes (SHA-256 `5503F0EA…`) y
   `Capturador-0.1.0-x64-setup.exe` de 11 609 218 bytes (SHA-256 `1FCDD617…`).
