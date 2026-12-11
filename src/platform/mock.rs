@@ -8,7 +8,65 @@
 
 #![allow(dead_code)] // En Windows solo se compila para pruebas y no se reexporta.
 
-use super::{CivilTime, RegistryError, RegistryHive, SystemLanguage};
+use super::{CivilTime, ClipboardFormat, RegistryError, RegistryHive, SystemLanguage};
+
+/// Propietario del portapapeles fuera de Windows.
+///
+/// No hay ventana oculta que crear: el tipo solo mantiene la misma superficie
+/// que el backend Win32 para que el llamador compile igual.
+pub struct ClipboardOwner;
+
+/// Bloque de portapapeles en memoria, sin `HGLOBAL` fuera de Windows.
+///
+/// Guarda los bytes ya serializados para que las pruebas de serialización
+/// puedan leerlos; no se entrega a ningún sistema.
+pub struct ClipboardBlock(Vec<u8>);
+
+impl ClipboardBlock {
+    /// Reserva `len` bytes y los rellena en sitio, igual que el backend Win32.
+    pub fn with_len(
+        len: usize,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), String>,
+    ) -> Result<Self, String> {
+        if len == 0 {
+            return Err("Bloque de portapapeles vacío".into());
+        }
+        let mut data = vec![0; len];
+        fill(&mut data)?;
+        Ok(Self(data))
+    }
+
+    /// Bytes del bloque, solo para las pruebas de serialización.
+    #[cfg(test)]
+    pub fn bytes(&self) -> Vec<u8> {
+        self.0.clone()
+    }
+}
+
+impl ClipboardOwner {
+    /// Fuera de Windows no hay portapapeles que publicar: mismo error
+    /// explícito siempre, sin simular éxito.
+    pub fn publish(
+        &self,
+        _expected_sequence: u32,
+        _formats: &mut [(ClipboardFormat, ClipboardBlock)],
+    ) -> Result<(), String> {
+        Err("el portapapeles solo está soportado en Windows".into())
+    }
+}
+
+/// Secuencia de portapapeles fuera de Windows: no hay contador que leer.
+pub fn clipboard_sequence() -> u32 {
+    0
+}
+
+/// Fuera de Windows no hay ventana propietaria ni portapapeles: se devuelve el
+/// mismo error explícito sin ejecutar la escritura.
+pub fn with_clipboard_owner<R>(
+    _write: impl FnOnce(&ClipboardOwner) -> Result<R, String>,
+) -> Result<R, String> {
+    Err("el portapapeles solo está soportado en Windows".into())
+}
 
 /// Real OS dark preference for `Theme::System`.
 ///

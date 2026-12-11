@@ -1,8 +1,8 @@
 //! Publicación al portapapeles **solo eager**.
 //!
-//! Cada formato se materializa en su propio `HGLOBAL` y se entrega a `SetClipboardData` una
-//! única vez, con los bytes ya escritos. Este módulo **nunca** llama a
-//! `SetClipboardData(formato, NULL)` ni usa renderizado diferido (`WM_RENDERFORMAT`): el
+//! Cada formato se materializa en su propio bloque y el backend lo entrega a
+//! `SetClipboardData` una única vez, con los bytes ya escritos. Nunca se llama a
+//! `SetClipboardData(formato, NULL)` ni se usa renderizado diferido (`WM_RENDERFORMAT`): el
 //! propietario del portapapeles (la ventana que pasa el hub) se crea y se destruye sin bomba de
 //! mensajes, así que una petición diferida jamás llegaría a atenderse y el portapapeles quedaría
 //! con formatos que no resuelven a nada. Si un formato no se puede materializar (memoria, DIB con
@@ -11,7 +11,9 @@
 //! caso hay un respaldo diferido.
 //!
 //! La propiedad del `HGLOBAL` pasa a Windows solo tras un `Set` correcto; si el `Set` falla, el
-//! bloque se libera en `Memory::drop`. El orden de los formatos y esa semántica no cambian.
+//! backend libera el bloque. El orden de los formatos y esa semántica no cambian: el propietario
+//! oculto y los bloques viven en `platform` (`ClipboardOwner`, `ClipboardBlock`) y este módulo
+//! solo serializa los bytes.
 #![cfg_attr(
     not(test),
     expect(
@@ -23,122 +25,37 @@ use std::{
     fs,
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
-    ptr, thread,
-    time::Duration,
-};
-use windows_sys::Win32::{
-    Foundation::{HGLOBAL, HWND},
-    System::{
-        DataExchange::*,
-        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
-        Ole::{CF_DIB, CF_DIBV5, CF_HDROP, CF_UNICODETEXT},
-    },
 };
 
-struct Memory(HGLOBAL);
-impl Memory {
-    fn new(bytes: &[u8]) -> Result<Self, String> {
-        Self::with_len(bytes.len(), |dest| {
-            dest.copy_from_slice(bytes);
-            Ok(())
-        })
-    }
+use crate::platform::{ClipboardBlock, ClipboardFormat, ClipboardOwner};
 
-    /// Allocates one movable `HGLOBAL` and fills it in place, so callers that
-    /// can write their bytes directly avoid an intermediate `Vec` plus a full
-    /// `memcpy` (the DIB and PNG paths below).
-    fn with_len(
-        len: usize,
-        fill: impl FnOnce(&mut [u8]) -> Result<(), String>,
-    ) -> Result<Self, String> {
-        if len == 0 {
-            return Err("Bloque de portapapeles vacío".into());
-        }
-        // SAFETY: movable memory is locked for the bounded fill, and released by Drop on failure.
-        unsafe {
-            let h = GlobalAlloc(GMEM_MOVEABLE, len);
-            if h.is_null() {
-                return Err("Sin memoria para el portapapeles".into());
-            }
-            let block = Self(h);
-            let dest = GlobalLock(h).cast::<u8>();
-            if dest.is_null() {
-                return Err("No se pudo bloquear la memoria global".into());
-            }
-            let buffer = std::slice::from_raw_parts_mut(dest, len);
-            // GlobalAlloc memory is not zeroed; DIB headers/padding and any
-            // future format with gaps rely on zero bytes.
-            buffer.fill(0);
-            let filled = fill(buffer);
-            GlobalUnlock(h);
-            filled?;
-            Ok(block)
-        }
-    }
-
-    /// Reads `path` straight into a movable `HGLOBAL`, without a `Vec` copy.
-    fn from_file(path: &Path) -> Result<Self, String> {
-        let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
-        let len = file
-            .metadata()
-            .map_err(|e| e.to_string())?
-            .len()
-            .try_into()
-            .map_err(|_| "El PNG es demasiado grande para el portapapeles".to_string())?;
-        Self::with_len(len, |dest| {
-            use std::io::Read;
-            file.read_exact(dest).map_err(|e| e.to_string())
-        })
-    }
-
-    /// Builds a `CF_DIB`/`CF_DIBV5` directly in the clipboard block.
-    fn from_dib(width: u32, height: u32, rgba: &[u8], v5: bool) -> Result<Self, String> {
-        let len = dib_len(width, height, v5)?;
-        Self::with_len(len, |dest| dib_into(dest, width, height, rgba, v5))
-    }
-
-    #[cfg(test)]
-    fn copy_bytes(&self) -> Vec<u8> {
-        // SAFETY: test-only read of our own block; the lock covers the copy.
-        unsafe {
-            let ptr = GlobalLock(self.0).cast::<u8>();
-            let size = windows_sys::Win32::System::Memory::GlobalSize(self.0);
-            let bytes = std::slice::from_raw_parts(ptr, size).to_vec();
-            GlobalUnlock(self.0);
-            bytes
-        }
-    }
-}
-impl Drop for Memory {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: a non-null block here has not been transferred to Win32.
-            unsafe {
-                windows_sys::Win32::Foundation::GlobalFree(self.0);
-            }
-        }
-    }
+/// Reserva un bloque móvil y copia `bytes` en él.
+fn block(bytes: &[u8]) -> Result<ClipboardBlock, String> {
+    ClipboardBlock::with_len(bytes.len(), |dest| {
+        dest.copy_from_slice(bytes);
+        Ok(())
+    })
 }
 
-struct Open;
-impl Drop for Open {
-    fn drop(&mut self) {
-        // SAFETY: Open is constructed only on the owning thread after a successful open.
-        unsafe {
-            CloseClipboard();
-        }
-    }
+/// Reads `path` straight into a movable clipboard block, without a `Vec` copy.
+fn file_block(path: &Path) -> Result<ClipboardBlock, String> {
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let len = file
+        .metadata()
+        .map_err(|e| e.to_string())?
+        .len()
+        .try_into()
+        .map_err(|_| "El PNG es demasiado grande para el portapapeles".to_string())?;
+    ClipboardBlock::with_len(len, |dest| {
+        use std::io::Read;
+        file.read_exact(dest).map_err(|e| e.to_string())
+    })
 }
 
-fn registered(name: &str) -> Result<u32, String> {
-    let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
-    // SAFETY: wide is NUL terminated and lives through the call.
-    let id = unsafe { RegisterClipboardFormatW(wide.as_ptr()) };
-    if id == 0 {
-        Err(format!("No se pudo registrar {name}"))
-    } else {
-        Ok(id)
-    }
+/// Builds a `CF_DIB`/`CF_DIBV5` directly in the clipboard block.
+fn dib_block(width: u32, height: u32, rgba: &[u8], v5: bool) -> Result<ClipboardBlock, String> {
+    let len = dib_len(width, height, v5)?;
+    ClipboardBlock::with_len(len, |dest| dib_into(dest, width, height, rgba, v5))
 }
 
 pub(crate) fn dropfiles(paths: &[PathBuf]) -> Result<Vec<u8>, String> {
@@ -260,7 +177,7 @@ fn dib_into(data: &mut [u8], width: u32, height: u32, rgba: &[u8], v5: bool) -> 
 }
 
 /// Serializa a un `Vec` nuevo. Se conserva para pruebas y para llamadores que
-/// necesiten los bytes en memoria; la publicación usa `Memory::from_dib`.
+/// necesiten los bytes en memoria; la publicación usa `dib_block`.
 fn dib(width: u32, height: u32, rgba: &[u8], v5: bool) -> Result<Vec<u8>, String> {
     let total = dib_len(width, height, v5)?;
     let mut data = Vec::new();
@@ -276,33 +193,14 @@ fn dib(width: u32, height: u32, rgba: &[u8], v5: bool) -> Result<Vec<u8>, String
 /// concede `WINSTA_ACCESSCLIPBOARD`, pero el contador, que es por estación,
 /// **también arranca en cero**: en una sesión recién iniciada, sin ninguna
 /// escritura previa, `0` es un valor legítimo. Por eso `0` no se trata como
-/// fallo: el guard compara la lectura previa con la actual y solo rechaza si
-/// difieren (ver [`sequence_unchanged`]).
+/// fallo: el guard del backend compara la lectura previa con la actual y solo
+/// rechaza si difieren.
 pub fn sequence() -> u32 {
-    // SAFETY: this reads the current desktop's clipboard sequence without touching its content.
-    unsafe { GetClipboardSequenceNumber() }
-}
-
-/// Decide si la publicación puede continuar: la secuencia leída tras abrir el
-/// portapapeles debe coincidir con la que el llamador leyó antes de preparar los
-/// datos.
-///
-/// La igualdad protege la carrera en todos los casos, incluido `0`: si otro
-/// programa escribió, el contador se incrementó y los valores difieren. Un cero
-/// actual solo se acepta si la lectura previa también fue cero (nada ha cambiado
-/// aún); y como `OpenClipboard` ya exige `WINSTA_ACCESSCLIPBOARD`, un cero leído
-/// después de abrirlo no puede ser el fallo documentado de acceso, sino el valor
-/// inicial de la estación.
-fn sequence_unchanged(expected: u32, current: u32) -> Result<(), String> {
-    if current == expected {
-        Ok(())
-    } else {
-        Err("Otro programa cambió el portapapeles; vuelve a pulsar la acción de copia".into())
-    }
+    crate::platform::clipboard_sequence()
 }
 
 pub fn publish(
-    owner: HWND,
+    owner: &ClipboardOwner,
     paths: &[PathBuf],
     last: &Path,
     expected_sequence: u32,
@@ -315,43 +213,34 @@ pub fn publish(
         .decode()
         .map_err(|e| e.to_string())?
         .into_rgba8();
-    let formats = [
+    let mut formats = [
+        (ClipboardFormat::FileList, block(&dropfiles(paths)?)?),
+        (ClipboardFormat::Png, file_block(last)?),
         (
-            u32::from(CF_HDROP),
-            "CF_HDROP",
-            Memory::new(&dropfiles(paths)?)?,
-        ),
-        (registered("PNG")?, "PNG", Memory::from_file(last)?),
-        (
-            u32::from(CF_DIBV5),
-            "CF_DIBV5",
-            Memory::from_dib(pixels.width(), pixels.height(), &pixels, true)?,
+            ClipboardFormat::DibV5,
+            dib_block(pixels.width(), pixels.height(), &pixels, true)?,
         ),
         (
-            u32::from(CF_DIB),
-            "CF_DIB",
-            Memory::from_dib(pixels.width(), pixels.height(), &pixels, false)?,
+            ClipboardFormat::Dib,
+            dib_block(pixels.width(), pixels.height(), &pixels, false)?,
         ),
         (
-            registered("Preferred DropEffect")?,
-            "Preferred DropEffect",
-            Memory::new(&1u32.to_le_bytes())?,
+            ClipboardFormat::PreferredDropEffect,
+            block(&1u32.to_le_bytes())?,
         ),
         (
-            registered("CanUploadToCloudClipboard")?,
-            "CanUploadToCloudClipboard",
-            Memory::new(&0u32.to_le_bytes())?,
+            ClipboardFormat::CanUploadToCloudClipboard,
+            block(&0u32.to_le_bytes())?,
         ),
         (
-            registered("CanIncludeInClipboardHistory")?,
-            "CanIncludeInClipboardHistory",
-            Memory::new(&0u32.to_le_bytes())?,
+            ClipboardFormat::CanIncludeInClipboardHistory,
+            block(&0u32.to_le_bytes())?,
         ),
     ];
     // The two DIBs are already in their clipboard blocks; release the decoded
     // RGBA before the transfer (and any retry) keeps it alive.
     drop(pixels);
-    transfer(owner, expected_sequence, formats)
+    owner.publish(expected_sequence, &mut formats)
 }
 
 fn path_lines(paths: &[PathBuf]) -> Result<Vec<u8>, String> {
@@ -377,80 +266,23 @@ fn path_lines(paths: &[PathBuf]) -> Result<Vec<u8>, String> {
     Ok(utf16)
 }
 
-pub fn publish_paths(owner: HWND, paths: &[PathBuf], expected_sequence: u32) -> Result<(), String> {
-    let formats = [
+pub fn publish_paths(
+    owner: &ClipboardOwner,
+    paths: &[PathBuf],
+    expected_sequence: u32,
+) -> Result<(), String> {
+    let mut formats = [
+        (ClipboardFormat::UnicodeText, block(&path_lines(paths)?)?),
         (
-            u32::from(CF_UNICODETEXT),
-            "CF_UNICODETEXT",
-            Memory::new(&path_lines(paths)?)?,
+            ClipboardFormat::CanUploadToCloudClipboard,
+            block(&0u32.to_le_bytes())?,
         ),
         (
-            registered("CanUploadToCloudClipboard")?,
-            "CanUploadToCloudClipboard",
-            Memory::new(&0u32.to_le_bytes())?,
-        ),
-        (
-            registered("CanIncludeInClipboardHistory")?,
-            "CanIncludeInClipboardHistory",
-            Memory::new(&0u32.to_le_bytes())?,
+            ClipboardFormat::CanIncludeInClipboardHistory,
+            block(&0u32.to_le_bytes())?,
         ),
     ];
-    transfer(owner, expected_sequence, formats)
-}
-
-/// Publica los formatos en el orden recibido dentro de un único `EmptyClipboard` +
-/// `SetClipboardData`. Solo eager: cada entrada llega con su `HGLOBAL` ya relleno, nunca con
-/// `NULL` (eso pediría renderizado diferido, imposible sin bomba de mensajes).
-///
-/// `expected_sequence` es el valor de [`sequence`] leído antes de preparar los datos. `0` es
-/// válido (contador inicial de una estación recién arrancada): el guard compara por igualdad
-/// con la lectura hecha tras abrir el portapapeles y rechaza cualquier cambio ajeno.
-fn transfer<const N: usize>(
-    owner: HWND,
-    expected_sequence: u32,
-    mut formats: [(u32, &'static str, Memory); N],
-) -> Result<(), String> {
-    if owner.is_null() {
-        return Err("Falta la ventana propietaria del portapapeles".into());
-    }
-    let mut opened = None;
-    for attempt in 0..10 {
-        // SAFETY: owner is a live HWND controlled by the process during this operation.
-        if unsafe { OpenClipboard(owner) } != 0 {
-            opened = Some(Open);
-            break;
-        }
-        if attempt != 9 {
-            thread::sleep(Duration::from_millis(15));
-        }
-    }
-    let _open = opened.ok_or("Portapapeles ocupado; vuelve a pulsar la acción de copia")?;
-    sequence_unchanged(expected_sequence, sequence())?;
-    // SAFETY: clipboard is exclusively open on this thread. Transfer each valid HGLOBAL once.
-    unsafe {
-        if EmptyClipboard() == 0 {
-            return Err("No se pudo vaciar el portapapeles".into());
-        }
-        let mut failed: Vec<&'static str> = Vec::new();
-        for (format, name, mem) in &mut formats {
-            debug_assert!(
-                !mem.0.is_null(),
-                "{name} llegó sin datos: la publicación es solo eager (nada de SetClipboardData(fmt, NULL))"
-            );
-            if SetClipboardData(*format, mem.0).is_null() {
-                failed.push(*name);
-            } else {
-                mem.0 = ptr::null_mut();
-            }
-        }
-        if !failed.is_empty() {
-            return Err(format!(
-                "Portapapeles parcial (formatos rechazados: {}); vuelve a pulsar la acción de copia",
-                failed.join(", ")
-            ));
-        }
-    }
-    Ok(())
+    owner.publish(expected_sequence, &mut formats)
 }
 
 #[cfg(test)]
@@ -485,10 +317,10 @@ mod tests {
         let rgba = rgba_grid(7, 3);
         for v5 in [false, true] {
             let expected = dib(7, 3, &rgba, v5).unwrap();
-            let direct = Memory::from_dib(7, 3, &rgba, v5).unwrap().copy_bytes();
+            let direct = dib_block(7, 3, &rgba, v5).unwrap().bytes();
             assert_eq!(direct, expected, "DIB directo != DIB en Vec (v5={v5})");
         }
-        assert!(Memory::from_dib(2, 2, &[0; 15], false).is_err());
+        assert!(dib_block(2, 2, &[0; 15], false).is_err());
     }
 
     #[test]
@@ -499,7 +331,7 @@ mod tests {
         ));
         let bytes = (0..4096u32).map(|i| (i % 251) as u8).collect::<Vec<_>>();
         std::fs::write(&path, &bytes).unwrap();
-        let direct = Memory::from_file(&path).unwrap().copy_bytes();
+        let direct = file_block(&path).unwrap().bytes();
         let _ = std::fs::remove_file(&path);
         assert_eq!(direct, bytes);
     }
@@ -514,34 +346,15 @@ mod tests {
         for _ in 0..40 {
             if mode == "old" {
                 let bytes = dib(width, height, &rgba, true).unwrap();
-                let block = Memory::new(&bytes).unwrap();
+                let block = block(&bytes).unwrap();
                 drop(block);
                 drop(bytes);
             } else {
-                let block = Memory::from_dib(width, height, &rgba, true).unwrap();
+                let block = dib_block(width, height, &rgba, true).unwrap();
                 drop(block);
             }
             std::thread::sleep(std::time::Duration::from_millis(75));
         }
-    }
-
-    #[test]
-    fn sequence_zero_allows_the_first_publish_of_a_fresh_session() {
-        // El contador por estación arranca en cero: la primera copia de una
-        // sesión recién iniciada ve 0 en ambos lados y debe permitirse.
-        assert!(sequence_unchanged(0, 0).is_ok());
-        // Sin cambios, cualquier valor coincide y se permite.
-        assert!(sequence_unchanged(7, 7).is_ok());
-    }
-
-    #[test]
-    fn sequence_change_after_another_writer_is_rejected() {
-        // Otro escritor tocó el portapapeles entre la lectura y la transferencia.
-        assert!(sequence_unchanged(7, 8).is_err());
-        assert!(sequence_unchanged(0, 1).is_err());
-        // Un cero actual con lectura previa distinta de cero es una lectura
-        // fallida (o un contador reiniciado): se rechaza, no se publica a ciegas.
-        assert!(sequence_unchanged(7, 0).is_err());
     }
 
     #[test]
