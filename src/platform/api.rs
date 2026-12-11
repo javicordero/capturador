@@ -27,6 +27,31 @@ pub enum SystemLanguage {
     Other,
 }
 
+/// Formato de portapapeles que la app puede publicar.
+///
+/// Es el contrato portable entre `clipboard` y el backend: cada variante se
+/// traduce al identificador nativo (constante `CF_*` o formato registrado) y
+/// el orden de la lista que recibe el backend es el orden de publicación.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClipboardFormat {
+    /// Lista de archivos (`CF_HDROP`).
+    FileList,
+    /// Imagen PNG (formato registrado `PNG`).
+    Png,
+    /// Imagen `CF_DIBV5`.
+    DibV5,
+    /// Imagen `CF_DIB`.
+    Dib,
+    /// Texto Unicode (`CF_UNICODETEXT`).
+    UnicodeText,
+    /// Efecto preferido al arrastrar (`Preferred DropEffect`).
+    PreferredDropEffect,
+    /// Marca de subida a la nube del portapapeles.
+    CanUploadToCloudClipboard,
+    /// Marca de inclusión en el historial del portapapeles.
+    CanIncludeInClipboardHistory,
+}
+
 /// Fecha y hora civil descompuesta en campos ya separados.
 ///
 /// La produce el reloj del llamador y la consume el backend del SO para
