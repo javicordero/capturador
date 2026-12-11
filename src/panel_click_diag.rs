@@ -70,7 +70,6 @@
 //! El módulo escribe solo en su propio fichero: no toca el registro, ni preferencias, ni
 //! entrada del usuario.
 
-#![allow(unsafe_code)]
 #![cfg_attr(
     not(test),
     expect(
@@ -89,13 +88,14 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+use crate::platform;
+
 /// Variable que activa el diagnóstico (`1`/`compact` o `2`/`all`).
 pub const FLAG_ENV: &str = "CAPTURADOR_CLICK_DIAG";
 /// Variable con la ruta del fichero de salida (opcional).
 pub const FILE_ENV: &str = "CAPTURADOR_CLICK_DIAG_FILE";
 
 /// Identificador de la subclase; arbitrario y estable ("CAPX").
-#[cfg(windows)]
 const SUBCLASS_ID: usize = 0x4341_5058;
 
 // Geometría de la tarjeta de `panel_view.rs` (escala 1.0 = puntos lógicos). Se repite aquí
@@ -190,19 +190,7 @@ impl Diag {
     }
 
     fn dpi(&self) -> u32 {
-        #[cfg(windows)]
-        {
-            let hwnd = self.hwnd as windows_sys::Win32::Foundation::HWND;
-            if self.hwnd != 0
-                && unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindow(hwnd) } != 0
-            {
-                let dpi = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) };
-                if dpi != 0 {
-                    return dpi;
-                }
-            }
-        }
-        self.dpi_start.max(96)
+        platform::window_dpi(self.hwnd).unwrap_or_else(|| self.dpi_start.max(96))
     }
 
     fn scale(&self) -> f32 {
@@ -236,52 +224,26 @@ impl Diag {
 
     /// Estado nativo de la ventana, para marcar transiciones de visibilidad.
     fn state_fields(&self) -> String {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::{
-                Foundation::{HWND, RECT},
-                UI::WindowsAndMessaging::{
-                    GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW,
-                    GetWindowRect, IsIconic, IsWindow, IsWindowVisible,
-                },
-            };
-            let hwnd: HWND = self.hwnd as HWND;
-            if self.hwnd != 0 && unsafe { IsWindow(hwnd) } != 0 {
-                let visible = unsafe { IsWindowVisible(hwnd) } != 0;
-                let iconic = unsafe { IsIconic(hwnd) } != 0;
-                let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
-                let focused = unsafe { GetForegroundWindow() } == hwnd;
-                let mut client = RECT {
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                };
-                let _ = unsafe { GetClientRect(hwnd, &mut client) };
-                let mut outer = client;
-                let _ = unsafe { GetWindowRect(hwnd, &mut outer) };
-                return format!(
-                    "visible={} iconic={} fg_self={} dpi={} client={}x{} outer=({},{} {}x{}) exstyle=0x{:08X} [{}]",
-                    u8::from(visible),
-                    u8::from(iconic),
-                    u8::from(focused),
-                    self.dpi(),
-                    client.right - client.left,
-                    client.bottom - client.top,
-                    outer.left,
-                    outer.top,
-                    outer.right - outer.left,
-                    outer.bottom - outer.top,
-                    ex,
-                    decode_exstyle(ex)
-                );
-            }
-            "window=gone".to_string()
-        }
-        #[cfg(not(windows))]
-        {
-            "window=unsupported".to_string()
-        }
+        let Some(state) = platform::window_state(self.hwnd) else {
+            return "window=gone".to_string();
+        };
+        let (client_w, client_h) = state.client.unwrap_or((0, 0));
+        let (outer_x, outer_y, outer_w, outer_h) = state.outer;
+        format!(
+            "visible={} iconic={} fg_self={} dpi={} client={}x{} outer=({},{} {}x{}) exstyle=0x{:08X} [{}]",
+            u8::from(state.visible),
+            u8::from(state.iconic),
+            u8::from(state.foreground),
+            self.dpi(),
+            client_w,
+            client_h,
+            outer_x,
+            outer_y,
+            outer_w,
+            outer_h,
+            state.exstyle,
+            decode_exstyle(state.exstyle)
+        )
     }
 }
 
@@ -350,7 +312,7 @@ pub fn start(window: &rune::WindowHandle) {
         return;
     }
     let Some(verbose) = verbosity() else { return };
-    let Some(hwnd) = raw_hwnd(window) else {
+    let Some(hwnd) = platform::window_hwnd(window) else {
         eprintln!("panel_click_diag: la ventana no expone HWND de Win32; no se activa");
         return;
     };
@@ -424,8 +386,14 @@ pub fn start(window: &rune::WindowHandle) {
     *guard = Some(diag);
     drop(guard);
     ACTIVE.store(true, Ordering::Release);
-    #[cfg(windows)]
-    install(hwnd);
+    let installed =
+        platform::install_window_diagnostics(hwnd, SUBCLASS_ID, on_message, on_destroyed);
+    emit(|_| {
+        format!(
+            "subclass installed={} id=0x{SUBCLASS_ID:X}",
+            u8::from(installed)
+        )
+    });
 }
 
 /// Anota una petición o un resultado de visibilidad con su motivo, más el estado nativo real.
@@ -453,43 +421,15 @@ pub fn note(reason: &str) {
 }
 
 fn client_size_pt(hwnd: isize) -> ((f32, f32), u32) {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::{
-            Foundation::{HWND, RECT},
-            UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::GetClientRect},
-        };
-        let raw: HWND = hwnd as HWND;
-        let dpi = unsafe { GetDpiForWindow(raw) };
-        let dpi = if dpi == 0 { 96 } else { dpi };
-        let mut rect = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        let ok = unsafe { GetClientRect(raw, &mut rect) };
-        if ok == 0 {
-            // Sin rectángulo real, la geometría que usa la ventana del panel.
-            return (crate::ui::PANEL_SIZE, dpi);
-        }
-        let scale = dpi as f32 / 96.0;
-        (
-            (
-                (rect.right - rect.left) as f32 / scale,
-                (rect.bottom - rect.top) as f32 / scale,
-            ),
-            dpi,
-        )
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = hwnd;
-        (crate::ui::PANEL_SIZE, 96)
-    }
+    let dpi = platform::window_dpi(hwnd).unwrap_or(96);
+    let Some((width, height)) = platform::window_state(hwnd).and_then(|state| state.client) else {
+        // Sin rectángulo real, la geometría que usa la ventana del panel.
+        return (crate::ui::PANEL_SIZE, dpi);
+    };
+    let scale = dpi as f32 / 96.0;
+    ((width as f32 / scale, height as f32 / scale), dpi)
 }
 
-#[cfg(windows)]
 fn decode_exstyle(ex: isize) -> &'static str {
     let ex = ex as u32;
     let noactivate = ex & 0x0800_0000 != 0; // WS_EX_NOACTIVATE
@@ -523,11 +463,6 @@ fn decode_exstyle(ex: isize) -> &'static str {
     }
 }
 
-#[cfg(not(windows))]
-fn decode_exstyle(_ex: isize) -> &'static str {
-    "unsupported"
-}
-
 fn ht_name(code: i32) -> &'static str {
     match code {
         0 => "HTNOWHERE",
@@ -547,90 +482,34 @@ fn ht_name(code: i32) -> &'static str {
     }
 }
 
-fn raw_hwnd(window: &rune::WindowHandle) -> Option<isize> {
-    window
-        .with_raw_handle(|raw| match raw.as_raw() {
-            rune::raw_window_handle::RawWindowHandle::Win32(win32) => {
-                Some(win32.hwnd.get() as isize)
-            }
-            _ => None,
-        })
-        .ok()
-        .flatten()
-}
-
-#[cfg(windows)]
-fn install(hwnd: isize) {
-    use windows_sys::Win32::{Foundation::HWND, UI::Shell::SetWindowSubclass};
-    let raw: HWND = hwnd as HWND;
-    // SAFETY: HWND vivo prestado por `start` en el hilo de UI; la subclase se retira en
-    // WM_NCDESTROY y no guarda datos de referencia.
-    let installed = unsafe { SetWindowSubclass(raw, Some(subclass), SUBCLASS_ID, 0) };
-    emit(|_| format!("subclass installed={installed} id=0x{SUBCLASS_ID:X}"));
-}
-
-#[cfg(windows)]
-unsafe extern "system" fn subclass(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    message: u32,
-    wparam: windows_sys::Win32::Foundation::WPARAM,
-    lparam: windows_sys::Win32::Foundation::LPARAM,
-    _id: usize,
-    _data: usize,
-) -> windows_sys::Win32::Foundation::LRESULT {
-    // SAFETY: se reenvía el mensaje tal cual a la cadena; nunca se altera la respuesta.
-    let result =
-        unsafe { windows_sys::Win32::UI::Shell::DefSubclassProc(hwnd, message, wparam, lparam) };
+/// Puente entre la subclase Win32 y el registro portable.
+///
+/// La fachada solo entrega mensajes ya decodificados; aquí se decide si el
+/// diagnóstico está activo y se formatea cada línea.
+fn on_message(message: platform::DiagMessage) {
     if is_active() {
-        observe(hwnd, message, wparam, lparam, result);
+        observe(message);
     }
-    if message == windows_sys::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
-        // SAFETY: la ventana muere; se retira esta subclase.
-        unsafe {
-            windows_sys::Win32::UI::Shell::RemoveWindowSubclass(hwnd, Some(subclass), SUBCLASS_ID)
-        };
-        emit(|_| "WINDOW destroyed (WM_NCDESTROY)".to_string());
-    }
-    result
 }
 
-#[cfg(windows)]
-fn observe(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    message: u32,
-    wparam: windows_sys::Win32::Foundation::WPARAM,
-    lparam: windows_sys::Win32::Foundation::LPARAM,
-    result: windows_sys::Win32::Foundation::LRESULT,
-) {
-    use windows_sys::Win32::{
-        Foundation::POINT, Graphics::Gdi::ScreenToClient, UI::WindowsAndMessaging as wam,
-    };
+/// La subclase se retiró al morir la ventana: se cierra el registro.
+fn on_destroyed() {
+    emit(|_| "WINDOW destroyed (WM_NCDESTROY)".to_string());
+}
 
-    let signed_pair = |value: isize| {
-        let x = i32::from(value as u16 as i16);
-        let y = i32::from((value >> 16) as u16 as i16);
-        (x, y)
-    };
+fn observe(message: platform::DiagMessage) {
+    use platform::{ButtonKind, DiagMessage};
 
     match message {
-        wam::WM_NCHITTEST => {
-            let (sx, sy) = signed_pair(lparam);
-            let mut point = POINT { x: sx, y: sy };
-            // SAFETY: `hwnd` es la ventana viva que recibe el mensaje.
-            let ok = unsafe { ScreenToClient(hwnd, &mut point) };
-            let client = if ok == 0 {
-                (sx, sy)
-            } else {
-                (point.x, point.y)
-            };
-            let code = result as i32;
-            let answer = if code == wam::HTCLIENT as i32 {
-                "HTCLIENT"
-            } else if code == wam::HTCAPTION as i32 {
-                "HTCAPTION"
-            } else {
-                ht_name(code)
-            };
+        DiagMessage::HitTest {
+            screen,
+            client,
+            result,
+        } => {
+            let (sx, sy) = screen;
+            let client = client.unwrap_or(screen);
+            let code = result;
+            let answer = ht_name(code);
             let _ = with_diag(|diag| {
                 let scale = diag.scale();
                 let (lx, ly) = (client.0 as f32 / scale, client.1 as f32 / scale);
@@ -656,57 +535,49 @@ fn observe(
                 diag.line(&line);
             });
         }
-        wam::WM_LBUTTONDOWN | wam::WM_LBUTTONUP | wam::WM_LBUTTONDBLCLK => {
-            let physical = signed_pair(lparam);
+        DiagMessage::Button { kind, physical } => {
             emit(|diag| {
-                let kind = match message {
-                    wam::WM_LBUTTONDOWN => "down",
-                    wam::WM_LBUTTONUP => "up",
-                    _ => "dblclk",
+                let kind = match kind {
+                    ButtonKind::Down => "down",
+                    ButtonKind::Up => "up",
+                    ButtonKind::DoubleClick => "dblclk",
                 };
                 format!("CLICK(subclass) kind={kind} {}", diag.point(physical))
             });
         }
-        wam::WM_NCLBUTTONDOWN | wam::WM_NCLBUTTONUP => {
-            let code = wparam as i32;
-            let physical = screen_to_client_opt(hwnd, signed_pair(lparam));
+        DiagMessage::NonClientButton { down, hit, client } => {
             emit(|diag| {
-                let kind = if message == wam::WM_NCLBUTTONDOWN {
-                    "down"
-                } else {
-                    "up"
-                };
+                let kind = if down { "down" } else { "up" };
                 format!(
                     "NCCLICK kind={kind} hit={} ({}) {}",
-                    code,
-                    ht_name(code),
-                    physical
+                    hit,
+                    ht_name(hit),
+                    client
                         .map(|point| diag.point(point))
                         .unwrap_or_else(|| "client=?".to_string())
                 )
             });
         }
-        wam::WM_MOUSEACTIVATE => {
-            let code = result as i32;
-            let name = match code {
+        DiagMessage::MouseActivate {
+            result,
+            hit,
+            trigger,
+        } => {
+            let name = match result {
                 1 => "MA_ACTIVATE",
                 2 => "MA_ACTIVATEANDEAT",
                 3 => "MA_NOACTIVATE",
                 4 => "MA_NOACTIVATEANDEAT",
                 _ => "MA?",
             };
-            let hit = (lparam as usize & 0xFFFF) as u32;
-            let trigger = ((lparam as usize >> 16) & 0xFFFF) as u32;
             emit(|diag| {
                 format!(
-                    "ACTIVATE result={code} ({name}) hit={hit} trigger=0x{trigger:04X} {}",
+                    "ACTIVATE result={result} ({name}) hit={hit} trigger=0x{trigger:04X} {}",
                     diag.state_fields()
                 )
             });
         }
-        wam::WM_SHOWWINDOW => {
-            let shown = wparam != 0;
-            let status = lparam;
+        DiagMessage::ShowWindow { shown, status } => {
             emit(|diag| {
                 format!(
                     "SHOWWINDOW shown={} status={status} {}",
@@ -715,32 +586,31 @@ fn observe(
                 )
             });
         }
-        wam::WM_WINDOWPOSCHANGED => {
-            // SAFETY: el mensaje entrega un `WINDOWPOS` válido en lparam.
-            let pos = unsafe {
-                &*(lparam as *const windows_sys::Win32::UI::WindowsAndMessaging::WINDOWPOS)
-            };
-            let flags = pos.flags;
-            if flags & (wam::SWP_SHOWWINDOW | wam::SWP_HIDEWINDOW) != 0 {
+        DiagMessage::WindowPos {
+            show,
+            hide,
+            flags,
+            x,
+            y,
+            cx,
+            cy,
+        } => {
+            if show || hide {
                 emit(|diag| {
                     format!(
-                        "WINDOWPOS show_flag={} hide_flag={} flags=0x{flags:08X} pos=({},{} {}x{}) {}",
-                        u8::from(flags & wam::SWP_SHOWWINDOW != 0),
-                        u8::from(flags & wam::SWP_HIDEWINDOW != 0),
-                        pos.x,
-                        pos.y,
-                        pos.cx,
-                        pos.cy,
+                        "WINDOWPOS show_flag={} hide_flag={} flags=0x{flags:08X} pos=({x},{y} {cx}x{cy}) {}",
+                        u8::from(show),
+                        u8::from(hide),
                         diag.state_fields()
                     )
                 });
             }
         }
-        wam::WM_ENTERSIZEMOVE | wam::WM_EXITSIZEMOVE => {
+        DiagMessage::MoveLoop { enter } => {
             emit(|_| {
                 format!(
                     "MOVELOOP {}",
-                    if message == wam::WM_ENTERSIZEMOVE {
+                    if enter {
                         "enter (arrastre de ventana iniciado)"
                     } else {
                         "exit"
@@ -748,8 +618,7 @@ fn observe(
                 )
             });
         }
-        wam::WM_ACTIVATE => {
-            let state = wparam as u32 & 0xFFFF;
+        DiagMessage::Activate(state) => {
             emit(|_| {
                 format!(
                     "FOCUS activate={}",
@@ -762,36 +631,13 @@ fn observe(
                 )
             });
         }
-        wam::WM_SETFOCUS | wam::WM_KILLFOCUS => {
-            emit(|_| {
-                format!(
-                    "FOCUS {}",
-                    if message == wam::WM_SETFOCUS {
-                        "set"
-                    } else {
-                        "kill"
-                    }
-                )
-            });
+        DiagMessage::Focus(set) => {
+            emit(|_| format!("FOCUS {}", if set { "set" } else { "kill" }));
         }
-        wam::WM_DPICHANGED => {
-            let dpi = wparam as u32 & 0xFFFF;
+        DiagMessage::DpiChanged(dpi) => {
             emit(|diag| format!("DPI changed={dpi} {}", diag.state_fields()));
         }
-        _ => {}
     }
-}
-
-#[cfg(windows)]
-fn screen_to_client_opt(
-    hwnd: windows_sys::Win32::Foundation::HWND,
-    (x, y): (i32, i32),
-) -> Option<(i32, i32)> {
-    use windows_sys::Win32::{Foundation::POINT, Graphics::Gdi::ScreenToClient};
-    let mut point = POINT { x, y };
-    // SAFETY: `hwnd` es la ventana viva que recibe el mensaje.
-    let ok = unsafe { ScreenToClient(hwnd, &mut point) };
-    (ok != 0).then_some((point.x, point.y))
 }
 
 #[cfg(test)]
