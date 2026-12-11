@@ -1,12 +1,14 @@
 //! Contrato compartido de la fachada [`crate::platform`].
 //!
-//! Hoy los servicios del sistema operativo se exponen como funciones libres y
-//! todos comparten el mismo tipo de error: [`String`] con un mensaje ya
-//! redactado para el usuario. Todavía no hay un trait de capacidades: lo habrá
-//! cuando se migre cada servicio (ventana, panel, tema, sonido, portapapeles…)
-//! y tenga sentido que un mismo llamador elija backend. Mientras solo haya un
-//! backend real por host, un trait con dos implementaciones que nunca se eligen
-//! juntas añadiría ruido sin beneficio.
+//! La mayoría de los servicios del sistema operativo se exponen como funciones
+//! libres y comparten el tipo de error [`String`] con un mensaje ya redactado
+//! para el usuario. El registro usa además [`RegistryError`], un enum de
+//! resultados portable que conserva el código nativo cuando hace falta
+//! distinguir «no existe» de un fallo real. Todavía no hay un trait de
+//! capacidades: lo habrá cuando se migre cada servicio (ventana, panel, tema,
+//! sonido, portapapeles…) y tenga sentido que un mismo llamador elija backend.
+//! Mientras solo haya un backend real por host, un trait con dos
+//! implementaciones que nunca se eligen juntas añadiría ruido sin beneficio.
 //!
 //! La geometría pura se reexporta aquí porque forma parte del contrato común a
 //! todos los backends: no depende de Win32 ni de Rune.
@@ -53,3 +55,62 @@ pub struct CivilTime {
 /// llamador solo tenga que mostrarlo.
 #[allow(dead_code)] // Todavía no hay servicios migrados que lo usen; evita inventar uno.
 pub type PlatformResult<T> = Result<T, String>;
+
+/// Raíz del registro que un servicio puede abrir.
+///
+/// El tipo es portable porque no contiene un `HKEY`: el backend de Windows lo
+/// traduce a `HKEY_CURRENT_USER`/`HKEY_LOCAL_MACHINE` y el backend no Windows
+/// rechaza toda operación con [`RegistryError::Unsupported`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegistryHive {
+    /// `HKEY_CURRENT_USER`: ajustes del usuario actual, sin elevación.
+    CurrentUser,
+    /// `HKEY_LOCAL_MACHINE`: ajustes del equipo, habitualmente solo lectura.
+    LocalMachine,
+}
+
+/// Fallo de una operación de registro.
+///
+/// Es el contrato mínimo que necesitan los llamadores para decidir sin ver
+/// códigos ni handles: ausencia real, permiso, tipo inesperado u otro código
+/// nativo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegistryError {
+    /// La clave o el valor no existen.
+    NotFound,
+    /// Falta un tramo intermedio de la ruta de la clave.
+    PathNotFound,
+    /// El usuario actual no tiene acceso.
+    AccessDenied,
+    /// El valor existe pero no es del tipo esperado.
+    WrongType,
+    /// El valor cambió entre la consulta de tamaño y la lectura.
+    Changed,
+    /// El dato no cabe en la longitud que admite el registro.
+    TooLong,
+    /// Otro fallo del sistema, con su código nativo.
+    Code(u32),
+    /// La plataforma no tiene registro (backend no Windows).
+    #[allow(dead_code)] // Solo la construye el backend no Windows.
+    Unsupported,
+}
+
+impl RegistryError {
+    /// Código nativo subyacente, si existe.
+    ///
+    /// En Windows [`NotFound`](Self::NotFound),
+    /// [`PathNotFound`](Self::PathNotFound) y
+    /// [`AccessDenied`](Self::AccessDenied) corresponden a
+    /// `ERROR_FILE_NOT_FOUND` (2), `ERROR_PATH_NOT_FOUND` (3) y
+    /// `ERROR_ACCESS_DENIED` (5); se conservan para que los mensajes
+    /// existentes no pierdan el número.
+    pub fn code(self) -> Option<u32> {
+        match self {
+            Self::NotFound => Some(2),
+            Self::PathNotFound => Some(3),
+            Self::AccessDenied => Some(5),
+            Self::Code(code) => Some(code),
+            Self::WrongType | Self::Changed | Self::TooLong | Self::Unsupported => None,
+        }
+    }
+}

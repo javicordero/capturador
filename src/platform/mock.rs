@@ -8,7 +8,7 @@
 
 #![allow(dead_code)] // En Windows solo se compila para pruebas y no se reexporta.
 
-use super::{CivilTime, SystemLanguage};
+use super::{CivilTime, RegistryError, RegistryHive, SystemLanguage};
 
 /// Real OS dark preference for `Theme::System`.
 ///
@@ -48,6 +48,80 @@ pub fn system_ui_language() -> SystemLanguage {
 /// Fuera de Windows no hay registro que leer.
 pub fn read_hkcu_string(_subkey: &str, _value: &str) -> Option<String> {
     None
+}
+
+/// Clave de registro del backend no Windows.
+///
+/// No hay nada que abrir: constructores y operaciones devuelven siempre
+/// [`RegistryError::Unsupported`], nunca un éxito fingido. El tipo existe solo
+/// para que los llamadores compilen con la misma forma que en Windows.
+#[derive(Debug)]
+pub struct RegistryKey;
+
+fn unsupported() -> RegistryError {
+    RegistryError::Unsupported
+}
+
+impl RegistryKey {
+    /// Fuera de Windows no hay claves que abrir.
+    pub fn open_query(_hive: RegistryHive, _subkey: &str) -> Result<Self, RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay claves que abrir.
+    pub fn open_write(_hive: RegistryHive, _subkey: &str) -> Result<Self, RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay claves que abrir.
+    pub fn open_read_write(_hive: RegistryHive, _subkey: &str) -> Result<Self, RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay claves que crear.
+    pub fn create(_hive: RegistryHive, _subkey: &str) -> Result<Self, RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay valores que leer.
+    pub fn read_dword(&self, _name: &str) -> Result<Option<u32>, RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay valores que escribir.
+    pub fn write_dword(&self, _name: &str, _value: u32) -> Result<(), RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay valores que leer.
+    pub fn read_string(&self, _name: &str) -> Result<Option<String>, RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay valores que leer.
+    pub fn read_text(&self, _name: &str) -> Result<Option<String>, RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay valores que escribir.
+    pub fn write_string(&self, _name: &str, _value: &str) -> Result<(), RegistryError> {
+        Err(unsupported())
+    }
+
+    /// Fuera de Windows no hay valores que borrar.
+    pub fn delete_value(&self, _name: &str) -> Result<(), RegistryError> {
+        Err(unsupported())
+    }
+}
+
+/// Fuera de Windows no hay claves que borrar.
+pub fn delete_key(_hive: RegistryHive, _subkey: &str) -> Result<(), RegistryError> {
+    Err(unsupported())
+}
+
+/// Fuera de Windows no hay claves que borrar.
+pub fn delete_tree(_hive: RegistryHive, _subkey: &str) -> Result<(), RegistryError> {
+    Err(unsupported())
 }
 
 /// Fuera de Windows no hay distribución Win32 que consultar: ninguna tecla

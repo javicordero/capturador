@@ -15,10 +15,9 @@
 //!   explícita del llamante.
 //! - El hilo de la bandeja nunca escribe el registro: Ajustes es el único punto
 //!   que llama a [`set_enabled`].
-//! - `unsafe` queda confinado a este módulo (registro Win32); el resto del crate
-//!   mantiene `#![deny(unsafe_code)]`. `main.rs` ya registra el módulo con
-//!   `#[allow(unsafe_code)]`; el atributo interno lo mantiene explícito si el
-//!   módulo se compila por otra vía.
+//! - El acceso Win32 vive en la fachada `crate::platform`; este módulo solo
+//!   compone claves y mensajes y mantiene `#![deny(unsafe_code)]` sin
+//!   excepciones.
 //!
 //! ## Alcance y límites
 //!
@@ -44,7 +43,6 @@
 //! pánico. No se ejecuta en `cargo test` normal y no debe lanzarse en una
 //! sesión de uso.
 
-#![allow(unsafe_code)]
 #![cfg_attr(
     not(test),
     expect(
@@ -181,22 +179,79 @@ pub fn status() -> StartupStatus {
     }
 }
 
+/// Describe un fallo de registro para los mensajes de este módulo.
+#[cfg(windows)]
+fn describe(error: crate::platform::RegistryError) -> String {
+    use crate::platform::RegistryError;
+
+    match error {
+        RegistryError::NotFound => "el valor no existe".into(),
+        RegistryError::PathNotFound => "código Win32 3".into(),
+        RegistryError::AccessDenied => "acceso denegado para el usuario actual".into(),
+        RegistryError::WrongType => "el tipo del valor no es el esperado".into(),
+        RegistryError::Changed => "el valor cambió mientras se leía".into(),
+        RegistryError::TooLong => "el valor es demasiado largo".into(),
+        RegistryError::Unsupported => "el registro solo está disponible en Windows".into(),
+        RegistryError::Code(code) => format!("código Win32 {code}"),
+    }
+}
+
+/// Abre la única clave `Run` con lectura y escritura, como antes.
+#[cfg(windows)]
+fn open_run_key() -> Result<crate::platform::RegistryKey, String> {
+    use crate::platform::{RegistryHive, RegistryKey};
+
+    RegistryKey::open_read_write(RegistryHive::CurrentUser, RUN_KEY).map_err(|error| {
+        let reason = match error {
+            crate::platform::RegistryError::NotFound => "la clave no existe".to_owned(),
+            other => describe(other),
+        };
+        format!("No se pudo abrir HKCU\\{RUN_KEY} con permiso de lectura y escritura: {reason}")
+    })
+}
+
 /// Lee `HKCU\...\Run\Capturador` (`REG_SZ`). `Ok(None)` si el valor no existe.
 #[cfg(windows)]
 fn read_run_value() -> Result<Option<String>, String> {
-    registry::read_run_value()
+    let key = open_run_key()?;
+    key.read_text(VALUE_NAME).map_err(|error| {
+        format!(
+            "No se pudo leer {VALUE_NAME} en HKCU\\{RUN_KEY}: {}",
+            describe(error)
+        )
+    })
 }
 
 /// Escribe `HKCU\...\Run\Capturador` como `REG_SZ`.
 #[cfg(windows)]
 fn write_run_value(command: &str) -> Result<(), String> {
-    registry::write_run_value(command)
+    let length = (command.encode_utf16().count() + 1) * 2;
+    if u32::try_from(length).is_err() {
+        return Err("El comando para el inicio en sesión es demasiado largo".into());
+    }
+    let key = open_run_key()?;
+    key.write_string(VALUE_NAME, command)
+        .map_err(|error| match error {
+            crate::platform::RegistryError::TooLong => {
+                "El comando para el inicio en sesión es demasiado largo".into()
+            }
+            other => format!(
+                "No se pudo escribir {VALUE_NAME} en HKCU\\{RUN_KEY}: {}",
+                describe(other)
+            ),
+        })
 }
 
 /// Borra `HKCU\...\Run\Capturador`; ausencia previa no es error.
 #[cfg(windows)]
 fn delete_run_value() -> Result<(), String> {
-    registry::delete_run_value()
+    let key = open_run_key()?;
+    key.delete_value(VALUE_NAME).map_err(|error| {
+        format!(
+            "No se pudo borrar {VALUE_NAME} en HKCU\\{RUN_KEY}: {}",
+            describe(error)
+        )
+    })
 }
 
 #[cfg(not(windows))]
@@ -218,185 +273,6 @@ fn write_run_value(_command: &str) -> Result<(), String> {
 #[cfg(not(windows))]
 fn delete_run_value() -> Result<(), String> {
     Err(NOT_WINDOWS.into())
-}
-
-/// Acceso Win32 al registro, confinado a este subprograma.
-#[cfg(windows)]
-mod registry {
-    use super::{RUN_KEY, VALUE_NAME};
-    use std::ptr;
-    use windows_sys::Win32::Foundation::{
-        ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS, WIN32_ERROR,
-    };
-    use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ, RegCloseKey,
-        RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
-    };
-
-    /// Permisos mínimos: consultar y escribir, sin `KEY_ALL_ACCESS` ni elevación.
-    const ACCESS: u32 = KEY_QUERY_VALUE | KEY_SET_VALUE;
-
-    /// Cuántos reintentos admitimos si el valor crece entre consulta y lectura.
-    const READ_ATTEMPTS: usize = 3;
-
-    /// Guarda el `HKEY` abierto y lo cierra incluso en las salidas con error.
-    struct Key(HKEY);
-
-    impl Drop for Key {
-        fn drop(&mut self) {
-            // SAFETY: `self.0` salió de `RegOpenKeyExW` con éxito y no se ha
-            // cerrado antes; cerrar una clave abierta es siempre válido.
-            let _ = unsafe { RegCloseKey(self.0) };
-        }
-    }
-
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    fn describe(status: WIN32_ERROR) -> String {
-        match status {
-            ERROR_FILE_NOT_FOUND => "el valor no existe".into(),
-            ERROR_ACCESS_DENIED => "acceso denegado para el usuario actual".into(),
-            other => format!("código Win32 {other}"),
-        }
-    }
-
-    /// Abre (solo) `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-    fn open_run_key() -> Result<Key, String> {
-        let subkey = wide(RUN_KEY);
-        let mut key: HKEY = ptr::null_mut();
-        // SAFETY: `subkey` es UTF-16 terminado en NUL y válido durante la
-        // llamada; `key` apunta a memoria propia inicializada a nulo.
-        let status =
-            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, ACCESS, &mut key) };
-        if status != ERROR_SUCCESS || key.is_null() {
-            let reason = if status == ERROR_FILE_NOT_FOUND {
-                "la clave no existe".to_owned()
-            } else {
-                describe(status)
-            };
-            return Err(format!(
-                "No se pudo abrir HKCU\\{RUN_KEY} con permiso de lectura y escritura: {reason}"
-            ));
-        }
-        Ok(Key(key))
-    }
-
-    pub(super) fn read_run_value() -> Result<Option<String>, String> {
-        let key = open_run_key()?;
-        let name = wide(VALUE_NAME);
-        let mut kind: u32 = REG_SZ;
-        let mut needed: u32 = 0;
-
-        for attempt in 0..READ_ATTEMPTS {
-            // SAFETY: `key` está abierto; `name` es UTF-16 terminado en NUL;
-            // los punteros nulos de datos/salida son válidos en la consulta de
-            // tamaño y el resto apunta a variables propias.
-            let status = unsafe {
-                RegQueryValueExW(
-                    key.0,
-                    name.as_ptr(),
-                    ptr::null(),
-                    &mut kind,
-                    ptr::null_mut(),
-                    &mut needed,
-                )
-            };
-            if status == ERROR_FILE_NOT_FOUND {
-                return Ok(None);
-            }
-            if status != ERROR_SUCCESS {
-                return Err(format!(
-                    "No se pudo consultar {VALUE_NAME} en HKCU\\{RUN_KEY}: {}",
-                    describe(status)
-                ));
-            }
-            if needed == 0 {
-                // Valor presente sin datos: se informa como cadena vacía para
-                // que `status` lo clasifique como `Stale`, no como ausente.
-                return Ok(Some(String::new()));
-            }
-
-            // Un byte extra: cubre un terminador NUL implícito y decodifica
-            // sin leer fuera de `size`.
-            let mut buffer = vec![0u8; needed as usize + 2];
-            let mut size = needed;
-            // SAFETY: `buffer` tiene capacidad para `size` bytes; `size` se
-            // actualiza con lo escrito y no excede la capacidad del vector.
-            let status = unsafe {
-                RegQueryValueExW(
-                    key.0,
-                    name.as_ptr(),
-                    ptr::null(),
-                    &mut kind,
-                    buffer.as_mut_ptr(),
-                    &mut size,
-                )
-            };
-            if status == ERROR_MORE_DATA && attempt + 1 < READ_ATTEMPTS {
-                continue; // el valor creció: se vuelve a consultar el tamaño
-            }
-            if status != ERROR_SUCCESS {
-                return Err(format!(
-                    "No se pudo leer {VALUE_NAME} en HKCU\\{RUN_KEY}: {}",
-                    describe(status)
-                ));
-            }
-
-            let size = (size as usize).min(buffer.len());
-            // `from_utf16_lossy` solo se aplica a `REG_SZ`/`REG_EXPAND_SZ` u
-            // otros datos tratados como texto; nunca se reescribe el tipo.
-            let units: Vec<u16> = buffer[..size]
-                .chunks_exact(2)
-                .map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
-                .collect();
-            let text = String::from_utf16_lossy(&units);
-            let text = text.split('\0').next().unwrap_or_default();
-            return Ok(Some(text.to_owned()));
-        }
-
-        Err(format!(
-            "No se pudo leer {VALUE_NAME} en HKCU\\{RUN_KEY}: el valor cambió mientras se leía"
-        ))
-    }
-
-    pub(super) fn write_run_value(command: &str) -> Result<(), String> {
-        let key = open_run_key()?;
-        let name = wide(VALUE_NAME);
-        let data: Vec<u8> = wide(command)
-            .into_iter()
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        let length = u32::try_from(data.len())
-            .map_err(|_| "El comando para el inicio en sesión es demasiado largo".to_string())?;
-        // SAFETY: `key` está abierto con KEY_SET_VALUE; `name` y `data` son
-        // búferes propios válidos durante la llamada y `length` es su tamaño.
-        let status =
-            unsafe { RegSetValueExW(key.0, name.as_ptr(), 0, REG_SZ, data.as_ptr(), length) };
-        if status != ERROR_SUCCESS {
-            return Err(format!(
-                "No se pudo escribir {VALUE_NAME} en HKCU\\{RUN_KEY}: {}",
-                describe(status)
-            ));
-        }
-        Ok(())
-    }
-
-    pub(super) fn delete_run_value() -> Result<(), String> {
-        let key = open_run_key()?;
-        let name = wide(VALUE_NAME);
-        // SAFETY: `key` está abierto con KEY_SET_VALUE y `name` es UTF-16
-        // terminado en NUL y válido durante la llamada.
-        let status = unsafe { RegDeleteValueW(key.0, name.as_ptr()) };
-        match status {
-            ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
-            other => Err(format!(
-                "No se pudo borrar {VALUE_NAME} en HKCU\\{RUN_KEY}: {}",
-                describe(other)
-            )),
-        }
-    }
 }
 
 #[cfg(test)]
