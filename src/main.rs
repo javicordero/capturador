@@ -3,13 +3,9 @@
 
 #[cfg(any(windows, target_os = "linux", test))]
 mod batch;
-#[cfg(windows)]
+// Serialización del portapapeles por SO: Win32 en `windows` y MIME en `linux`.
+#[cfg(any(windows, target_os = "linux"))]
 #[allow(unsafe_code)]
-mod clipboard;
-// Adaptador temporal de L2: mantiene `crate::clipboard` en Linux sin tocar la
-// serialización Win32, que sigue siendo solo de Windows.
-#[cfg(target_os = "linux")]
-#[path = "clipboard_linux.rs"]
 mod clipboard;
 #[cfg(any(windows, target_os = "linux"))]
 mod combine;
