@@ -4,6 +4,7 @@
 //! superficie pública que consume `platform::mod`.
 
 mod clipboard;
+mod diagnostics;
 mod dpi;
 mod folder;
 mod frame;
@@ -19,6 +20,7 @@ mod theme;
 mod window;
 
 pub use clipboard::*;
+pub use diagnostics::*;
 pub use dpi::*;
 // El selector de carpetas todavía solo se compila en pruebas; la unidad
 // lógica se expone igual para el futuro binario multiplataforma.
