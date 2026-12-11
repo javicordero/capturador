@@ -8,5 +8,5 @@ en `docs/plan.md`, `docs/fase-1.md`, `docs/pruebas.md` y
 
 - Commits pequeños y frecuentes.
 - Uno por funcionalidad o cambio lógico terminado.
-- Mensaje claro en el idioma del proyecto (español).
+- Mensaje claro en inglés.
 - Suite en verde antes de commitear.
