@@ -1,0 +1,383 @@
+//! Tiempos y animación: reloj simulado, plazos por tarjeta, desvanecido y el
+//! hook `poll` que lo avanza con el reloj real de Rune.
+use std::time::Duration;
+
+use rune::Tx;
+
+use super::*;
+
+impl ToastStack {
+    /// Opacidad actual de `id` en `0.0..=1.0`. Durante el desvanecido baja
+    /// linealmente desde 1 hasta 0 en [`FADE_MS`].
+    pub fn opacity(&self, id: u64) -> f32 {
+        let Some(card) = self.cards.iter().find(|card| card.id == id) else {
+            return 0.0;
+        };
+        match card.fade_started_ms {
+            Some(start) => {
+                let elapsed = self.now_ms.saturating_sub(start);
+                if elapsed >= FADE_MS {
+                    0.0
+                } else {
+                    1.0 - elapsed as f32 / FADE_MS as f32
+                }
+            }
+            None => 1.0,
+        }
+    }
+
+    /// `true` si la tarjeta ya empezó a desvanecerse.
+    pub fn is_fading(&self, id: u64) -> bool {
+        self.cards
+            .iter()
+            .find(|card| card.id == id)
+            .is_some_and(|card| card.fade_started_ms.is_some())
+    }
+
+    /// Milisegundos hasta el próximo cambio automático (empezar a desvanecer
+    /// o retirar). `None` solo con la pila vacía. Nunca devuelve 0.
+    pub fn next_deadline(&self) -> Option<u64> {
+        self.cards
+            .iter()
+            .map(|card| match card.fade_started_ms {
+                Some(start) => start.saturating_add(FADE_MS).saturating_sub(self.now_ms),
+                None => card.deadline_ms.saturating_sub(self.now_ms),
+            })
+            .map(|remaining| remaining.max(1))
+            .min()
+    }
+
+    fn has_fading(&self) -> bool {
+        self.cards.iter().any(|card| card.fade_started_ms.is_some())
+    }
+
+    /// Olvida la base del reloj de [`poll`] cuando no queda ninguna alarma
+    /// pendiente: sin `wake_after` no habrá polls que sigan el tiempo, así que
+    /// el hueco de ocio no debe aplicarse de golpe al plazo de una tarjeta
+    /// nueva (su plazo se calcula con `now_ms`, que quedaría viejo).
+    pub(super) fn reset_clock_if_idle(&mut self) {
+        if self.cards.is_empty() {
+            self.last_poll_ms = None;
+        }
+    }
+
+    /// Avanza el reloj `delta_ms` (nada si el plazo está en pausa) y resuelve
+    /// desvanecidos y retiradas. Devuelve `true` si cambió algo que la vista
+    /// dibuje.
+    ///
+    /// `paused` cubre el puntero encima del aviso **y** un arrastre en curso:
+    /// el tiempo restante se conserva y se reanuda exacto al soltar, porque
+    /// cada `poll` actualiza su base aunque el delta no se aplique.
+    pub fn tick(&mut self, delta_ms: u64, paused: bool) -> bool {
+        let mut changed = false;
+        let advanced = !paused && delta_ms > 0;
+        if advanced {
+            self.now_ms = self.now_ms.saturating_add(delta_ms);
+        }
+        for card in &mut self.cards {
+            if card.fade_started_ms.is_none() && self.now_ms >= card.deadline_ms {
+                card.fade_started_ms = Some(card.deadline_ms);
+                changed = true;
+            }
+        }
+        let before = self.cards.len();
+        self.cards.retain(|card| match card.fade_started_ms {
+            Some(start) => self.now_ms < start.saturating_add(FADE_MS),
+            None => true,
+        });
+        if self.cards.len() != before {
+            self.sync_thumbs();
+            changed = true;
+        }
+        // Mientras el desvanecido avanza, la opacidad cambia en cada fotograma:
+        // hay que declararlo para que Rune vuelva a pintar. `wake_after` solo
+        // despierta; un `poll` que devuelve `false` no redibuja.
+        changed |= advanced && self.has_fading();
+        changed
+    }
+
+    /// Reloj simulado actual, en milisegundos.
+    pub fn now_ms(&self) -> u64 {
+        self.now_ms
+    }
+}
+/// Hook `poll` de Rune: avanza con el reloj real (segundos desde el arranque),
+/// consulta el puntero, programa el próximo `wake_after` y esconde la ventana
+/// cuando la pila queda vacía.
+///
+/// Con el puntero encima se despierta cada [`HOVER_POLL_MS`] para detectar la
+/// salida; durante el desvanecido, cada [`FADE_FRAME_MS`]; el resto del tiempo,
+/// solo al vencer el plazo. Sin tarjetas no hay ninguna alarma pendiente.
+pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
+    let clock_ms = if seconds.is_finite() && seconds > 0.0 {
+        (seconds * 1000.0) as u64
+    } else {
+        0
+    };
+    let delta = s
+        .last_poll_ms
+        .map_or(0, |last| clock_ms.saturating_sub(last));
+    if s.last_poll_ms.is_none_or(|last| clock_ms > last) {
+        s.last_poll_ms = Some(clock_ms);
+    }
+
+    let inside = s.pointer_inside();
+    let paused = inside || s.dragging;
+    let changed = s.tick(delta, paused);
+
+    if s.cards.is_empty() {
+        s.hide_window();
+        // Sin tarjetas no queda alarma: no habrá polls que sigan el reloj, y
+        // el ocio hasta el próximo aviso no debe aplicarse de golpe.
+        s.last_poll_ms = None;
+        return changed;
+    }
+
+    if s.window_visible {
+        if let Some(window) = s.window.clone() {
+            s.refresh_size(&window);
+        }
+    }
+
+    if inside {
+        tx.wake_after(Duration::from_millis(HOVER_POLL_MS));
+    } else if s.has_fading() {
+        tx.wake_after(Duration::from_millis(FADE_FRAME_MS));
+    } else if let Some(remaining) = s.next_deadline() {
+        tx.wake_after(Duration::from_millis(remaining));
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::toast::test_support::*;
+
+    #[test]
+    fn a_lone_capture_fades_at_4500_and_is_gone_at_4720() {
+        let mut s = stack();
+        push(&mut s, 1, false);
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+
+        assert!(!s.tick(AUTO_DISMISS_MS - 1, false));
+        assert_eq!(s.count(), 1);
+        assert!(!s.is_fading(1));
+        assert_eq!(s.opacity(1), 1.0);
+
+        assert!(s.tick(1, false), "a 4500 empieza el desvanecido");
+        assert!(s.is_fading(1));
+        assert!((s.opacity(1) - 1.0).abs() < 1e-6);
+
+        assert!(
+            s.tick(FADE_MS / 2, false),
+            "el desvanecido se declara como cambio para que se repinte"
+        );
+        assert!((s.opacity(1) - 0.5).abs() < 0.01, "{}", s.opacity(1));
+
+        assert!(s.tick(FADE_MS / 2 - 1, false), "sigue desvaneciéndose");
+        assert_eq!(s.count(), 1, "a 4719 aún está");
+        assert!(s.tick(1, false), "a 4720 se retira");
+        assert_eq!(s.count(), 0);
+        assert!(s.is_empty());
+        assert_eq!(s.window_height_pt(), 0.0);
+    }
+
+    /// FULL-13-01: tras un ocio largo sin alarmas pendientes (pila vacía) el
+    /// poll no vuelca todo el hueco en el reloj; un aviso nuevo conserva sus
+    /// 4,5 s y el reloj sigue avanzando con el poll siguiente.
+    #[test]
+    fn a_push_after_a_long_idle_gap_keeps_its_full_deadline() {
+        let mut s = stack();
+        let mut tx = Tx::default();
+        push(&mut s, 1, false);
+        assert!(
+            !poll(&mut s, 1.0, &mut tx),
+            "el primer poll solo fija la base"
+        );
+        assert!(
+            poll(&mut s, 8.0, &mut tx),
+            "a los 7 s la tarjeta ya se desvaneció y se retiró"
+        );
+        assert!(s.is_empty());
+
+        // La pila vacía no programa ningún `wake_after`: pasan 10 minutos sin
+        // polls y el siguiente llega justo después de empujar un aviso nuevo.
+        push(&mut s, 2, false);
+        poll(&mut s, 601.0, &mut tx);
+        assert!(
+            s.contains(2),
+            "el aviso nuevo no puede expirar por el ocio anterior"
+        );
+        assert_eq!(
+            s.next_deadline(),
+            Some(AUTO_DISMISS_MS),
+            "conserva sus 4,5 s enteros"
+        );
+
+        poll(&mut s, 601.5, &mut tx);
+        assert_eq!(
+            s.next_deadline(),
+            Some(AUTO_DISMISS_MS - 500),
+            "el reloj vuelve a avanzar con el poll siguiente"
+        );
+    }
+
+    /// FULL-13-01 (segunda pata): descartar la última tarjeta no programa un
+    /// poll inmediato, así que `last_poll_ms` sigue apuntando al pasado. Si un
+    /// aviso nuevo llega antes del siguiente poll, esa base vieja no puede
+    /// aplicarse de golpe a su plazo.
+    #[test]
+    fn a_push_after_dismissing_the_last_card_does_not_inherit_the_old_clock() {
+        let mut s = stack();
+        let mut tx = Tx::default();
+        push(&mut s, 1, false);
+        assert!(!poll(&mut s, 1.0, &mut tx), "el primer poll fija la base");
+        assert!(s.dismiss(1));
+        // Sin poll entre el descarte y la captura: la base aún es 1 s.
+        push(&mut s, 2, false);
+        poll(&mut s, 601.0, &mut tx);
+        assert_eq!(s.now_ms(), 0, "el ocio no se aplica al reloj simulado");
+        assert!(
+            s.contains(2),
+            "el aviso nuevo no puede expirar por el reloj viejo"
+        );
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+    }
+
+    /// FULL-13-03: cada poll que avanza el desvanecido declara cambio para que
+    /// Rune repinte la opacidad intermedia (el `wake_after` solo despierta).
+    #[test]
+    fn every_fade_frame_reports_a_change() {
+        let mut s = stack();
+        let mut tx = Tx::default();
+        push(&mut s, 1, false);
+        poll(&mut s, 1.0, &mut tx);
+        assert!(poll(&mut s, 5.5, &mut tx), "a 4,5 s empieza el desvanecido");
+        assert!(
+            poll(&mut s, 5.516, &mut tx),
+            "16 ms después la opacidad bajó y hay que repintar"
+        );
+        assert!((s.opacity(1) - (1.0 - 16.0 / FADE_MS as f32)).abs() < 0.01);
+    }
+
+    #[test]
+    fn hovering_pauses_the_clock_and_resumes_the_remaining_time() {
+        let mut s = stack();
+        push(&mut s, 1, false);
+        s.tick(3_000, false);
+        assert_eq!(s.next_deadline(), Some(1_500));
+
+        s.tick(60_000, true);
+        assert_eq!(s.now_ms(), 3_000, "con el puntero encima no avanza");
+        assert_eq!(s.next_deadline(), Some(1_500));
+
+        s.tick(1_499, false);
+        assert!(!s.is_fading(1));
+        s.tick(1, false);
+        assert!(s.is_fading(1), "reanuda el restante exacto");
+    }
+
+    #[test]
+    fn an_action_restarts_the_timer_of_its_card() {
+        let mut s = stack();
+        push(&mut s, 1, false);
+        s.tick(4_400, false);
+        assert_eq!(s.next_deadline(), Some(100));
+        s.act(Action::Copy(1));
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+        assert!(!s.is_fading(1));
+    }
+
+    /// Usar una tarjeta también reinicia su plazo en sesión (antes se ignoraba).
+    #[test]
+    fn an_action_restarts_the_timer_in_session_too() {
+        let mut s = stack();
+        push(&mut s, 1, true);
+        s.tick(4_400, false);
+        assert_eq!(s.next_deadline(), Some(100));
+        s.act(Action::Copy(1));
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+    }
+
+    /// En sesión cada tarjeta caduca a los 4,5 s, no antes, igual que suelta.
+    #[test]
+    fn session_cards_expire_at_4500_and_not_before() {
+        let mut s = stack();
+        for id in 1..=3 {
+            push(&mut s, id, true);
+        }
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+
+        assert!(!s.tick(AUTO_DISMISS_MS - 1, false));
+        assert_eq!(s.count(), 3, "a 4499 ms ninguna se ha ido");
+        assert!((1..=3).all(|id| !s.is_fading(id)));
+
+        assert!(s.tick(1, false), "a 4500 ms empiezan los desvanecidos");
+        assert!((1..=3).all(|id| s.is_fading(id)));
+
+        assert!(s.tick(FADE_MS, false));
+        assert!(s.is_empty(), "a 4720 ms se van todas");
+    }
+
+    /// El plazo es de cada tarjeta: la que llega después expira después y la
+    /// retirada de la primera no toca el plazo de la segunda.
+    #[test]
+    fn session_cards_expire_individually() {
+        let mut s = stack();
+        push(&mut s, 1, true);
+        s.tick(1_000, false);
+        push(&mut s, 2, true);
+
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS - 1_000));
+        s.tick(AUTO_DISMISS_MS - 1_000, false); // now = 4500
+        assert!(s.is_fading(1));
+        assert!(!s.is_fading(2), "la segunda aún tiene 1000 ms");
+        assert_eq!(
+            s.next_deadline(),
+            Some(FADE_MS),
+            "el siguiente cambio es terminar el desvanecido de la 1"
+        );
+
+        s.tick(FADE_MS, false); // now = 4720
+        assert!(
+            !s.contains(1),
+            "la primera se retira al acabar su desvanecido"
+        );
+        assert_eq!(s.next_deadline(), Some(1_000 - FADE_MS));
+
+        s.tick(1_000 - FADE_MS, false); // now = 5500
+        assert!(s.is_fading(2));
+    }
+
+    /// Pasar a sesión con una tarjeta visible no la fija: su plazo sigue.
+    #[test]
+    fn switching_to_session_keeps_the_visible_deadline_running() {
+        let mut s = stack();
+        push(&mut s, 1, false);
+        s.tick(1_000, false);
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS - 1_000));
+        s.set_session(true);
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS - 1_000));
+        s.tick(AUTO_DISMISS_MS - 1_000, false);
+        assert!(s.is_fading(1), "en sesión también se desvanece");
+    }
+
+    /// El plazo se pausa mientras dura el arrastre y se reanuda con el tiempo
+    /// restante exacto: el hueco de la pausa no se vuelca de golpe al reloj.
+    #[test]
+    fn a_drag_pauses_the_clock_and_resumes_without_a_catch_up() {
+        let mut s = stack();
+        let mut tx = Tx::default();
+        push(&mut s, 1, false);
+        poll(&mut s, 1.0, &mut tx);
+        s.dragging = true;
+        poll(&mut s, 5.0, &mut tx);
+        assert_eq!(s.now_ms(), 0, "durante el arrastre el reloj no avanza");
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+        s.dragging = false;
+        poll(&mut s, 5.1, &mut tx);
+        assert_eq!(s.now_ms(), 100, "solo el delta desde el último poll");
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS - 100));
+    }
+}
