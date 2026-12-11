@@ -2,6 +2,7 @@
 name = "capturador"
 version = "0.1.0"
 edition = "2024"
+repository = "https://github.com/javicordero/capturador"
 
 [features]
 hot = ["rune/hot"]
