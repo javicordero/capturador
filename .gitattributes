@@ -1,0 +1,28 @@
+# Checkouts estables en todos los sistemas: el texto se normaliza a LF.
+# Sin esto, un clon o runner de Windows con core.autocrlf=true entrega CRLF
+# y las pruebas que inspeccionan el fuente con include_str! comparan contra
+# \n exacto.
+* text=auto
+
+*.rs       text eol=lf
+*.toml     text eol=lf
+*.md       text eol=lf
+*.txt      text eol=lf
+*.yml      text eol=lf
+*.yaml     text eol=lf
+*.json     text eol=lf
+*.lock     text eol=lf
+*.sh       text eol=lf
+*.desktop  text eol=lf
+*.iss      text eol=lf
+*.csv      text eol=lf
+*.xml      text eol=lf
+*.svg      text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# Los scripts de PowerShell conservan su CRLF nativo.
+*.ps1      text eol=crlf
+
+# Binarios: nunca se transforman.
+*.png      binary
