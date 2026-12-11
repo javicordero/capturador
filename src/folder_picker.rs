@@ -210,18 +210,68 @@ pub fn read_subfolders(dir: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// Raíces del sistema. La fachada de plataforma las enumera: unidades en
 /// Windows y `/` fuera de él.
+///
+/// Mientras el backend Linux solo devuelve `/`, se añaden el hogar y los
+/// montajes comunes que existan de verdad (nunca rutas inventadas). Cuando
+/// `platform/linux/folder.rs` (otro worker) enumere los montajes, esta lista
+/// se limita a sus resultados sin duplicados.
 fn root_paths() -> Vec<PathBuf> {
-    crate::platform::logical_drives()
+    let base = crate::platform::logical_drives();
+    let extras = if cfg!(windows) {
+        Vec::new()
+    } else {
+        let mut extras: Vec<PathBuf> = home_dir().into_iter().collect();
+        extras.extend(["/mnt", "/media", "/run/media"].map(PathBuf::from));
+        extras
+    };
+    merge_existing_roots(base, extras, Path::is_dir)
 }
 
-/// Ubicación de navegación cuando no hay destino: perfil del usuario, luego el
+/// Añade a `base` las `extras` que existan y no estén ya, en orden y sin
+/// duplicados.
+fn merge_existing_roots(
+    base: Vec<PathBuf>,
+    extras: impl IntoIterator<Item = PathBuf>,
+    exists: impl Fn(&Path) -> bool,
+) -> Vec<PathBuf> {
+    let mut roots = base;
+    for extra in extras {
+        if exists(&extra) && !roots.contains(&extra) {
+            roots.push(extra);
+        }
+    }
+    roots
+}
+
+/// Hogar del usuario: `USERPROFILE` en Windows y `HOME` en Linux, con el otro
+/// como último recurso.
+fn home_dir() -> Option<PathBuf> {
+    home_dir_from(cfg!(windows), |name| std::env::var_os(name)).filter(|path| path.is_dir())
+}
+
+/// Elección pura de la variable del hogar según el host, probable en cualquier
+/// sistema inyectando `windows` y el buscador.
+fn home_dir_from(
+    windows: bool,
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    let names: [&str; 2] = if windows {
+        ["USERPROFILE", "HOME"]
+    } else {
+        ["HOME", "USERPROFILE"]
+    };
+    names
+        .iter()
+        .find_map(|name| lookup(name))
+        .map(PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty())
+}
+
+/// Ubicación de navegación cuando no hay destino: hogar del usuario, luego el
 /// directorio actual, luego la primera raíz. No se presenta como elegida.
 fn navigation_start() -> Option<PathBuf> {
-    if let Some(profile) = std::env::var_os("USERPROFILE") {
-        let profile = PathBuf::from(profile);
-        if profile.is_dir() {
-            return Some(profile);
-        }
+    if let Some(profile) = home_dir() {
+        return Some(profile);
     }
     if let Ok(current) = std::env::current_dir()
         && current.is_dir()
@@ -314,6 +364,55 @@ mod tests {
             "una raíz existente se puede elegir"
         );
         assert!(!picker.go_root(usize::MAX), "un índice obsoleto no navega");
+    }
+
+    fn lookup_in<'a>(
+        vars: &'a [(&'a str, &'a str)],
+    ) -> impl Fn(&str) -> Option<std::ffi::OsString> + 'a {
+        move |name| {
+            vars.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| std::ffi::OsString::from(value))
+        }
+    }
+
+    #[test]
+    fn home_lookup_prefers_userprofile_on_windows_and_home_on_linux() {
+        let both = [("USERPROFILE", r"C:\Users\Ana"), ("HOME", "/home/ana")];
+        assert_eq!(
+            home_dir_from(true, lookup_in(&both)),
+            Some(PathBuf::from(r"C:\Users\Ana"))
+        );
+        assert_eq!(
+            home_dir_from(false, lookup_in(&both)),
+            Some(PathBuf::from("/home/ana"))
+        );
+        assert_eq!(
+            home_dir_from(true, lookup_in(&[("HOME", "/home/ana")])),
+            Some(PathBuf::from("/home/ana")),
+            "sin USERPROFILE se usa HOME"
+        );
+        assert_eq!(home_dir_from(false, lookup_in(&[])), None);
+        assert_eq!(
+            home_dir_from(true, lookup_in(&[("USERPROFILE", "")])),
+            None,
+            "una variable vacía no es un hogar"
+        );
+    }
+
+    #[test]
+    fn extra_roots_are_added_only_when_they_exist_and_are_new() {
+        let root = scratch("roots");
+        let existing = root.join("existing");
+        fs::create_dir(&existing).unwrap();
+        let missing = root.join("missing");
+        let merged = merge_existing_roots(
+            vec![root.clone()],
+            [existing.clone(), missing, root.clone()],
+            Path::is_dir,
+        );
+        assert_eq!(merged, vec![root.clone(), existing]);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

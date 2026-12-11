@@ -1,10 +1,17 @@
-//! Inicio de Capturador con la sesión de Windows (opt-in, por usuario).
+//! Inicio de Capturador con la sesión (opt-in, por usuario).
 //!
-//! - Escribe **solo** `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, bajo
-//!   el nombre estable [`VALUE_NAME`]. No usa `HKLM`, no pide elevación y no toca
-//!   ninguna otra clave ni valor.
-//! - [`set_enabled`] crea el valor con la ruta entrecomillada del ejecutable
-//!   actual; desactivarlo borra únicamente ese valor. Es idempotente en ambos
+//! - **Windows:** escribe **solo**
+//!   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, bajo el nombre
+//!   estable [`VALUE_NAME`]. No usa `HKLM`, no pide elevación y no toca ninguna
+//!   otra clave ni valor.
+//! - **Linux:** escribe o borra `$XDG_CONFIG_HOME/autostart/capturador.desktop`
+//!   (`~/.config/autostart/...` por defecto), el mecanismo XDG de inicio de
+//!   sesión. El archivo declara `Exec=<ruta absoluta>` y
+//!   `X-GNOME-Autostart-enabled=true`. Desactivarlo borra solo ese archivo y es
+//!   idempotente; un escritorio que ignore XDG puede no arrancarlo.
+//! - **macOS:** stub honesto hasta F5 (sin inicio automático).
+//! - [`set_enabled`] crea la entrada con la ruta del ejecutable actual;
+//!   desactivarlo borra únicamente esa entrada. Es idempotente en ambos
 //!   sentidos y verifica la escritura antes de declararla buena.
 //! - [`is_enabled`] compara el valor guardado con el comando esperado sin
 //!   escribir nada. [`status`] añade la clasificación que muestra Ajustes
@@ -26,22 +33,28 @@
 //!   convierte ni se reescribe un valor ajeno a Capturador salvo que el usuario
 //!   active/desactive el inicio con [`set_enabled`] (que toca exactamente
 //!   [`VALUE_NAME`]).
-//! - Las rutas se entrecomillan siempre, no se añaden argumentos y no se
-//!   expanden variables de entorno. Un valor escrito por otra herramienta con
-//!   `REG_EXPAND_SZ` o rutas sin comillas aparecerá como `Stale` aunque lance
-//!   esta aplicación: es el comportamiento conservador deliberado.
-//! - Un cambio en el registro (política de grupo, otra herramienta) se refleja
-//!   al volver a consultar; este módulo no observa el registro en segundo plano.
+//! - En Windows las rutas se entrecomillan siempre, no se añaden argumentos y
+//!   no se expanden variables de entorno. Un valor escrito por otra herramienta
+//!   con `REG_EXPAND_SZ` o rutas sin comillas aparecerá como `Stale` aunque
+//!   lance esta aplicación: es el comportamiento conservador deliberado.
+//! - En Linux `Exec` sigue el formato de campo de escritorio: sin comillas si
+//!   la ruta no tiene espacios ni caracteres reservados y entrecomillada con
+//!   escapes si los tiene.
+//! - Un cambio externo (política de grupo, otro programa, un `.desktop` ajeno)
+//!   se refleja al volver a consultar; este módulo no observa nada en segundo
+//!   plano.
 //!
 //! ## Pruebas
 //!
 //! Las pruebas automáticas cubren solo funciones puras ([`command_line`],
-//! [`classify`]). La escritura real está en una prueba `#[ignore]` que exige
-//! `CAPTURADOR_ALLOW_REGISTRY_TEST=1`: sin la variable **falla** con
-//! instrucciones (no «pasa» sin ejercitar nada) y, con ella, una guarda RAII
-//! captura el valor previo y lo restaura también si una aserción entra en
-//! pánico. No se ejecuta en `cargo test` normal y no debe lanzarse en una
-//! sesión de uso.
+//! [`classify`], el contenido del `.desktop` y su ciclo escribir/leer/borrar
+//! sobre un directorio temporal inyectado: nunca tocan el registro ni el HOME
+//! reales). La escritura real del registro está en una prueba `#[ignore]` de
+//! Windows que exige `CAPTURADOR_ALLOW_REGISTRY_TEST=1`: sin la variable
+//! **falla** con instrucciones (no «pasa» sin ejercitar nada) y, con ella, una
+//! guarda RAII captura el valor previo y lo restaura también si una aserción
+//! entra en pánico. No se ejecuta en `cargo test` normal y no debe lanzarse en
+//! una sesión de uso.
 
 #![cfg_attr(
     not(test),
@@ -50,6 +63,8 @@
         reason = "API de inicio con Windows ejercitada por las pruebas; el binario usa un subconjunto"
     )
 )]
+use std::path::{Path, PathBuf};
+
 /// Ruta de la clave `Run` del usuario actual, relativa a `HKEY_CURRENT_USER`.
 ///
 /// Es la única clave que este módulo abre. No incluye argumentos ni `HKLM`.
@@ -58,7 +73,14 @@ pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Nombre del valor dentro de `Run`.
 pub const VALUE_NAME: &str = "Capturador";
 
+/// Nombre del `.desktop` de autostart XDG que usa Linux.
+pub const AUTOSTART_FILE_NAME: &str = "capturador.desktop";
+
+/// Nombre visible de la entrada de autostart.
+const AUTOSTART_APP_NAME: &str = "Capturador";
+
 /// Variable de entorno que habilita la prueba manual de escritura real.
+#[cfg(windows)]
 const REGISTRY_TEST_ENV: &str = "CAPTURADOR_ALLOW_REGISTRY_TEST";
 
 /// Estado del inicio automático tal como lo ve la app.
@@ -76,7 +98,7 @@ pub enum StartupStatus {
 }
 
 impl StartupStatus {
-    /// `true` solo cuando Windows arrancaría este mismo ejecutable.
+    /// `true` solo cuando el sistema arrancaría este mismo ejecutable.
     pub fn is_enabled(&self) -> bool {
         matches!(self, Self::Enabled)
     }
@@ -108,14 +130,67 @@ pub fn command_line(executable: &std::path::Path) -> Result<String, String> {
     Ok(format!("\"{text}\""))
 }
 
-/// Comando que corresponde al ejecutable en ejecución.
+/// Valor `Exec` del `.desktop` para una ruta.
+///
+/// Sigue el formato de campo de escritorio: se entrecomilla si hay espacios o
+/// caracteres reservados y se escapan `\\`, `"`, `\`` y `$`. Una ruta vacía,
+/// no UTF-8 o con salto de línea se rechaza: no se escribe una entrada ambigua.
+pub fn desktop_exec(executable: &Path) -> Result<String, String> {
+    let text = executable
+        .to_str()
+        .ok_or("La ruta del ejecutable no es UTF-8")?;
+    if text.is_empty() {
+        return Err("La ruta del ejecutable está vacía".into());
+    }
+    if text.contains('\n') || text.contains('\r') {
+        return Err("La ruta del ejecutable contiene un salto de línea".into());
+    }
+    let needs_quotes = text
+        .chars()
+        .any(|character| character.is_whitespace() || "\"'\\><~|&;$*?#()`".contains(character));
+    if !needs_quotes {
+        return Ok(text.to_owned());
+    }
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for character in text.chars() {
+        match character {
+            '\\' => quoted.push_str("\\\\"),
+            '"' => quoted.push_str("\\\""),
+            '`' => quoted.push_str("\\`"),
+            '$' => quoted.push_str("\\$"),
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    Ok(quoted)
+}
+
+/// Ejecutable en curso, o error explícito si no se puede obtener.
+fn current_executable() -> Result<PathBuf, String> {
+    std::env::current_exe()
+        .map_err(|error| format!("No se pudo obtener la ruta del ejecutable actual: {error}"))
+}
+
+/// Entrada que corresponde al ejecutable en ejecución.
 ///
 /// Falla de forma explícita si `std::env::current_exe` no está disponible: en
 /// ese caso no se adivina una ruta ni se escribe nada.
+#[cfg(windows)]
 fn expected_command() -> Result<String, String> {
-    let executable = std::env::current_exe()
-        .map_err(|error| format!("No se pudo obtener la ruta del ejecutable actual: {error}"))?;
-    command_line(&executable)
+    command_line(&current_executable()?)
+}
+
+/// En Linux la entrada es el campo `Exec` del `.desktop`.
+#[cfg(target_os = "linux")]
+fn expected_command() -> Result<String, String> {
+    desktop_exec(&current_executable()?)
+}
+
+/// Sin backend de inicio (macOS hasta F5) no se promete nada.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn expected_command() -> Result<String, String> {
+    Err(NOT_SUPPORTED.into())
 }
 
 /// Clasifica el valor leído (o su ausencia) contra el comando esperado.
@@ -129,21 +204,22 @@ fn classify(stored: Option<String>, expected: &str) -> StartupStatus {
     }
 }
 
-/// `true` si Windows arrancaría Capturador con esta sesión apuntando a este
-/// ejecutable. Nunca escribe.
+/// `true` si el sistema arrancaría Capturador con esta sesión apuntando a
+/// este ejecutable. Nunca escribe.
 pub fn is_enabled() -> Result<bool, String> {
     let expected = expected_command()?;
     Ok(classify(read_run_value()?, &expected).is_enabled())
 }
 
-/// Activa o desactiva el valor de `Run` para este usuario. Devuelve el estado
-/// resultante (`true` activo, `false` inactivo).
+/// Activa o desactiva el inicio en sesión para este usuario. Devuelve el
+/// estado resultante (`true` activo, `false` inactivo).
 ///
-/// - Activar escribe el comando del ejecutable en curso con `REG_SZ` y lo
-///   vuelve a leer para confirmarlo; si no coincide, devuelve error (el valor
-///   puede haber quedado escrito: el mensaje lo dice).
-/// - Desactivar borra **solo** [`VALUE_NAME`]; si ya no existía, termina bien
-///   (idempotente).
+/// - Activar escribe la entrada del ejecutable en curso (valor `REG_SZ` en
+///   Windows, archivo `.desktop` en Linux) y la vuelve a leer para
+///   confirmarlo; si no coincide, devuelve error (la entrada puede haber
+///   quedado escrita: el mensaje lo dice).
+/// - Desactivar borra **solo** esa entrada ([`VALUE_NAME`] o
+///   [`AUTOSTART_FILE_NAME`]); si ya no existía, termina bien (idempotente).
 /// - En cualquier fallo devuelve un `String` en español que Ajustes puede
 ///   mostrar tal cual. No hay pánico ni escritura parcial fuera del valor.
 pub fn set_enabled(enabled: bool) -> Result<bool, String> {
@@ -153,13 +229,14 @@ pub fn set_enabled(enabled: bool) -> Result<bool, String> {
         match read_run_value()? {
             Some(stored) if stored == command => Ok(true),
             Some(stored) => Err(format!(
-                "Se intentó activar el inicio en sesión, pero el valor de HKCU\\{RUN_KEY} \
-                 no coincide con el esperado (guardado: {stored:?}). Revisa el registro a mano."
+                "Se intentó activar el inicio en sesión, pero lo guardado no coincide con lo \
+                 esperado (guardado: {stored:?}). Revísalo a mano."
             )),
-            None => Err(format!(
-                "Se intentó activar el inicio en sesión, pero el valor desapareció de \
-                 HKCU\\{RUN_KEY}. Ninguna otra clave fue modificada."
-            )),
+            None => Err(
+                "Se intentó activar el inicio en sesión, pero la entrada desapareció. \
+                 Ninguna otra configuración fue modificada."
+                    .into(),
+            ),
         }
     } else {
         delete_run_value()?;
@@ -254,25 +331,107 @@ fn delete_run_value() -> Result<(), String> {
     })
 }
 
-#[cfg(not(windows))]
-const NOT_WINDOWS: &str = "el inicio en sesión solo está disponible en Windows";
+// ---------------------------------------------------------------------------
+// Autostart XDG de Linux
+// ---------------------------------------------------------------------------
 
-/// Fuera de Windows no hay registro Win32: se informa sin intentar nada.
-#[cfg(not(windows))]
+/// Ruta del `.desktop` dentro del directorio de configuración del usuario.
+fn autostart_path(config_dir: &Path) -> PathBuf {
+    config_dir.join("autostart").join(AUTOSTART_FILE_NAME)
+}
+
+/// Contenido exacto del `.desktop` de inicio.
+fn desktop_entry(exec: &str) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName={AUTOSTART_APP_NAME}\nExec={exec}\nX-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+/// Valor de `Exec` en el contenido de un `.desktop`, si existe.
+fn desktop_exec_value(contents: &str) -> Option<String> {
+    contents.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("Exec=")
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+    })
+}
+
+/// Lee el `Exec` guardado; ausencia del archivo no es error.
+fn read_autostart(config_dir: &Path) -> Result<Option<String>, String> {
+    let path = autostart_path(config_dir);
+    match std::fs::read_to_string(&path) {
+        Ok(contents) => Ok(desktop_exec_value(&contents)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("No se pudo leer {}: {error}", path.display())),
+    }
+}
+
+/// Escribe el `.desktop` de inicio (crea la carpeta si falta).
+fn write_autostart(config_dir: &Path, exec: &str) -> Result<(), String> {
+    let path = autostart_path(config_dir);
+    let parent = path.parent().expect("autostart siempre tiene padre");
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("No se pudo crear {}: {error}", parent.display()))?;
+    std::fs::write(&path, desktop_entry(exec))
+        .map_err(|error| format!("No se pudo escribir {}: {error}", path.display()))
+}
+
+/// Borra el `.desktop` de inicio; que no exista no es error.
+fn delete_autostart(config_dir: &Path) -> Result<(), String> {
+    let path = autostart_path(config_dir);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("No se pudo borrar {}: {error}", path.display())),
+    }
+}
+
+/// Directorio de configuración del usuario en Linux.
+#[cfg(target_os = "linux")]
+fn config_root() -> Result<PathBuf, String> {
+    crate::preferences::user_config_dir()
+        .ok_or_else(|| "No se encontró XDG_CONFIG_HOME ni HOME para el inicio en sesión".to_owned())
+}
+
+/// En Linux el inicio de sesión es un `.desktop` XDG.
+#[cfg(target_os = "linux")]
 fn read_run_value() -> Result<Option<String>, String> {
-    Err(NOT_WINDOWS.into())
+    read_autostart(&config_root()?)
 }
 
-/// Fuera de Windows no hay registro Win32: se informa sin intentar nada.
-#[cfg(not(windows))]
-fn write_run_value(_command: &str) -> Result<(), String> {
-    Err(NOT_WINDOWS.into())
+/// En Linux el inicio de sesión es un `.desktop` XDG.
+#[cfg(target_os = "linux")]
+fn write_run_value(command: &str) -> Result<(), String> {
+    write_autostart(&config_root()?, command)
 }
 
-/// Fuera de Windows no hay registro Win32: se informa sin intentar nada.
-#[cfg(not(windows))]
+/// En Linux el inicio de sesión es un `.desktop` XDG.
+#[cfg(target_os = "linux")]
 fn delete_run_value() -> Result<(), String> {
-    Err(NOT_WINDOWS.into())
+    delete_autostart(&config_root()?)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+const NOT_SUPPORTED: &str = "el inicio en sesión no está disponible en esta plataforma";
+
+/// Sin backend de inicio: se informa sin intentar nada.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn read_run_value() -> Result<Option<String>, String> {
+    Err(NOT_SUPPORTED.into())
+}
+
+/// Sin backend de inicio: se informa sin intentar nada.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn write_run_value(_command: &str) -> Result<(), String> {
+    Err(NOT_SUPPORTED.into())
+}
+
+/// Sin backend de inicio: se informa sin intentar nada.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn delete_run_value() -> Result<(), String> {
+    Err(NOT_SUPPORTED.into())
 }
 
 #[cfg(test)]
@@ -349,6 +508,87 @@ mod tests {
         );
     }
 
+    fn scratch(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join("opencode");
+        std::fs::create_dir_all(&root).unwrap();
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = root.join(format!("startup-{tag}-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn desktop_entry_is_exact_and_enables_gnome_autostart() {
+        assert_eq!(
+            desktop_entry("/usr/bin/capturador"),
+            "[Desktop Entry]\nType=Application\nName=Capturador\nExec=/usr/bin/capturador\nX-GNOME-Autostart-enabled=true\n"
+        );
+        assert_eq!(AUTOSTART_FILE_NAME, "capturador.desktop");
+    }
+
+    #[test]
+    fn desktop_exec_is_plain_or_quoted_with_escapes() {
+        assert_eq!(
+            desktop_exec(Path::new("/usr/bin/capturador")).unwrap(),
+            "/usr/bin/capturador"
+        );
+        assert_eq!(
+            desktop_exec(Path::new("/opt/My App/capturador")).unwrap(),
+            "\"/opt/My App/capturador\""
+        );
+        assert_eq!(
+            desktop_exec(Path::new("/opt/a\"b/capturador")).unwrap(),
+            "\"/opt/a\\\"b/capturador\""
+        );
+        assert_eq!(
+            desktop_exec(Path::new("/opt/$HOME/capturador")).unwrap(),
+            "\"/opt/\\$HOME/capturador\""
+        );
+        assert!(desktop_exec(Path::new("")).is_err());
+    }
+
+    #[test]
+    fn desktop_exec_value_reads_only_exec() {
+        let contents = "[Desktop Entry]\nName=Otro\n# Exec=/comentado\nExec=/usr/bin/capturador --flag\nHidden=true\n";
+        assert_eq!(
+            desktop_exec_value(contents),
+            Some("/usr/bin/capturador --flag".to_owned())
+        );
+        assert_eq!(desktop_exec_value("[Desktop Entry]\nHidden=true\n"), None);
+        assert_eq!(desktop_exec_value("Exec=\n"), None);
+    }
+
+    #[test]
+    fn autostart_write_read_delete_is_reversible_in_an_injected_dir() {
+        let dir = scratch("autostart");
+        // Nunca se usa el HOME real: todo cuelga del directorio inyectado.
+        let path = autostart_path(&dir);
+        assert_eq!(path, dir.join("autostart").join(AUTOSTART_FILE_NAME));
+
+        assert_eq!(read_autostart(&dir).unwrap(), None);
+        write_autostart(&dir, "/usr/bin/capturador").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            desktop_entry("/usr/bin/capturador")
+        );
+        assert_eq!(
+            read_autostart(&dir).unwrap(),
+            Some("/usr/bin/capturador".to_owned())
+        );
+
+        // Idempotente al reescribir y al borrar.
+        write_autostart(&dir, "/usr/bin/capturador").unwrap();
+        delete_autostart(&dir).unwrap();
+        assert_eq!(read_autostart(&dir).unwrap(), None);
+        assert!(!path.exists());
+        delete_autostart(&dir).unwrap();
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Guarda el valor previo de `HKCU\...\Run\Capturador` y lo restaura en
     /// `Drop`.
     ///
@@ -356,11 +596,13 @@ mod tests {
     /// pánico o si `set_enabled` devuelve error; solo una terminación abrupta
     /// del proceso (`kill`) puede dejarlo sin restaurar. `restore` se puede
     /// llamar explícitamente para verificar el resultado antes del `Drop`.
+    #[cfg(windows)]
     struct RunValueGuard {
         previous: Option<String>,
         restored: bool,
     }
 
+    #[cfg(windows)]
     impl RunValueGuard {
         fn capture() -> Result<Self, String> {
             Ok(Self {
@@ -382,6 +624,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     impl Drop for RunValueGuard {
         fn drop(&mut self) {
             if let Err(error) = self.restore() {
@@ -411,6 +654,7 @@ mod tests {
     /// puede dejar el ejecutable de pruebas en `Run`; revisa y borra
     /// `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Capturador`
     /// a mano si eso ocurre.
+    #[cfg(windows)]
     #[test]
     #[ignore = "manual: escribe HKCU\\...\\Run; exige CAPUTURADOR_ALLOW_REGISTRY_TEST=1"]
     fn manual_registry_roundtrip() {

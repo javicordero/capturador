@@ -13,6 +13,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+// Misma fuente que `platform::paths` mientras la fachada no la reexporte (la
+// posee otro worker): una sola política de rutas para el lote.
+#[path = "platform/paths.rs"]
+mod platform_paths;
+
 #[derive(Clone)]
 pub struct Capture {
     pub id: u64,
@@ -147,11 +152,22 @@ pub struct Store {
     serial: u64,
 }
 
+/// Carpeta del lote activo dentro de los datos del usuario: en Windows
+/// `%LOCALAPPDATA%\Capturador\Clipboard` (idéntico a antes) y en Linux
+/// `$XDG_DATA_HOME/Capturador/Clipboard` o
+/// `~/.local/share/Capturador/Clipboard`.
+fn clipboard_root(dirs: &platform_paths::XdgDirs) -> Result<PathBuf, String> {
+    let data = dirs
+        .data
+        .as_ref()
+        .ok_or("No hay un directorio de datos del usuario")?;
+    Ok(data.join("Capturador").join("Clipboard"))
+}
+
 impl Store {
     pub fn new() -> Result<Self, String> {
-        let root = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA no está definido")?;
-        Self::under(&PathBuf::from(root).join("Capturador").join("Clipboard"))
-            .map_err(|e| format!("No se pudo crear el almacén: {e}"))
+        let root = clipboard_root(&platform_paths::XdgDirs::from_env())?;
+        Self::under(&root).map_err(|e| format!("No se pudo crear el almacén: {e}"))
     }
 
     fn under(root: &Path) -> io::Result<Self> {
@@ -502,6 +518,39 @@ mod tests {
         ));
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn clipboard_root_pins_windows_and_linux_data_dirs() {
+        let windows = platform_paths::XdgDirs::from_host_lookup(
+            platform_paths::HostFlavor::Windows,
+            |name| match name {
+                "LOCALAPPDATA" => Some(r"C:\Users\Ana\AppData\Local".into()),
+                _ => None,
+            },
+        );
+        assert_eq!(
+            clipboard_root(&windows).unwrap(),
+            Path::new(r"C:\Users\Ana\AppData\Local")
+                .join("Capturador")
+                .join("Clipboard")
+        );
+
+        let linux =
+            platform_paths::XdgDirs::from_host_lookup(platform_paths::HostFlavor::Xdg, |name| {
+                match name {
+                    "HOME" => Some("/home/ana".into()),
+                    _ => None,
+                }
+            });
+        assert_eq!(
+            clipboard_root(&linux).unwrap(),
+            Path::new("/home/ana/.local/share")
+                .join("Capturador")
+                .join("Clipboard")
+        );
+
+        assert!(clipboard_root(&platform_paths::XdgDirs::default()).is_err());
     }
 
     #[test]
