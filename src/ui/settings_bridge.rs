@@ -4,6 +4,7 @@
 //! Impr Pant cuando Ajustes cambia el atajo de captura.
 
 use super::*;
+use std::sync::{Condvar, OnceLock};
 
 impl State {
     pub fn is_dark(&self, system_dark: bool) -> bool {
@@ -66,19 +67,52 @@ impl State {
         });
     }
     pub(super) fn save_preferences(&mut self) -> Result<(), String> {
-        let Some(path) = self.prefs_path.as_ref() else {
+        let Some(path) = self.prefs_path.clone() else {
             return Err("No se pudo determinar la ruta de preferencias.".into());
         };
-        preferences::save(path, &self.preferences).map_err(|error| error.to_string())?;
-        // El panel y Ajustes comparten documento: publicar aquí lo recién
-        // guardado evita que un guardado posterior de Ajustes, hecho sobre su
-        // copia, borre cambios del panel (p. ej. el respaldo de Impr Pant).
+        let Some(handle) = self.handle.clone() else {
+            // Sin bucle de eventos (pruebas/headless) no hay a quién avisar
+            // después: se escribe en el acto.
+            return self.save_preferences_now(&path);
+        };
+        let Some(writer) = preferences_writer() else {
+            return self.save_preferences_now(&path);
+        };
+        // El panel y Ajustes comparten documento: publicar antes de encolar
+        // evita que un guardado posterior de Ajustes, hecho sobre su copia
+        // vieja, borre cambios del panel (p. ej. el respaldo de Impr Pant).
         self.publish_shared_preferences();
+        self.sync_settings_preferences();
+        let language = self.preferences.language;
+        writer.submit(
+            path,
+            self.preferences.clone(),
+            Some(Box::new(move |outcome| {
+                if let Err(error) = outcome {
+                    // Un fallo de escritura no puede quedar oculto: el panel
+                    // muestra el mismo aviso que daba el guardado síncrono.
+                    handle.update(move |s, _| {
+                        s.message =
+                            crate::i18n::trf(language, "message.save_failed", &[("error", &error)]);
+                    });
+                }
+            })),
+        );
+        Ok(())
+    }
+    /// Guardado síncrono de respaldo: solo cuando no hay hilo de UI o no se
+    /// pudo arrancar el escritor en segundo plano.
+    fn save_preferences_now(&mut self, path: &std::path::Path) -> Result<(), String> {
+        preferences::save(path, &self.preferences).map_err(|error| error.to_string())?;
+        self.publish_shared_preferences();
+        self.sync_settings_preferences();
+        Ok(())
+    }
+    fn sync_settings_preferences(&self) {
         if let Some(settings) = &self.settings {
             let prefs = self.preferences.clone();
             settings.update(move |s, _| s.sync(prefs));
         }
-        Ok(())
     }
     /// Copies the panel's preferences into the document shared with Settings.
     pub(super) fn publish_shared_preferences(&self) {
@@ -88,6 +122,143 @@ impl State {
             *guard = self.preferences.clone();
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Guardado de preferencias en segundo plano
+// ---------------------------------------------------------------------------
+
+type SaveOutcome = Result<(), String>;
+type SaveCompletion = Box<dyn FnOnce(SaveOutcome) + Send>;
+type SaveIo = Arc<dyn Fn(&std::path::Path, &Preferences) -> SaveOutcome + Send + Sync>;
+
+struct SaveJob {
+    preferences: Preferences,
+    completions: Vec<SaveCompletion>,
+}
+
+#[derive(Default)]
+struct SaveQueue {
+    pending: std::collections::BTreeMap<PathBuf, SaveJob>,
+    stopping: bool,
+}
+
+/// Escritor de preferencias con coalescencia por ruta.
+///
+/// Un solo hilo escribe. Mientras tanto, el estado pendiente de cada ruta se
+/// reemplaza por el más reciente (último estado gana), de modo que varias
+/// escrituras rápidas se funden en una final sin perderla. La escritura sigue
+/// siendo la de [`preferences::save`]: temporal + rename, así que un fallo
+/// nunca borra el archivo válido anterior.
+struct PreferencesWriter {
+    shared: Arc<(Mutex<SaveQueue>, Condvar)>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl PreferencesWriter {
+    fn start() -> std::io::Result<Self> {
+        Self::start_with(Arc::new(|path, preferences| {
+            preferences::save(path, preferences).map_err(|error| error.to_string())
+        }))
+    }
+
+    fn start_with(io: SaveIo) -> std::io::Result<Self> {
+        let shared = Arc::new((Mutex::new(SaveQueue::default()), Condvar::new()));
+        let worker_shared = shared.clone();
+        let worker = thread::Builder::new()
+            .name("capturador-preferences".into())
+            .spawn(move || preferences_worker(worker_shared, io))?;
+        Ok(Self {
+            shared,
+            worker: Some(worker),
+        })
+    }
+
+    /// Encola el estado más reciente de `path`. Si ya había uno pendiente, se
+    /// sustituye y sus avisos se encadenan a esta escritura.
+    fn submit(&self, path: PathBuf, preferences: Preferences, completion: Option<SaveCompletion>) {
+        let (lock, wake) = &*self.shared;
+        let mut queue = lock.lock().unwrap_or_else(|error| error.into_inner());
+        let mut completions = queue
+            .pending
+            .remove(&path)
+            .map(|job| job.completions)
+            .unwrap_or_default();
+        if let Some(completion) = completion {
+            completions.push(completion);
+        }
+        queue.pending.insert(
+            path,
+            SaveJob {
+                preferences,
+                completions,
+            },
+        );
+        wake.notify_one();
+    }
+}
+
+impl Drop for PreferencesWriter {
+    fn drop(&mut self) {
+        let (lock, wake) = &*self.shared;
+        if let Ok(mut queue) = lock.lock() {
+            queue.stopping = true;
+            wake.notify_all();
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn preferences_worker(shared: Arc<(Mutex<SaveQueue>, Condvar)>, io: SaveIo) {
+    loop {
+        let (path, job) = {
+            let (lock, wake) = &*shared;
+            let mut queue = lock.lock().unwrap_or_else(|error| error.into_inner());
+            while queue.pending.is_empty() && !queue.stopping {
+                queue = wake.wait(queue).unwrap_or_else(|error| error.into_inner());
+            }
+            if queue.pending.is_empty() {
+                return;
+            }
+            let path = queue
+                .pending
+                .keys()
+                .next()
+                .cloned()
+                .expect("hay un pendiente");
+            let job = queue.pending.remove(&path).expect("existe");
+            (path, job)
+        };
+        // Un fallo inesperado del propio escritor no puede matar al hilo ni
+        // dejar sin aviso a quien esperaba la escritura.
+        let outcome =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| io(&path, &job.preferences)))
+                .unwrap_or_else(|_| {
+                    Err("El guardado de preferencias falló inesperadamente.".into())
+                });
+        for completion in job.completions {
+            let outcome = outcome.clone();
+            // Un aviso que entre en pánico no puede tumbar al escritor y dejar
+            // sin guardar los cambios siguientes.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| completion(outcome)));
+        }
+    }
+}
+
+/// Escritor compartido por panel y Ajustes: una sola ruta real, un solo hilo.
+fn preferences_writer() -> Option<&'static PreferencesWriter> {
+    static WRITER: OnceLock<Option<PreferencesWriter>> = OnceLock::new();
+    WRITER
+        .get_or_init(|| match PreferencesWriter::start() {
+            Ok(writer) => Some(writer),
+            Err(error) => {
+                eprintln!("capturador: no se pudo iniciar el guardado de preferencias: {error}");
+                None
+            }
+        })
+        .as_ref()
 }
 
 pub(super) fn apply_settings_action(prefs: &mut Preferences, action: &settings::SettingsAction) {
@@ -279,40 +450,11 @@ pub(super) fn settings_callback(
                 ..
             }
         );
-        let mut registration = if indices.is_empty() {
+        let registration = if indices.is_empty() {
             Ok(())
         } else {
             reregister_hotkeys(&panel_handle, &live_hotkeys, &before, &updated, &indices)
         };
-        let mut final_prefs = updated.clone();
-        if registration.is_ok() {
-            let save = match path.as_ref() {
-                Some(path) => preferences::save(path, &updated)
-                    .map_err(|error| format!("No se pudo guardar: {error}")),
-                None => Err("No se pudo determinar la ruta de preferencias.".into()),
-            };
-            if let Err(error) = save {
-                if !indices.is_empty() {
-                    let _ = reregister_hotkeys(
-                        &panel_handle,
-                        &live_hotkeys,
-                        &updated,
-                        &before,
-                        &indices,
-                    );
-                }
-                final_prefs = before.clone();
-                registration = Err(error);
-            }
-        }
-        if registration.is_err()
-            && let Ok(mut guard) = shared.lock()
-        {
-            *guard = before.clone();
-        }
-        let worker_settings = settings_handle.clone();
-        let panel = panel_handle.clone();
-        let revert = before.clone();
         // Cambiar el atajo de captura arrastra el ajuste de Impr Pant (§4.7):
         // se resuelve en el panel, que tiene el registro vivo y los avisos.
         let capture_before = before.hotkeys.capture.clone();
@@ -323,30 +465,16 @@ pub(super) fn settings_callback(
                 ..
             }
         );
-        let worker = thread::Builder::new()
-            .name("capturador-preferences".into())
-            .spawn(move || match registration {
-                Ok(()) => {
-                    let for_settings = final_prefs.clone();
-                    let for_panel = final_prefs;
-                    worker_settings.update(move |s, _| s.sync(for_settings.clone()));
-                    panel.update(move |s, _| {
-                        s.preferences = for_panel;
-                        // Dirección inversa: lo que Ajustes acaba de guardar
-                        // queda también en la copia compartida del panel.
-                        s.publish_shared_preferences();
-                        for index in indices {
-                            s.shortcuts[index] = Registration::Accepted;
-                        }
-                        s.sync_hud();
-                        if was_capture_change {
-                            s.finish_capture_hotkey_change(capture_before);
-                        } else if fallback_change {
-                            s.sync_alternate_capture();
-                        }
-                    });
-                }
-                Err(error) => {
+        if let Err(error) = registration {
+            if let Ok(mut guard) = shared.lock() {
+                *guard = before.clone();
+            }
+            let worker_settings = settings_handle.clone();
+            let panel = panel_handle.clone();
+            let revert = before;
+            let worker = thread::Builder::new()
+                .name("capturador-preferences".into())
+                .spawn(move || {
                     let for_settings = error.clone();
                     let for_panel = error;
                     worker_settings.update(move |s, _| {
@@ -360,10 +488,278 @@ pub(super) fn settings_callback(
                         s.message = format!("No se pudo aplicar: {for_panel}");
                         s.sync_hud();
                     });
+                });
+            if let Err(error) = worker {
+                eprintln!("No se pudo actualizar el panel de ajustes: {error}");
+            }
+            return;
+        }
+        let completion = settings_save_completion(
+            settings_handle.clone(),
+            panel_handle.clone(),
+            shared.clone(),
+            live_hotkeys.clone(),
+            action.clone(),
+            updated.clone(),
+            before,
+            indices,
+            capture_before,
+            was_capture_change,
+            fallback_change,
+        );
+        let Some(save_path) = path.clone() else {
+            // Mismo desenlace visible que un fallo de guardado.
+            let worker = thread::Builder::new()
+                .name("capturador-preferences".into())
+                .spawn(move || {
+                    completion(Err("No se pudo determinar la ruta de preferencias.".into()))
+                });
+            if let Err(error) = worker {
+                eprintln!("No se pudo actualizar el panel de ajustes: {error}");
+            }
+            return;
+        };
+        match preferences_writer() {
+            Some(writer) => writer.submit(save_path, updated, Some(completion)),
+            None => {
+                let worker = thread::Builder::new()
+                    .name("capturador-preferences".into())
+                    .spawn(move || {
+                        let outcome = preferences::save(&save_path, &updated)
+                            .map_err(|error| format!("No se pudo guardar: {error}"));
+                        completion(outcome);
+                    });
+                if let Err(error) = worker {
+                    eprintln!("No se pudo actualizar el panel de ajustes: {error}");
                 }
-            });
-        if let Err(error) = worker {
-            eprintln!("No se pudo actualizar el panel de ajustes: {error}");
+            }
         }
     })
+}
+
+/// Aplica en la UI el desenlace de un guardado iniciado desde Ajustes.
+///
+/// Éxito: confirma los atajos ya registrados y vuelve a aplicar la acción
+/// sobre el estado actual del panel, sin pisar cambios concurrentes. Error:
+/// revierte atajos y preferencias solo si nadie las cambió después, y avisa
+/// tanto en Ajustes como en el panel.
+#[allow(clippy::too_many_arguments)]
+fn settings_save_completion(
+    settings_handle: AppHandle<settings::Settings>,
+    panel_handle: AppHandle<State>,
+    shared: Arc<Mutex<Preferences>>,
+    live_hotkeys: Arc<Mutex<LiveHotkeys>>,
+    action: settings::SettingsAction,
+    updated: Preferences,
+    revert: Preferences,
+    indices: Vec<usize>,
+    capture_before: String,
+    was_capture_change: bool,
+    fallback_change: bool,
+) -> SaveCompletion {
+    Box::new(move |outcome| match outcome {
+        Ok(()) => {
+            let for_settings = shared
+                .lock()
+                .map(|guard| guard.clone())
+                .unwrap_or_else(|_| updated.clone());
+            settings_handle.update(move |s, _| s.sync(for_settings));
+            panel_handle.update(move |s, _| {
+                // Se aplica la acción sobre el estado actual del panel en vez
+                // de pisarlo con una foto: un cambio concurrente (p. ej. el
+                // espejo de Impr Pant) sobrevive al guardado de Ajustes.
+                apply_settings_action(&mut s.preferences, &action);
+                s.publish_shared_preferences();
+                for index in indices {
+                    s.shortcuts[index] = Registration::Accepted;
+                }
+                s.sync_hud();
+                if was_capture_change {
+                    s.finish_capture_hotkey_change(capture_before);
+                } else if fallback_change {
+                    s.sync_alternate_capture();
+                }
+            });
+        }
+        Err(error) => {
+            // Si una acción posterior ya cambió la copia compartida, la
+            // reversión la hará esa acción: deshacer aquí resucitaría un
+            // estado que ya no es el vigente.
+            let superseded = shared
+                .lock()
+                .map(|guard| *guard != updated)
+                .unwrap_or(false);
+            if !superseded {
+                if !indices.is_empty() {
+                    let _ = reregister_hotkeys(
+                        &panel_handle,
+                        &live_hotkeys,
+                        &updated,
+                        &revert,
+                        &indices,
+                    );
+                }
+                if let Ok(mut guard) = shared.lock() {
+                    *guard = revert.clone();
+                }
+            }
+            let for_settings = error.clone();
+            let for_panel = error;
+            settings_handle
+                .update(move |s, _| s.reject(format!("No se pudo aplicar: {for_settings}")));
+            panel_handle.update(move |s, _| {
+                if !superseded {
+                    s.preferences = revert;
+                    // La reversión puede fallar: la fila del atajo no debe
+                    // seguir diciendo «aceptado» si ya no está registrado.
+                    s.sync_registrations_from_live(&indices, Some(&for_panel));
+                }
+                s.message = format!("No se pudo aplicar: {for_panel}");
+                s.sync_hud();
+            });
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "capturador-prefs-writer-{}-{unique}-{tag}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    /// Varias escrituras rápidas mientras la primera está en curso se funden
+    /// en una sola final: gana el último estado, sin perderlo.
+    #[test]
+    fn preferences_writer_coalesces_quick_writes_into_the_last_one() {
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let writes = Arc::new(Mutex::new(Vec::<Preferences>::new()));
+        let io: SaveIo = {
+            let writes = writes.clone();
+            let started = Mutex::new(started_tx);
+            let release = Mutex::new(release_rx);
+            Arc::new(move |_path, preferences| {
+                let first = {
+                    let mut writes = writes.lock().unwrap();
+                    let first = writes.is_empty();
+                    writes.push(preferences.clone());
+                    first
+                };
+                if first {
+                    started.lock().unwrap().send(()).unwrap();
+                    release.lock().unwrap().recv().unwrap();
+                }
+                Ok(())
+            })
+        };
+        let writer = PreferencesWriter::start_with(io).unwrap();
+        let path = scratch("coalesce").join("preferences.json");
+
+        let mut preferences = Preferences::default();
+        preferences.capture_sound = true;
+        writer.submit(path.clone(), preferences.clone(), None);
+        started_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("la primera escritura arranca");
+
+        for on in [false, true, false, true] {
+            preferences.capture_sound = on;
+            writer.submit(path.clone(), preferences.clone(), None);
+        }
+        preferences.capture_sound = false;
+        let (done_tx, done_rx) = mpsc::channel();
+        writer.submit(
+            path,
+            preferences.clone(),
+            Some(Box::new(move |outcome| {
+                done_tx.send(outcome).unwrap();
+            })),
+        );
+        release_tx.send(()).unwrap();
+
+        done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("la escritura final termina")
+            .expect("sin error");
+        let writes = writes.lock().unwrap();
+        assert_eq!(writes.len(), 2, "una en curso y una final coalescida");
+        assert_eq!(writes.last(), Some(&preferences), "gana el último estado");
+    }
+
+    #[test]
+    fn preferences_writer_persists_the_last_state_with_the_real_io() {
+        let dir = scratch("last");
+        let path = dir.join("preferences.json");
+        let writer = PreferencesWriter::start().unwrap();
+        let mut preferences = Preferences::default();
+        preferences.capture_sound = true;
+        writer.submit(path.clone(), preferences.clone(), None);
+        preferences.capture_sound = false;
+        writer.submit(path.clone(), preferences.clone(), None);
+        let (done_tx, done_rx) = mpsc::channel();
+        writer.submit(
+            path.clone(),
+            preferences,
+            Some(Box::new(move |outcome| {
+                done_tx.send(outcome).unwrap();
+            })),
+        );
+        done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("termina")
+            .expect("sin error");
+        assert!(!preferences::load(&path).preferences.capture_sound);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Un fallo de escritura conserva intacto el archivo anterior y se avisa
+    /// por la finalización, en vez de perderse.
+    #[test]
+    fn preferences_writer_failure_keeps_the_previous_file_and_reports() {
+        let dir = scratch("failure");
+        let path = dir.join("preferences.json");
+        let original = b"{ esto no es JSON valido".to_vec();
+        std::fs::write(&path, &original).unwrap();
+        let writer = PreferencesWriter::start().unwrap();
+        let (done_tx, done_rx) = mpsc::channel();
+        writer.submit(
+            path.clone(),
+            Preferences::default(),
+            Some(Box::new(move |outcome| {
+                done_tx.send(outcome).unwrap();
+            })),
+        );
+        let outcome = done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("termina");
+        assert!(outcome.is_err(), "el fallo se reporta: {outcome:?}");
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            original,
+            "el archivo anterior no se toca"
+        );
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !leftovers.iter().any(|name| name.ends_with(".tmp")),
+            "no quedan temporales: {leftovers:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
