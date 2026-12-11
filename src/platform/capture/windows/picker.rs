@@ -1,4 +1,65 @@
 //! Selector de ventana: overlay layered, enumeración y hit-testing.
+//!
+//! # Window picking
+//!
+//! * Window mode shows a temporary fullscreen **event-capturing**
+//!   picking overlay; it does not take a screenshot/frozen background or create
+//!   an opaque cover. Visible, restored top-level windows are enumerated in
+//!   z-order, excluding this process and the shell's desktop/taskbar windows
+//!   (`Progman`, `WorkerW`, `Shell_TrayWnd`, `Shell_SecondaryTrayWnd`), so
+//!   clicking bare desktop or the taskbar counts as empty space instead of
+//!   silently capturing the whole virtual desktop. The first matching window
+//!   under the pointer receives a cyan hover frame. A left **click**, or
+//!   **Enter** while hovering, selects; clicks/releases are consumed and are
+//!   **not** delivered to the target application. Empty-space clicks/Enter keep
+//!   picking; own-process, invisible, minimized, cloaked, and shell windows are
+//!   skipped. **Escape**, close, `WM_CANCELMODE`, display/DPI
+//!   change, focus loss, or app `WM_QUIT` cancels; cancellation returns
+//!   `Ok(None)`. The overlay and all capture state are removed; mouse capture
+//!   and keyboard/foreground focus are released/restored conditionally without
+//!   overriding newer user focus; cursor shape is restored. No cursor position,
+//!   click, key, window affinity/exclusion, capture preference, app setting, or
+//!   other system preference is changed. Caller hiding of own surfaces remains
+//!   separate; own windows cannot be picked.
+//!
+//!   The overlay is a `WS_EX_LAYERED` window whose content is presented with
+//!   `UpdateLayeredWindow` as a top-down 32-bpp premultiplied-alpha surface: the
+//!   whole client is a veil at alpha 1 (0.4 %, visually imperceptible) and the
+//!   hover frame is drawn at full alpha. It deliberately uses **no colour key**:
+//!   Windows hit-tests layered windows per pixel, and colour-keyed **and**
+//!   alpha-0 pixels *let mouse messages through*. A magenta colour key therefore
+//!   made the whole overlay click-through — `WM_MOUSEMOVE`/`WM_LBUTTONDOWN`
+//!   never arrived, no hover frame could be shown, and the click activated and
+//!   pressed controls in the window underneath. `LWA_ALPHA` is not used either,
+//!   because it applies one alpha to the entire window: a veil faint enough to
+//!   be imperceptible would make the hover frame invisible. Both properties
+//!   (mouse capture on every pixel and a visible frame) need per-pixel alpha.
+//!
+//!   Per-window eligibility (`IsWindowVisible`, shell class, DWM cloaking,
+//!   own-process ownership) is cached per `HWND` for one pick session and reused
+//!   for up to 250 ms, so a mouse-move storm does not repeat DWM round-trips for
+//!   every top-level window; `IsIconic` and the window rectangle are still read
+//!   live so minimize/restore and moving windows stay correct. Hover feedback
+//!   repaints only the 1 px frame ring that changed (the old one erased, the new
+//!   one drawn) instead of the whole virtual desktop, and a mouse move that keeps
+//!   the same target paints nothing. `UpdateLayeredWindow` uploads the surface,
+//!   so its size is checked against the parent snapshot budget before the
+//!   overlay is created. This caching changes no window, setting, or persisted
+//!   state and is not observable outside the picker session.
+//!   The rectangle is read with `GetWindowRect`, preferring DWM
+//!   `DWMWA_EXTENDED_FRAME_BOUNDS` when available, in signed physical pixels;
+//!   no clamping/rescaling. The result contains currently visible screen
+//!   pixels inside those bounds after removing the picker. Pixels that are
+//!   occluded, off-screen, protected/DRM, accelerated/fullscreen exclusive,
+//!   or otherwise unavailable to BitBlt cannot be recovered; `PrintWindow` is
+//!   deliberately not used. A selected window that closes or cannot be read
+//!   returns `Err`, not silent cancellation. An overlay paint failure, including
+//!   the very first paint when the picker opens, also returns `Err`; only
+//!   `Escape`, close, `WM_CANCELMODE`, display/DPI change, focus loss, or app
+//!   `WM_QUIT` produce the `Ok(None)` cancellation documented below. The
+//!   picker's initial click cannot leak to another app. Callers must hide own
+//!   windows if their pixels would otherwise appear in the later screen
+//!   snapshot.
 
 #![cfg_attr(
     not(test),

@@ -171,6 +171,7 @@ y `history_runtime.rs`; sus informes están en el registro de tareas.
 | DOC-M01 | Guía M-01/M-06 alineada con el contrato | entregado; nada ejecutado | `reports/DOC-M01.md` |
 | DOC-AJUSTES | Guía de Ajustes alineada con el contrato | entregado | `reports/DOC-AJUSTES.md` |
 | DOC-FINAL | Cierre documental y corrección de restos | entregado | `reports/DOC-FINAL.md` |
+| XPLAT-02 | Captura dentro de `platform::capture` (fachada portable, backend Win32 y mock) y fusión de `xplat/diagnostics` | entregado en código; overlay/picker reales pendientes de validación manual; suite **896 passed, 0 failed, 3 ignored** | `reports/XPLAT-02-capture-plan.md` |
 
 Tareas anteriores (revisiones R-*, enjambre W2, auditoría W4, X-01/X-02,
 PS-01/02, HK-01, INS-01/02) y las revisiones REV-01…REV-14 conservan sus
@@ -178,8 +179,8 @@ informes en `reports/`.
 
 ## Verificación vigente (suite, no validación manual)
 
-- `cargo test --locked`: **882 passed, 0 failed, 3 ignored** (885 ejecutadas;
-  última pasada de F4-SETTINGS, 2026-12-11). Las 3 ignoradas son sondas opt-in:
+- `cargo test --locked`: **896 passed, 0 failed, 3 ignored** (899 ejecutadas;
+  última pasada de XPLAT-02, 2026-12-11). Las 3 ignoradas son sondas opt-in:
   `reg01_t7_real_virtual_rect...`, `memory_probe_4k_dib` y
   `manual_registry_roundtrip`.
 - `cargo check --locked --tests` y `cargo check --locked`: OK (0 errores;

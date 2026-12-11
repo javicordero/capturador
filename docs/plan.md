@@ -287,7 +287,7 @@ Ver [especificación](fase-1.md), [investigación](investigacion.md) y [checklis
 - **Cambios aplicados (código; observados por el usuario el 2026-12-08):**
   1. Primer frame del selector de región compuesto y pintado **antes** de `ShowWindow` (`GetDC` + una pasada + `ReleaseDC`); fallo = `Err` duro con teardown seguro (`abort_overlay`). Elimina la contribución de H1 (frame vacío antes del primer pintado).
   2. Pintado de región con doble buffer reutilizable: se compone la región sucia y se copia al DC de ventana con **un solo** `BitBlt`, sin exponer pasos intermedios de GDI.
-  3. Selector de ventana (`capture_modes.rs`): `set_frame` devuelve solo la unión del marco anterior y el nuevo, y se presenta con `UpdateLayeredWindowIndirect` + `prcDirty` en lugar de re-subir toda la superficie virtual en cada cambio de hover.
+  3. Selector de ventana (`platform/capture/windows/picker.rs`): `set_frame` devuelve solo la unión del marco anterior y el nuevo, y se presenta con `UpdateLayeredWindowIndirect` + `prcDirty` en lugar de re-subir toda la superficie virtual en cada cambio de hover.
 - **Pendiente:** nada bloqueante. Se conservan el diagnóstico opt-in
   (`CAPTURADOR_DIAG`/`CAPTURADOR_DIAG_FILE`), el contador de mensajes y las
   pruebas puras como herramientas por si reaparece. La matriz de monitores/DPI y

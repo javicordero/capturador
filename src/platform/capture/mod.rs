@@ -157,6 +157,23 @@
 //! ~640 MiB = ~`5*w*h*4`, not the `2*w*h*4` the two DIBs alone suggest. No
 //! full-frame RGBA/BGRA `Vec`.
 //! `GDI`, `BitBlt`, `i32::MAX`, `usize`, `u32`, memory checked; output `u32`.
+//!
+//! ## Estructura del subsistema
+//!
+//! ```text
+//! platform/capture/
+//! ├── mod.rs             contrato portable (Region, CaptureMode) + dispatch cfg
+//! ├── geometry.rs        geometría pura: selección, huecos e invalidación
+//! ├── pixels.rs          recorte, canales, oscurecido y PNG
+//! ├── limits.rs          presupuesto de memoria del snapshot
+//! ├── mock.rs            backend sin captura: Err explícito, diagnóstico no-op
+//! └── windows/
+//!     ├── mod.rs         reexport interno del backend Win32
+//!     ├── gdi.rs         propietarios RAII (ScreenDC, Dib, PaintBuffer, GdiObject)
+//!     ├── overlay.rs     overlay de región, pintado, WndProc y bucle modal
+//!     ├── picker.rs      selector de ventana
+//!     └── modes.rs       modos de captura y snapshot de pantalla
+//! ```
 
 use std::ffi::c_void;
 use std::iter::once;
@@ -169,7 +186,7 @@ mod pixels;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub(crate) use windows::gdi::*;
+use windows::gdi::{Dib, ScreenDC};
 #[cfg(windows)]
 pub use windows::{capture, diag_mark_external, select_region};
 
