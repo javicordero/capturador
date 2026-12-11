@@ -10,6 +10,11 @@ hot = ["rune/hot"]
 rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac", features = ["native-file-dialog"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Extensiones X11 que usa el backend Linux (L1: Shape). Rune ya trae x11rb con
+# dl-libxcb y allow-unsafe-code; aquí solo se declaran las que Capturador usa.
+x11rb = { version = "0.13.2", features = ["shape"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
