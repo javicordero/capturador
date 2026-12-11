@@ -139,6 +139,47 @@ pub enum RegistryError {
     Unsupported,
 }
 
+/// Capacidades reales que ofrece un backend de la fachada.
+///
+/// La UI debe consultarlas antes de ofrecer una acción: una capacidad en
+/// `false` se oculta o deshabilita con un texto breve, nunca se deja un botón
+/// que falle al pulsarlo. El backend Windows las declara todas; el mock (host
+/// no soportado) no declara ninguna.
+///
+/// Todavía no hay consumidores en la UI: se añaden en una fase posterior.
+#[allow(dead_code)] // La UI las consultará más adelante; hoy solo las prueba la suite.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlatformCapabilities {
+    /// Captura de pantalla en alguno de sus modos.
+    pub capture: bool,
+    /// Captura de una ventana concreta (necesita listar ventanas).
+    pub window_capture: bool,
+    /// Excluir las ventanas propias de la captura.
+    pub capture_exclusion: bool,
+    /// Leer la posición global del cursor.
+    pub global_pointer: bool,
+    /// Registrar atajos globales.
+    pub global_hotkeys: bool,
+    /// Gestionar Impr Pant y abrir su página de ajustes.
+    pub printscreen_setup: bool,
+    /// Panel que no toma foco al aparecer y se arma tras un clic.
+    pub panel_no_activate: bool,
+    /// Icono de bandeja.
+    pub tray: bool,
+    /// Diálogos nativos de mensaje y de fichero.
+    pub dialogs: bool,
+    /// Arranque al iniciar sesión.
+    pub login_item: bool,
+    /// Publicar en el portapapeles del sistema.
+    pub clipboard: bool,
+    /// Leer y escribir ajustes en el registro del sistema.
+    pub registry: bool,
+    /// Leer el tema claro/oscuro que anuncia el sistema.
+    pub system_theme: bool,
+    /// Reproducir sonido.
+    pub sound: bool,
+}
+
 impl RegistryError {
     /// Código nativo subyacente, si existe.
     ///

@@ -9,7 +9,9 @@
 #![allow(dead_code)] // En Windows solo se compila para pruebas y no se reexporta.
 
 pub use super::HotkeyError;
-use super::{CivilTime, ClipboardFormat, RegistryError, RegistryHive, SystemLanguage};
+use super::{
+    CivilTime, ClipboardFormat, PlatformCapabilities, RegistryError, RegistryHive, SystemLanguage,
+};
 
 /// Propietario del portapapeles fuera de Windows.
 ///
@@ -212,6 +214,13 @@ pub fn local_time(utc: CivilTime) -> Result<CivilTime, String> {
     Ok(utc)
 }
 
+/// Capacidades del backend no Windows: el mock no implementa ningún servicio
+/// nativo del contrato; lo que sí ofrece (idioma por entorno, unidades POSIX,
+/// hora UTC) es una lectura degradada, no una capacidad declarada.
+pub fn capabilities() -> PlatformCapabilities {
+    PlatformCapabilities::default()
+}
+
 /// Host de atajos globales fuera de Windows.
 ///
 /// No hay cola de mensajes Win32 ni `RegisterHotKey`: registrar devuelve el
@@ -235,4 +244,34 @@ impl ThreadHotkey {
 
     /// Sin hilo no hay nada que parar; idempotente como el host real.
     pub fn stop(&mut self) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mock_declares_no_native_capability() {
+        // Literal completo a propósito: un campo nuevo del contrato obliga a
+        // decidir aquí si el mock lo soporta.
+        assert_eq!(
+            capabilities(),
+            PlatformCapabilities {
+                capture: false,
+                window_capture: false,
+                capture_exclusion: false,
+                global_pointer: false,
+                global_hotkeys: false,
+                printscreen_setup: false,
+                panel_no_activate: false,
+                tray: false,
+                dialogs: false,
+                login_item: false,
+                clipboard: false,
+                registry: false,
+                system_theme: false,
+                sound: false,
+            }
+        );
+    }
 }

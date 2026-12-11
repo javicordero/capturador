@@ -3,6 +3,7 @@
 //! Cada archivo agrupa una responsabilidad y este módulo reexporta solo la
 //! superficie pública que consume `platform::mod`.
 
+mod capabilities;
 mod clipboard;
 mod diagnostics;
 mod dpi;
@@ -20,6 +21,10 @@ mod sound;
 mod theme;
 mod window;
 
+// La UI aún no consulta capacidades: el reexport completa la superficie de la
+// fachada y lo referencia la prueba de contrato.
+#[allow(unused_imports)]
+pub use capabilities::*;
 pub use clipboard::*;
 pub use diagnostics::*;
 pub use dpi::*;
