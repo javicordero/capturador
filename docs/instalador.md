@@ -48,14 +48,28 @@ encaja con un binario sin firmar. Detalle comparativo en
 - **Instalación:** cuenta estándar, sin administrador; `%LOCALAPPDATA%\Programs`
   debe ser escribible.
 - **Build del instalador:** Inno Setup **6.3 o superior** (en esta máquina,
-  **6.7.3**) con `Languages\Spanish.isl`. No requiere red si el binario ya
-  está compilado.
+  **6.7.3**) con `Default.isl` y `Languages\Spanish.isl`. No requiere red si
+  el binario ya está compilado.
   - En esta máquina la instalación de Inno es **por usuario** (winget
     `JRSoftware.InnoSetup`, sin UAC), por lo que `ISCC.exe` está en
     `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`.
   - En otras máquinas puede estar en `C:\Program Files (x86)\Inno Setup 6\ISCC.exe`
     o `C:\Program Files\Inno Setup 6\ISCC.exe` según cómo se instaló. No se
     asume que esté en `PATH`.
+
+## Idiomas
+
+- `[Languages]`: English primero (`compiler:Default.isl`) y Spanish después
+  (`compiler:Languages\Spanish.isl`). `ShowLanguageDialog=yes` muestra el
+  selector antes que cualquier otra página.
+- English está preseleccionado: `LanguageDetectionMethod=none` usa el primer
+  idioma de `[Languages]` y `UsePreviousLanguage=no` evita que una ejecución
+  anterior cambie la preselección. Con el valor por defecto `uilanguage`, un
+  Windows en español preseleccionaría Spanish.
+- En silencio: `/LANG=english` o `/LANG=spanish`.
+- Todo el texto propio se traduce en `[CustomMessages]`; la guía final se
+  elige por idioma con `InfoAfterFile` en `[Languages]` y se instala la guía
+  correspondiente (`impr-pant-guia.txt` / `impr-pant-guia-en.txt`).
 
 ## Artefacto y compilación
 
@@ -101,8 +115,8 @@ cd C:\Users\Usuario\Desktop\capturador
 - Arquitectura: **x64** (`x86_64-pc-windows-msvc`). En ARM64 se ejecuta con
   emulación x64; no hay binario nativo.
 - Salida: `packaging\out\Capturador-0.1.0-x64-setup.exe`.
-- Inno Setup **6.3+** por `x64compatible`; el instalador usa solo español
-  (la app mantiene su propio idioma).
+- Inno Setup **6.3+** por `x64compatible`; el instalador ofrece English
+  (preseleccionado) y Spanish (la app mantiene su propio idioma).
 - El instalador no descarga nada y no comprueba actualizaciones.
 
 ### Resultado en este entorno (2026-12-11)
@@ -113,14 +127,14 @@ cd C:\Users\Usuario\Desktop\capturador
   `Inno Setup versión 6.7.3`.
 - `ISCC.exe`: `C:\Users\Usuario\AppData\Local\Programs\Inno Setup 6\ISCC.exe`
   (`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`);
-  `Languages\Spanish.isl` presente. **No** está en `Program Files` ni en
-  `PATH`.
+  `Default.isl` y `Languages\Spanish.isl` presentes. **No** está en
+  `Program Files` ni en `PATH`.
 - `target\release\capturador.exe`: 36 185 088 bytes, compilado el
   2026-12-11 15:11:30, SHA-256
   `5503F0EA73930A42C2FCCB8E180331D4BEE75E293BD5C8872D566E1150A4A541`.
-- `packaging\out\Capturador-0.1.0-x64-setup.exe`: **generado**, 11 609 218
-  bytes, 2026-12-11 15:29:41, SHA-256
-  `1FCDD61791FC6617364DC03E38F78E10DB05BC6276A8CA5F6AD8D22CDDF8A16F`;
+- `packaging\out\Capturador-0.1.0-x64-setup.exe`: **generado**, 11 618 199
+  bytes, 2026-12-11 10:05:37, SHA-256
+  `7F0CCED7565992BF505E02F199FB2E3CD243F03B59C544E3B3C392F69FDECB41`;
   ISCC 6.7.3 terminó con «Successful compile», sin avisos.
 - Para compilar hubo que corregir dos incompatibilidades del `.iss` con Inno
   6.7.3: `UnixNow` usa `GetDateTimeString` (esta versión no expone
@@ -131,26 +145,32 @@ cd C:\Users\Usuario\Desktop\capturador
 
 ### Verificación realizada (2026-12-11)
 
-- **Instalación silenciosa** (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-  /TASKS="!printscreen"`): **ExitCode 0**. Se instaló en
-  `%LOCALAPPDATA%\Programs\Capturador` con `capturador.exe`,
-  `Guia-ImprPant.txt`, `TERCEROS.txt`, `licenses\`, `unins000.exe` y
-  `unins000.dat`; se crearon los 3 accesos del menú Inicio y la entrada ARP
-  «Capturador 0.1.0 (x64)».
+Idiomas: el instalador ofrece English (preseleccionado) y Spanish. Las pruebas
+silenciosas usaron `/LANG=english` y `/LANG=spanish`, siempre con
+`/TASKS="!printscreen"`.
+
+- **Selector de idioma (interactivo, sin instalar)**: al arrancar el
+  instalador sin argumentos, la primera y única ventana visible es «Select
+  Setup Language»; el combo tiene 2 elementos, `English` y `Español`, con
+  English seleccionado (índice 0) en un Windows en español. Se cerró con
+  WM_CLOSE y no se instaló nada.
+- **Instalación silenciosa English**: ExitCode 0. Se instaló
+  `capturador.exe`, `PrintScreen-Guide.txt` (no `Guia-ImprPant.txt`),
+  `TERCEROS.txt`, `licenses\`, `unins000.exe` y `unins000.dat`; se crearon
+  los 3 accesos del menú Inicio y la entrada ARP «Capturador 0.1.0 (x64)». El
+  log registra «Print Screen: task unchecked; the registry is not touched».
+- **Instalación silenciosa Spanish**: ExitCode 0. Se instaló
+  `Guia-ImprPant.txt` (no `PrintScreen-Guide.txt`) y el log registra
+  «Impr Pant: tarea desmarcada; no se toca el registro».
 - `HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled`: `0x0` antes
-  y después. No se creó `HKCU\Software\Capturador\PrintScreen` y
-  `HKCU\...\Run\Capturador` quedó intacto. El log de instalación registra
-  «Impr Pant: tarea desmarcada; no se toca el registro.»
-- **Arranque** del ejecutable instalado: el proceso sigue vivo a los 5 s y se
-  detuvo. `--snap` **no termina por sí solo** (timeout de 120 s y proceso
-  matado, sin PNG): no es una prueba headless válida de esta build.
-- **Desinstalación silenciosa** (`unins000.exe /VERYSILENT /SUPPRESSMSGBOXES
-  /NORESTART`): **ExitCode 0**. Se eliminaron carpeta, accesos y entrada ARP;
-  los datos de `%LOCALAPPDATA%\Capturador` quedaron intactos y no quedaron
-  procesos vivos. El log contiene 3 avisos transitorios «Failed to delete
-  directory (145). Will retry later.» resueltos al final («Uninstallation
-  process succeeded», «Removed all? Yes»).
-- **Pendiente:** instalación interactiva (casilla marcada, página de
+  y después en ambas pruebas. No se creó
+  `HKCU\Software\Capturador\PrintScreen` y `HKCU\...\Run\Capturador` quedó
+  intacto.
+- **Desinstalación silenciosa** (`unins000.exe /VERYSILENT
+  /SUPPRESSMSGBOXES /NORESTART`) tras cada idioma: **ExitCode 0**. Se
+  eliminaron carpeta, accesos y entrada ARP; los datos de
+  `%LOCALAPPDATA%\Capturador` quedaron intactos y no quedaron procesos vivos.
+- **Pendiente:** el resto del flujo interactivo (casilla marcada, página de
   explicación y flag `--setup-printscreen`), matriz M-06 de Impr Pant con
   consentimiento y prueba física, firma Authenticode, icono propio y
   validación en Windows 10/ARM64.
@@ -404,8 +424,9 @@ usuario, así que la sintaxis aún no está confirmada por el compilador:
   `Run\Capturador` solo si el valor es exactamente
   `"<app>\capturador.exe"`; no toca Recortes, otras entradas de `Run` ni
   otras preferencias.
-- **Codificación**: `.iss` y `impr-pant-guia.txt` son UTF-8 con BOM; los
-  textos españoles se conservan en la compilación.
+- **Codificación**: `.iss`, `impr-pant-guia.txt` e `impr-pant-guia-en.txt`
+  son UTF-8 con BOM; los textos de ambos idiomas se conservan en la
+  compilación.
 
 Comprobado además en esta revisión estática: secciones
 `[Setup] → [Languages] → [Tasks] → [Files] → [Icons] → [Run] → [Code]`, sin
@@ -506,7 +527,7 @@ ha ejecutado. Marcar solo con evidencia de una máquina Windows real.
       bytes, 15:11:30).
 - [x] **I-02** `ISCC.exe packaging\capturador.iss` termina sin errores y genera
       `packaging\out\Capturador-0.1.0-x64-setup.exe` (verificado 2026-12-11:
-      11 609 218 bytes, «Successful compile»).
+      11 618 199 bytes, «Successful compile»).
 - [ ] **I-03** En una cuenta estándar, el instalador no muestra UAC.
 - [ ] **I-04** La única ruta de instalación es
       `%LOCALAPPDATA%\Programs\Capturador` (sin página de carpeta) y no se

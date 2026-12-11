@@ -19,17 +19,23 @@ desinstalación estándar.
   `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`.
 - **El instalador está compilado** (2026-12-11, Inno Setup 6.7.3, «Successful
   compile», sin avisos): `packaging\out\Capturador-0.1.0-x64-setup.exe`,
-  11 609 218 bytes, SHA-256
-  `1FCDD61791FC6617364DC03E38F78E10DB05BC6276A8CA5F6AD8D22CDDF8A16F`.
+  11 618 199 bytes, SHA-256
+  `7F0CCED7565992BF505E02F199FB2E3CD243F03B59C544E3B3C392F69FDECB41`.
+- **Selector de idioma**: English preseleccionado y Spanish disponible;
+  `LanguageDetectionMethod=none` fuerza English aunque Windows esté en
+  español.
 - **Instalación y desinstalación silenciosas verificadas en este equipo**
-  (2026-12-11, tarea de Impr Pant desmarcada): ExitCode 0 en ambas, con la
-  carpeta, los accesos y la entrada ARP creados y eliminados correctamente.
+  (2026-12-11, tarea de Impr Pant desmarcada, `/LANG=english` y
+  `/LANG=spanish`): ExitCode 0 en todas, con la carpeta, los accesos y la
+  entrada ARP creados y eliminados correctamente.
   `PrintScreenKeyForSnippingEnabled` siguió en 0x0, no se creó
   `HKCU\Software\Capturador\PrintScreen`, `HKCU\...\Run\Capturador` quedó
   intacto y los datos de `%LOCALAPPDATA%\Capturador` no se modificaron.
-- **El flujo interactivo no está probado**: la comprobación física de Impr
-  Pant, la matriz M-06, la firma Authenticode, el icono propio y Windows
-  10/ARM64 siguen pendientes y no se marcan como probados.
+- **El resto del flujo interactivo no está probado**: el selector de idioma
+  sí se inspeccionó (primera ventana, English preseleccionado), pero la
+  comprobación física de Impr Pant, la matriz M-06, la firma Authenticode, el
+  icono propio y Windows 10/ARM64 siguen pendientes y no se marcan como
+  probados.
 - No se ha modificado `src`, `Cargo.toml` ni `ui.rs`; solo `packaging\` y la
   documentación de estado.
 
@@ -59,8 +65,8 @@ siendo el escrito por Capturador, sin privilegios de administrador.
   `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`. En otras máquinas puede
   estar en `C:\Program Files (x86)\Inno Setup 6\ISCC.exe` o
   `C:\Program Files\Inno Setup 6\ISCC.exe`; no se asume que esté en `PATH`.
-- El idioma `Spanish.isl` que Inno Setup incluye en `Languages\`. El instalador
-  usa solo español para que sus textos propios sean coherentes.
+- Los idiomas `Default.isl` (English) y `Languages\Spanish.isl` que Inno Setup
+  incluye. El instalador muestra English por defecto y permite elegir Spanish.
 - Para compilar el instalador no hace falta red. Para compilar Rust, las
   dependencias deben estar ya en la caché de Cargo.
 
@@ -99,8 +105,8 @@ El script usa `SourceDir` = carpeta del `.iss`; por eso `[Files]` referencia
 
 - **Salida esperada (real, 2026-12-11):**
   `C:\Users\Usuario\Desktop\capturador\packaging\out\Capturador-0.1.0-x64-setup.exe`,
-  11 609 218 bytes, SHA-256
-  `1FCDD61791FC6617364DC03E38F78E10DB05BC6276A8CA5F6AD8D22CDDF8A16F`.
+  11 618 199 bytes, SHA-256
+  `7F0CCED7565992BF505E02F199FB2E3CD243F03B59C544E3B3C392F69FDECB41`.
   Exit code 0 con compilación correcta; ≠ 0 y sin artefacto si hay error.
 - **Otras rutas posibles** si Inno se instaló para todos los usuarios:
   `"$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"` o
@@ -116,6 +122,23 @@ Get-FileHash packaging\out\Capturador-0.1.0-x64-setup.exe -Algorithm SHA256
 
 El hash debe calcularse en la misma máquina de build y guardarse junto al
 instalador si se publica.
+
+## Idiomas del instalador
+
+- El **selector de idioma es la primera página**. **English está
+  preseleccionado**; Spanish se elige ahí o con `/LANG=spanish`.
+- Instalación silenciosa forzando idioma:
+  `setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=english` (o
+  `/LANG=spanish`).
+- La preselección no depende del idioma de Windows: `LanguageDetectionMethod=none`
+  hace que Inno use el primer idioma de `[Languages]` (English). Con
+  `uilanguage` (valor por defecto), un Windows en español preseleccionaría
+  Spanish. `UsePreviousLanguage=no` evita que una ejecución anterior cambie la
+  preselección.
+- Todo el texto propio (tareas, página de consentimiento de Impr Pant, avisos,
+  accesos y guía final) está traducido en `[CustomMessages]` para ambos
+  idiomas. `impr-pant-guia.txt` es la guía en español e
+  `impr-pant-guia-en.txt` la inglesa; se instala la del idioma elegido.
 
 ## Estructura de `packaging\` y `out\`
 
@@ -355,7 +378,7 @@ Instalación/desinstalación silenciosa ya verificadas:
 
 ```powershell
 Start-Process packaging\out\Capturador-0.1.0-x64-setup.exe -Wait -PassThru `
-  -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=!printscreen'
+  -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/LANG=english', '/TASKS="!printscreen"'
 Start-Process "$env:LOCALAPPDATA\Programs\Capturador\unins000.exe" -Wait -PassThru `
   -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 ```
@@ -364,9 +387,11 @@ Ambas devolvieron ExitCode 0.
 
 **Estado: Inno Setup 6.7.3 está instalado, el instalador está compilado
 (2026-12-11) y la instalación/desinstalación silenciosa sin la tarea de Impr
-Pant está verificada en este equipo. Siguen pendientes la instalación
-interactiva, la matriz M-06 de Impr Pant (consentimiento y prueba física), la
-firma Authenticode, el icono propio y la validación en Windows 10/ARM64.**
+Pant está verificada en este equipo en English y Spanish. El selector de
+idioma se inspeccionó interactivamente: es la primera ventana y English está
+preseleccionado. Siguen pendientes el resto del flujo interactivo, la matriz
+M-06 de Impr Pant (consentimiento y prueba física), la firma Authenticode, el
+icono propio y la validación en Windows 10/ARM64.**
 
 ## Mantenimiento
 
