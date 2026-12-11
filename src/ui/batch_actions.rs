@@ -3,6 +3,81 @@
 //! Movido desde `ui.rs` sin cambios de lógica.
 
 use super::*;
+use crate::batch::CombineTicket;
+
+/// Resultado del trabajador de combinar, listo para aplicarse en el hilo de UI.
+struct CombineReport {
+    ticket: CombineTicket,
+    sources: usize,
+    outcome: Result<batch::Capture, String>,
+}
+
+/// Mensaje de fallo cuando el trabajador termina sin entregar su informe.
+const COMBINE_PANIC: &str = "la operación de combinar terminó inesperadamente";
+
+/// Guard RAII del trabajador: si el cuerpo termina sin entregar un informe
+/// (error no controlado o pánico), el `Drop` entrega un fallo para que `busy`
+/// se libere en el hilo de UI. Nunca deja la interfaz bloqueada.
+struct CombineGuard<F: FnMut(CombineReport)> {
+    ticket: CombineTicket,
+    sources: usize,
+    deliver: Option<F>,
+}
+
+impl<F: FnMut(CombineReport)> CombineGuard<F> {
+    fn new(ticket: CombineTicket, sources: usize, deliver: F) -> Self {
+        Self {
+            ticket,
+            sources,
+            deliver: Some(deliver),
+        }
+    }
+
+    /// Entrega el informe real y desarma el guard.
+    fn finish(mut self, outcome: Result<batch::Capture, String>) {
+        if let Some(mut deliver) = self.deliver.take() {
+            deliver(CombineReport {
+                ticket: self.ticket,
+                sources: self.sources,
+                outcome,
+            });
+        }
+    }
+}
+
+impl<F: FnMut(CombineReport)> Drop for CombineGuard<F> {
+    fn drop(&mut self) {
+        let Some(mut deliver) = self.deliver.take() else {
+            return;
+        };
+        deliver(CombineReport {
+            ticket: self.ticket,
+            sources: self.sources,
+            outcome: Err(COMBINE_PANIC.into()),
+        });
+    }
+}
+
+/// Trabajo pesado de combinar, siempre fuera del hilo de UI: decodifica los
+/// PNG, combina, codifica una sola vez e importa la imagen ya decodificada.
+fn combine_into_store(
+    paths: &[PathBuf],
+    layout: crate::combine::CombineLayout,
+    store: &Arc<Mutex<Option<Store>>>,
+) -> Result<batch::Capture, String> {
+    let image = crate::combine::combine_from_paths(
+        paths,
+        layout,
+        &crate::combine::MemoryLimits::default(),
+    )?;
+    let mut guard = store
+        .lock()
+        .map_err(|_| "El almacén del lote está bloqueado.".to_string())?;
+    if guard.is_none() {
+        *guard = Some(Store::new()?);
+    }
+    guard.as_mut().expect("abierto arriba").import_image(&image)
+}
 
 impl State {
     /// Selected capture in visible order, else the most recently acquired one.
@@ -55,10 +130,10 @@ impl State {
     /// Combina las capturas seleccionadas (o el lote entero si no hay
     /// selección) en una sola imagen y la incorpora al lote.
     ///
-    /// Es síncrono: no hay hilos ni ventanas intermedias. `MemoryLimits`
-    /// acota el trabajo antes de reservar píxeles, y el resultado se codifica
-    /// en memoria, se guarda en el almacén del lote y se adopta como una
-    /// captura más.
+    /// El trabajo pesado (decodificar, combinar, codificar, escribir y
+    /// `fsync`) corre en un hilo propio; el hilo de UI solo marca `busy` y
+    /// aplica el resultado. Una generación descarta resultados viejos y un
+    /// guard RAII libera `busy` incluso si el trabajador entra en pánico.
     pub fn combine_batch(&mut self, layout: crate::combine::CombineLayout) {
         if self.busy {
             return;
@@ -77,46 +152,68 @@ impl State {
             );
             return;
         }
-        let image = match crate::combine::combine_from_paths(
-            &paths,
-            layout,
-            &crate::combine::MemoryLimits::default(),
-        ) {
-            Ok(image) => image,
-            Err(error) => {
-                self.message = crate::i18n::trf(
-                    self.preferences.language,
-                    "message.combine_failed",
-                    &[("error", &error)],
-                );
-                return;
-            }
+        let ticket = self.batch.begin_combine();
+        let sources = paths.len();
+        let Some(handle) = self.handle.clone() else {
+            // Sin runtime (pruebas headless): mismo trabajo y mismas guardas,
+            // en línea, porque no hay hilo de UI que bloquear.
+            self.busy = true;
+            let outcome: Result<batch::Capture, String> =
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    combine_into_store(&paths, layout, &self.store)
+                })) {
+                    Ok(outcome) => outcome,
+                    Err(_) => Err(COMBINE_PANIC.into()),
+                };
+            self.apply_combine_outcome(CombineReport {
+                ticket,
+                sources,
+                outcome,
+            });
+            return;
         };
-        let mut bytes = Vec::new();
-        if let Err(error) = crate::platform::capture::encode_capture_png(
-            &mut bytes,
-            image.as_raw(),
-            image.width(),
-            image.height(),
-        ) {
+        self.busy = true;
+        let store = self.store.clone();
+        let worker = thread::Builder::new()
+            .name("capturador-combine".into())
+            .spawn(move || {
+                let deliver = move |report: CombineReport| {
+                    handle.update(move |s, _| s.apply_combine_outcome(report));
+                };
+                let guard = CombineGuard::new(ticket, sources, deliver);
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    combine_into_store(&paths, layout, &store)
+                })) {
+                    Ok(outcome) => guard.finish(outcome),
+                    // El Drop del guard entrega el fallo y libera `busy`.
+                    Err(_) => drop(guard),
+                }
+            });
+        if let Err(error) = worker {
+            self.busy = false;
             self.message = crate::i18n::trf(
                 self.preferences.language,
                 "message.combine_failed",
-                &[("error", &error)],
+                &[("error", &error.to_string())],
             );
+        }
+    }
+
+    /// Aplica en el hilo de UI el informe de un trabajador de combinar.
+    ///
+    /// Un informe de una generación anterior se ignora por completo: no toca
+    /// `busy` ni el mensaje de la operación vigente. Si el lote cambió desde
+    /// que arrancó, `busy` se libera pero el resultado se descarta para no
+    /// sobrescribir el estado actual.
+    fn apply_combine_outcome(&mut self, report: CombineReport) {
+        if !self.batch.combine_owns(report.ticket) {
             return;
         }
-        let stored = (|| {
-            let mut guard = self
-                .store
-                .lock()
-                .map_err(|_| "El almacén del lote está bloqueado.".to_string())?;
-            if guard.is_none() {
-                *guard = Some(Store::new()?);
-            }
-            guard.as_mut().expect("abierto arriba").import_png(&bytes)
-        })();
-        match stored {
+        self.busy = false;
+        if !self.batch.combine_is_current(report.ticket) {
+            return;
+        }
+        match report.outcome {
             Ok(capture) => {
                 if self.batch.adopt(capture, true) {
                     self.sync_hud();
@@ -124,7 +221,7 @@ impl State {
                     self.message = crate::i18n::trf(
                         self.preferences.language,
                         "message.combined",
-                        &[("count", &paths.len().to_string())],
+                        &[("count", &report.sources.to_string())],
                     );
                 }
             }
@@ -162,5 +259,218 @@ impl State {
         if let Ok(mut thumbs) = self.thumbs.try_borrow_mut() {
             thumbs.sync(items, scale);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::batch::Capture;
+    use std::path::Path;
+    use std::time::UNIX_EPOCH;
+
+    fn capture(id: u64, path: PathBuf) -> Capture {
+        Capture {
+            id,
+            created: UNIX_EPOCH,
+            dimensions: (1, 1),
+            path,
+        }
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let temp = std::env::temp_dir();
+        let preferred = temp.join("opencode");
+        let base = if preferred.is_dir() { preferred } else { temp };
+        let unique = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = base.join(format!(
+            "capturador-combine-{}-{unique}-{tag}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn files_under(root: &Path) -> usize {
+        let mut count = 0;
+        let mut pending = vec![root.to_path_buf()];
+        while let Some(dir) = pending.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn a_current_success_adopts_the_combined_capture_and_clears_busy() {
+        let mut state = State::default();
+        let ticket = state.batch.begin_combine();
+        state.busy = true;
+
+        state.apply_combine_outcome(CombineReport {
+            ticket,
+            sources: 2,
+            outcome: Ok(capture(7, "Captura-7.png".into())),
+        });
+
+        assert!(!state.busy);
+        assert_eq!(state.batch.count(), 1);
+        assert_eq!(state.batch.last().map(|item| item.id), Some(7));
+        assert!(
+            state.message.contains("2 capturas combinadas"),
+            "{}",
+            state.message
+        );
+    }
+
+    #[test]
+    fn a_failed_combine_clears_busy_and_keeps_the_batch() {
+        let mut state = State::default();
+        state
+            .batch
+            .complete(capture(1, "Captura-1.png".into()), true);
+        let before = state.batch.paths();
+        let ticket = state.batch.begin_combine();
+        state.busy = true;
+
+        state.apply_combine_outcome(CombineReport {
+            ticket,
+            sources: 2,
+            outcome: Err("PNG inválido".into()),
+        });
+
+        assert!(!state.busy);
+        assert_eq!(state.batch.paths(), before);
+        assert!(state.message.contains("PNG inválido"), "{}", state.message);
+    }
+
+    #[test]
+    fn a_result_from_a_changed_batch_is_discarded_without_overwriting_the_message() {
+        let mut state = State::default();
+        let ticket = state.batch.begin_combine();
+        state.busy = true;
+        state.message = "mensaje actual".into();
+        state
+            .batch
+            .complete(capture(2, "Captura-2.png".into()), true);
+        let before = state.batch.paths();
+
+        state.apply_combine_outcome(CombineReport {
+            ticket,
+            sources: 2,
+            outcome: Ok(capture(9, "Captura-9.png".into())),
+        });
+
+        assert!(!state.busy, "el busy de esta operación sí se libera");
+        assert_eq!(state.batch.paths(), before, "el lote actual no se toca");
+        assert_eq!(state.message, "mensaje actual");
+    }
+
+    #[test]
+    fn a_result_from_an_older_generation_does_not_touch_the_new_busy() {
+        let mut state = State::default();
+        let old = state.batch.begin_combine();
+        let _new = state.batch.begin_combine();
+        state.busy = true;
+        state.message = "nueva operación".into();
+
+        state.apply_combine_outcome(CombineReport {
+            ticket: old,
+            sources: 2,
+            outcome: Err("viejo".into()),
+        });
+
+        assert!(
+            state.busy,
+            "un informe viejo no libera el busy de la operación nueva"
+        );
+        assert_eq!(state.message, "nueva operación");
+        assert_eq!(state.batch.count(), 0);
+    }
+
+    #[test]
+    fn a_panicking_worker_still_clears_busy_through_the_guard() {
+        let mut state = State::default();
+        let ticket = state.batch.begin_combine();
+        state.busy = true;
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = CombineGuard::new(ticket, 2, |report| {
+                state.apply_combine_outcome(report);
+            });
+            panic!("fallo simulado del trabajador de combinar");
+        }));
+
+        assert!(panicked.is_err());
+        assert!(
+            !state.busy,
+            "el guard RAII debe liberar busy tras el pánico"
+        );
+        assert!(
+            state.message.contains("inesperadamente"),
+            "{}",
+            state.message
+        );
+    }
+
+    #[test]
+    fn combine_batch_imports_the_decoded_result_and_adopts_it() {
+        let root = scratch("ok");
+        let mut store = Store::at(&root).unwrap();
+        let first = store.record(2, 1, &[255; 8]).unwrap();
+        let second = store.record(2, 1, &[128; 8]).unwrap();
+        let mut state = State::default();
+        state.batch.complete(first, true);
+        state.batch.complete(second, true);
+        state.store = Arc::new(Mutex::new(Some(store)));
+
+        state.combine_batch(crate::combine::CombineLayout::Vertical);
+
+        assert!(!state.busy);
+        assert_eq!(state.batch.count(), 3);
+        let combined = state.batch.last().unwrap();
+        assert_eq!(combined.dimensions, (2, 2));
+        assert_eq!(combined.id, 3);
+        assert!(
+            state.message.contains("2 capturas combinadas"),
+            "{}",
+            state.message
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_invalid_png_clears_busy_and_leaves_the_store_untouched() {
+        let root = scratch("invalid");
+        let store = Store::at(&root).unwrap();
+        let first = root.join("roto-1.png");
+        let second = root.join("roto-2.png");
+        std::fs::write(&first, b"no soy un PNG").unwrap();
+        std::fs::write(&second, b"tampoco").unwrap();
+        let mut state = State::default();
+        state.batch.complete(capture(1, first), true);
+        state.batch.complete(capture(2, second), true);
+        state.store = Arc::new(Mutex::new(Some(store)));
+
+        state.combine_batch(crate::combine::CombineLayout::Vertical);
+
+        assert!(!state.busy);
+        assert_eq!(state.batch.count(), 2, "el lote no cambia");
+        assert_eq!(files_under(&root), 2, "el almacén no recibe archivos");
+        assert!(
+            state.message.contains("No se pudo combinar"),
+            "{}",
+            state.message
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

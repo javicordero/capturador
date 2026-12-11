@@ -25,14 +25,32 @@ pub struct Capture {
     pub path: PathBuf,
 }
 
+/// Testigo de una operación de combinar en vuelo: la generación que la
+/// identifica y la revisión del lote al arrancar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CombineTicket {
+    generation: u64,
+    revision: u64,
+}
+
 #[derive(Default)]
 pub struct Batch {
     items: Vec<Capture>,
     session: bool,
+    /// Cambia con cada modificación del contenido del lote: un resultado de
+    /// combinar calculado con otra revisión ya no representa el lote actual.
+    revision: u64,
+    /// Generación de la última operación de combinar: una actualización de
+    /// una operación anterior no puede limpiar el `busy` de la nueva.
+    combine_generation: u64,
 }
 
 impl Batch {
     pub fn count(&self) -> usize {
+        self.items.len()
+    }
+    /// Alias de [`Self::count`] usado por el panel.
+    pub fn len(&self) -> usize {
         self.items.len()
     }
     pub fn in_session(&self) -> bool {
@@ -47,6 +65,30 @@ impl Batch {
 
     pub fn entries(&self) -> impl Iterator<Item = &Capture> {
         self.items.iter()
+    }
+
+    /// Marca el inicio de una operación de combinar y devuelve su testigo.
+    pub fn begin_combine(&mut self) -> CombineTicket {
+        self.combine_generation = self.combine_generation.wrapping_add(1);
+        CombineTicket {
+            generation: self.combine_generation,
+            revision: self.revision,
+        }
+    }
+
+    /// `true` si `ticket` sigue siendo la operación de combinar vigente,
+    /// aunque el lote haya cambiado después de arrancar.
+    pub fn combine_owns(&self, ticket: CombineTicket) -> bool {
+        self.combine_generation == ticket.generation
+    }
+
+    /// `true` si `ticket` sigue vigente y el lote no cambió desde su inicio.
+    pub fn combine_is_current(&self, ticket: CombineTicket) -> bool {
+        self.combine_owns(ticket) && self.revision == ticket.revision
+    }
+
+    fn touch(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn selected_paths(&self, selected: &[u64]) -> Vec<PathBuf> {
@@ -82,13 +124,22 @@ impl Batch {
                 }
             }
         }
+        if moved {
+            self.touch();
+        }
         moved
     }
     pub fn clear(&mut self) {
-        self.items.clear();
+        if !self.items.is_empty() {
+            self.items.clear();
+            self.touch();
+        }
     }
     pub fn finish_session(&mut self) {
-        self.session = false;
+        if self.session {
+            self.session = false;
+            self.touch();
+        }
     }
     pub fn toggle_session(&mut self) {
         if self.session {
@@ -96,6 +147,7 @@ impl Batch {
         } else {
             self.clear();
             self.session = true;
+            self.touch();
         }
     }
     pub fn complete(&mut self, capture: Capture, append: bool) {
@@ -103,6 +155,7 @@ impl Batch {
             self.clear();
         }
         self.items.push(capture);
+        self.touch();
     }
 
     /// Incorpora al lote una captura ya existente (por ejemplo, una copia de
@@ -126,6 +179,7 @@ impl Batch {
             self.clear();
         }
         self.items.push(capture);
+        self.touch();
         true
     }
 
@@ -142,7 +196,11 @@ impl Batch {
         let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
         let before = self.items.len();
         self.items.retain(|item| !ids.contains(&item.id));
-        before - self.items.len()
+        let removed = before - self.items.len();
+        if removed > 0 {
+            self.touch();
+        }
+        removed
     }
 }
 
@@ -167,6 +225,12 @@ impl Store {
     pub fn new() -> Result<Self, String> {
         let root = clipboard_root(&platform_paths::XdgDirs::from_env())?;
         Self::under(&root).map_err(|e| format!("No se pudo crear el almacén: {e}"))
+    }
+
+    /// Almacén en una raíz explícita, solo para pruebas de otros módulos.
+    #[cfg(test)]
+    pub(crate) fn at(root: &Path) -> io::Result<Self> {
+        Self::under(root)
     }
 
     fn under(root: &Path) -> io::Result<Self> {
@@ -255,6 +319,44 @@ impl Store {
         if width == 0 || height == 0 {
             return Err("El PNG no tiene dimensiones válidas".into());
         }
+        self.store_png((width, height), |writer| {
+            writer.write_all(bytes).map_err(|error| error.to_string())
+        })
+    }
+
+    /// Incorpora al almacén una imagen **ya decodificada** en memoria, sin
+    /// volver a decodificar sus píxeles.
+    ///
+    /// Codifica el PNG una sola vez con el codificador compartido de capturas
+    /// y reutiliza la reserva de nombre y la escritura sincronizada de
+    /// [`Self::import_png`]. Se valida que las dimensiones sean no nulas y que
+    /// el búfer RGBA mida exactamente `ancho * alto * 4`: una imagen inválida
+    /// se rechaza antes de escribir nada.
+    pub fn import_image(&mut self, image: &image::RgbaImage) -> Result<Capture, String> {
+        let (width, height) = image.dimensions();
+        if width == 0 || height == 0 {
+            return Err("La imagen no tiene dimensiones válidas".into());
+        }
+        let expected = usize::try_from(u64::from(width) * u64::from(height))
+            .ok()
+            .and_then(|pixels| pixels.checked_mul(4));
+        if expected != Some(image.as_raw().len()) {
+            return Err("El búfer RGBA no coincide con las dimensiones".into());
+        }
+        self.store_png((width, height), |writer| {
+            crate::platform::capture::encode_capture_png(writer, image.as_raw(), width, height)
+        })
+    }
+
+    /// Reserva el siguiente nombre libre del almacén y escribe en él el PNG
+    /// que produce `write`, con `create_new` (nunca sobrescribe) y `sync_all`
+    /// antes de publicar la ruta. Si la escritura falla se borra solo la copia
+    /// parcial creada aquí.
+    fn store_png(
+        &mut self,
+        dimensions: (u32, u32),
+        write: impl FnOnce(&mut BufWriter<fs::File>) -> Result<(), String>,
+    ) -> Result<Capture, String> {
         let created = SystemTime::now();
         let group = self.dir.file_name().unwrap_or_default().to_string_lossy();
         let mut id = self
@@ -268,15 +370,20 @@ impl Store {
                 .write(true)
                 .open(&candidate)
             {
-                Ok(mut file) => {
-                    let saved = file
-                        .write_all(bytes)
-                        .and_then(|()| file.flush())
+                Ok(file) => {
+                    let mut writer = BufWriter::new(file);
+                    let saved = write(&mut writer)
+                        .and_then(|()| writer.flush().map_err(|error| error.to_string()))
                         // Igual que `record`: los bytes deben estar en disco,
                         // no solo en la caché del sistema, antes de publicar
                         // la ruta.
-                        .and_then(|()| file.sync_all());
-                    drop(file);
+                        .and_then(|()| {
+                            writer
+                                .get_ref()
+                                .sync_all()
+                                .map_err(|error| error.to_string())
+                        });
+                    drop(writer);
                     if let Err(error) = saved {
                         // Solo se borra la copia parcial creada por esta llamada.
                         let _ = fs::remove_file(&candidate);
@@ -294,7 +401,7 @@ impl Store {
         Ok(Capture {
             id,
             created,
-            dimensions: (width, height),
+            dimensions,
             path,
         })
     }
@@ -1004,5 +1111,104 @@ mod tests {
             true,
         );
         assert_eq!(batch.count(), 1);
+    }
+
+    /// Un testigo de combinar caduca cuando el lote cambia o cuando arranca
+    /// otra operación más nueva.
+    #[test]
+    fn combine_tickets_expire_on_batch_changes_and_newer_operations() {
+        let mut batch = Batch::default();
+        let first = batch.begin_combine();
+        assert!(batch.combine_owns(first));
+        assert!(batch.combine_is_current(first));
+
+        batch.complete(item(1), true);
+        assert!(batch.combine_owns(first), "la generación no cambió");
+        assert!(!batch.combine_is_current(first), "el lote cambió");
+
+        let second = batch.begin_combine();
+        assert!(!batch.combine_owns(first), "otra operación tomó el relevo");
+        assert!(batch.combine_owns(second));
+        assert!(batch.combine_is_current(second));
+    }
+
+    /// `import_image` escribe la imagen ya decodificada sin volver a decodificar
+    /// el PNG resultante y conserva los píxeles exactos.
+    #[test]
+    fn import_image_writes_the_decoded_pixels_once() {
+        let root = scratch("import-image");
+        let mut store = Store::under(&root).unwrap();
+        let rgba = [10, 20, 30, 255, 40, 50, 60, 128];
+        let image = image::RgbaImage::from_raw(2, 1, rgba.to_vec()).unwrap();
+
+        let capture = store.import_image(&image).unwrap();
+        assert_eq!(capture.id, 1);
+        assert_eq!(capture.dimensions, (2, 1));
+        let decoded = image::open(&capture.path).unwrap().to_rgba8();
+        assert_eq!(decoded.as_raw(), &rgba);
+
+        // El siguiente id sigue el serial del almacén, sin duplicados.
+        let second = store.import_image(&image).unwrap();
+        assert_eq!(second.id, 2);
+        assert_ne!(second.path, capture.path);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Una imagen inválida (dimensiones nulas) no escribe nada en el almacén.
+    #[test]
+    fn import_image_rejects_empty_images_without_writing() {
+        let root = scratch("import-image-empty");
+        let mut store = Store::under(&root).unwrap();
+        let empty = image::RgbaImage::new(0, 0);
+        assert!(store.import_image(&empty).is_err());
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 0);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Compara en el mismo entorno el camino anterior (codificar en memoria +
+    /// `import_png`, que vuelve a decodificar) con el nuevo (`import_image`,
+    /// que codifica una sola vez). Ejecutar con `--ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+    fn perf_bench_import_paths_3840x4320() {
+        let root = scratch("perf-import");
+        let mut store = Store::under(&root).unwrap();
+        let mut image = image::RgbaImage::new(3840, 4320);
+        for (x, y, pixel) in image.enumerate_pixels_mut() {
+            *pixel = image::Rgba([
+                ((x * 7 + y * 3) % 251) as u8,
+                ((x * 3 + y * 11) % 241) as u8,
+                ((x * 13 + y * 5) % 239) as u8,
+                255,
+            ]);
+        }
+
+        let started = std::time::Instant::now();
+        let mut bytes = Vec::new();
+        crate::platform::capture::encode_capture_png(
+            &mut bytes,
+            image.as_raw(),
+            image.width(),
+            image.height(),
+        )
+        .unwrap();
+        let old_capture = store.import_png(&bytes).unwrap();
+        let old = started.elapsed();
+
+        let started = std::time::Instant::now();
+        let new_capture = store.import_image(&image).unwrap();
+        let new = started.elapsed();
+
+        println!(
+            "[perf_bench] import store/antes (encode memoria + import_png): {:.1} ms",
+            old.as_secs_f64() * 1000.0
+        );
+        println!(
+            "[perf_bench] import store/después (import_image): {:.1} ms",
+            new.as_secs_f64() * 1000.0
+        );
+        assert_eq!(old_capture.dimensions, (3840, 4320));
+        assert_eq!(new_capture.dimensions, (3840, 4320));
+        fs::remove_dir_all(&root).unwrap();
     }
 }
