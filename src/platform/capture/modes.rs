@@ -755,11 +755,6 @@ fn picker_frame_pixel() -> u32 {
     premultiplied_pixel(0, 255, 255, 255) // opaque cyan, B = G = 255, R = 0
 }
 
-/// GDI handle validity check (`NULL` or the `GDI_ERROR` sentinel are invalid).
-fn gdi_handle_ok(handle: HGDIOBJ) -> bool {
-    !handle.is_null() && handle as isize != -1
-}
-
 fn picker_bitmap_info(width: i32, height: i32) -> BITMAPINFO {
     BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -932,7 +927,7 @@ impl PickerSurface {
             }
             surface.pixels = bits.cast::<u32>();
             let previous = SelectObject(dc, bitmap);
-            if !gdi_handle_ok(previous) {
+            if !super::gdi_obj_ok(previous) {
                 return Err(os_error("SelectObject(window picker DIB) failed"));
             }
             surface.previous = previous;
@@ -1048,7 +1043,7 @@ impl Drop for PickerSurface {
         // consistent, and `Drop` runs once per surface. Nulls are skipped.
         unsafe {
             if !self.dc.is_null() {
-                if gdi_handle_ok(self.previous) {
+                if super::gdi_obj_ok(self.previous) {
                     SelectObject(self.dc, self.previous);
                 }
                 if !self.bitmap.is_null() {
@@ -2326,7 +2321,7 @@ mod tests {
         let len = width as usize * height as usize * 4;
         // SAFETY: `dib` owns exactly `width * height * 4` writable bytes and is
         // not selected into another DC; the slice borrow ends with this block.
-        let pixels = unsafe { std::slice::from_raw_parts_mut(dib.bits.cast::<u8>(), len) };
+        let pixels = unsafe { std::slice::from_raw_parts_mut(dib.bits().cast::<u8>(), len) };
         pixels.copy_from_slice(&bgrx_grid(width, height));
     }
 
@@ -2576,7 +2571,7 @@ mod tests {
             let len = w as usize * h as usize * 4;
             // SAFETY: the DIB owns exactly `w * h * 4` bytes; production order
             // is mask the snapshot in place, then crop.
-            let pixels = unsafe { std::slice::from_raw_parts_mut(dib.bits.cast::<u8>(), len) };
+            let pixels = unsafe { std::slice::from_raw_parts_mut(dib.bits().cast::<u8>(), len) };
             mask_monitor_holes(pixels, w, h, origin, &monitors);
         }
 

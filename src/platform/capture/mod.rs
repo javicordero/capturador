@@ -173,21 +173,21 @@ pub mod capture_modes;
 mod geometry;
 mod limits;
 mod pixels;
+mod windows;
 
 pub(crate) use geometry::*;
 pub(crate) use limits::check_snapshot_size;
 pub(crate) use pixels::*;
+pub(crate) use windows::*;
 
 use windows_sys::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CreateCompatibleDC, CreateDCW,
-    CreateDIBSection, CreateFontW, CreateSolidBrush, DIB_RGB_COLORS, DT_LEFT, DT_SINGLELINE,
-    DT_TOP, DeleteDC, DeleteObject, DrawTextW, EndPaint, EnumDisplayMonitors, FW_NORMAL, FillRect,
-    FrameRect, GdiFlush, GetDC, GetTextExtentPoint32W, HBITMAP, HDC, HGDIOBJ, HMONITOR,
-    InvalidateRect, PAINTSTRUCT, RGBQUAD, ReleaseDC, SRCCOPY, SelectObject, SetBkMode,
-    SetTextColor, SetWindowOrgEx, TRANSPARENT, UpdateWindow,
+    BeginPaint, BitBlt, CreateFontW, CreateSolidBrush, DT_LEFT, DT_SINGLELINE, DT_TOP, DrawTextW,
+    EndPaint, EnumDisplayMonitors, FW_NORMAL, FillRect, FrameRect, GdiFlush, GetDC,
+    GetTextExtentPoint32W, HDC, HGDIOBJ, HMONITOR, InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY,
+    SelectObject, SetBkMode, SetTextColor, SetWindowOrgEx, TRANSPARENT, UpdateWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::HiDpi::{
@@ -252,18 +252,18 @@ pub fn select_region() -> Result<Option<Region>, String> {
 /// Crop + convert only `rect` from an in-place top-down BGRX/BGRA `Dib` to
 /// opaque top-down RGBA. No full-frame RGBA/BGRA copy; output has just `w×h×4`.
 fn crop_dib_bgra_to_rgba(dib: &Dib, rect: RectI) -> Result<Vec<u8>, String> {
-    if dib.bits.is_null() {
+    if dib.bits().is_null() {
         return Err("crop: DIB bits null".to_string());
     }
-    let len = (dib.width as usize)
-        .checked_mul(dib.height as usize)
+    let len = (dib.width() as usize)
+        .checked_mul(dib.height() as usize)
         .and_then(|n| n.checked_mul(4))
         .ok_or_else(|| "crop: DIB size overflows usize".to_string())?;
     // SAFETY: `Dib::new_blank` owns a live `width*height*4` DIB section for
     // `&dib`'s whole lifetime; the slice borrows exactly those bytes for this
     // call only and is not retained. No aliasing with the output `Vec`.
-    let source = unsafe { std::slice::from_raw_parts(dib.bits.cast::<u8>(), len) };
-    crop_bgra_to_rgba(source, dib.width, dib.height, rect)
+    let source = unsafe { std::slice::from_raw_parts(dib.bits().cast::<u8>(), len) };
+    crop_bgra_to_rgba(source, dib.width(), dib.height(), rect)
 }
 
 /// Darken B,G,R in an existing top-down BGRX DIB; force X/alpha opaque.
@@ -839,267 +839,6 @@ fn ensure_per_monitor_v2() -> Result<(), String> {
     )
 }
 
-fn bitmap_info(width: i32, height_signed: i32) -> BITMAPINFO {
-    BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: height_signed, // negative = top-down
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB,
-            biSizeImage: 0,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
-            biClrUsed: 0,
-            biClrImportant: 0,
-        },
-        bmiColors: [RGBQUAD {
-            rgbBlue: 0,
-            rgbGreen: 0,
-            rgbRed: 0,
-            rgbReserved: 0,
-        }; 1],
-    }
-}
-
-const GDI_ERROR_SENTINEL: isize = -1;
-
-fn gdi_obj_ok(o: HGDIOBJ) -> bool {
-    !o.is_null() && o as isize != GDI_ERROR_SENTINEL
-}
-
-// ---------------------------------------------------------------------------
-// RAII GDI guards
-// ---------------------------------------------------------------------------
-
-/// Screen DC created with `CreateDCW("DISPLAY", ...)`; `DeleteDC` on drop.
-struct ScreenDC {
-    dc: HDC,
-}
-
-impl ScreenDC {
-    fn new() -> Result<Self, String> {
-        let driver = wide("DISPLAY");
-        // SAFETY: `driver` is a NUL-terminated UTF-16 string alive for the call;
-        // device/port/pdm are NULL per docs for the whole-display DC.
-        let dc = unsafe { CreateDCW(driver.as_ptr(), null(), null(), null()) };
-        if dc.is_null() {
-            return Err(os_error("CreateDCW(DISPLAY) failed"));
-        }
-        Ok(Self { dc })
-    }
-}
-
-impl Drop for ScreenDC {
-    fn drop(&mut self) {
-        if !self.dc.is_null() {
-            // SAFETY: `dc` came from `CreateDCW`, not shared; `DeleteDC` is safe.
-            unsafe { DeleteDC(self.dc) };
-        }
-    }
-}
-
-/// 32-bpp top-down DIB section + memory DC, original object restored on drop.
-struct Dib {
-    dc: HDC,
-    bmp: HBITMAP,
-    old: HGDIOBJ,
-    bits: *mut c_void,
-    width: u32,
-    height: u32,
-}
-
-impl Dib {
-    /// Blank `width × height` top-down BGRX DIB section + compatible DC.
-    fn new_blank(ref_dc: HDC, width: u32, height: u32) -> Result<Self, String> {
-        if width == 0 || height == 0 {
-            return Err("DIB: zero extent".to_string());
-        }
-        let width_i32 = i32::try_from(width).map_err(|_| "DIB: width > i32::MAX".to_string())?;
-        let height_i32 = i32::try_from(height).map_err(|_| "DIB: height > i32::MAX".to_string())?;
-        let needed = (width as usize)
-            .checked_mul(height as usize)
-            .and_then(|n| n.checked_mul(4))
-            .ok_or_else(|| "DIB: size overflows usize".to_string())?;
-
-        // SAFETY: `CreateCompatibleDC(NULL)`/`(ref_dc)` yields a memory DC; we
-        // check for NULL. `CreateDIBSection` receives a valid BITMAPINFO, a
-        // valid `*mut *mut c_void`, NULL section handle, offset 0; on success
-        // `bits` points to `needed` writable bytes owned by the DIB.
-        unsafe {
-            let dc = CreateCompatibleDC(ref_dc);
-            if dc.is_null() {
-                return Err(os_error("CreateCompatibleDC failed"));
-            }
-            let mut result = Self {
-                dc,
-                bmp: null_mut(),
-                old: null_mut(),
-                bits: null_mut(),
-                width,
-                height,
-            };
-            let _ = needed;
-
-            let bmi = bitmap_info(width_i32, -height_i32);
-            let mut bits: *mut c_void = null_mut();
-            let bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if bmp.is_null() {
-                return Err(os_error("CreateDIBSection failed (no bitmap)"));
-            } // `result` Drop will DeleteDC.
-            result.bmp = bmp; // `result` Drop will DeleteObject on error.
-            if bits.is_null() {
-                return Err(os_error("CreateDIBSection failed (no bits)"));
-            }
-            result.bits = bits;
-
-            let old = SelectObject(dc, bmp);
-            if !gdi_obj_ok(old) {
-                // `result` Drop will restore nothing; delete bmp; DeleteDC.
-                return Err(os_error("SelectObject(DIB) failed"));
-            }
-            result.old = old;
-            Ok(result)
-        }
-    }
-}
-
-impl Drop for Dib {
-    fn drop(&mut self) {
-        // SAFETY: all handles originated from successful GDI creation in
-        // `new_blank`; restoring `old`, deleting `bmp`, deleting `dc`; order
-        // matters. Failed partial construction leaves nulls; every call skipped.
-        unsafe {
-            if !self.dc.is_null() {
-                if !self.old.is_null() {
-                    SelectObject(self.dc, self.old);
-                }
-                if !self.bmp.is_null() {
-                    DeleteObject(self.bmp);
-                }
-                DeleteDC(self.dc);
-            } else if !self.bmp.is_null() {
-                DeleteObject(self.bmp);
-            }
-        }
-    }
-}
-
-/// Offscreen paint target reused across `WM_PAINT`s.
-///
-/// A paint composes the whole dirty region here and blits it to the window in
-/// one operation. Painting straight to the window DC lets DWM compose
-/// intermediate GDI steps (dimmed frame without the selection, border without
-/// the label), which is the flicker seen while the mouse moves. The buffer only
-/// ever grows to the largest dirty region, not necessarily the full desktop.
-struct PaintBuffer {
-    dc: HDC,
-    bitmap: HBITMAP,
-    previous: HGDIOBJ,
-    width: i32,
-    height: i32,
-}
-
-impl PaintBuffer {
-    fn empty() -> Self {
-        Self {
-            dc: null_mut(),
-            bitmap: null_mut(),
-            previous: null_mut(),
-            width: 0,
-            height: 0,
-        }
-    }
-
-    /// Returns a DC with a bitmap of at least `width × height`, growing (never
-    /// shrinking) the buffer. `None` means "fall back to direct painting".
-    unsafe fn ensure(&mut self, width: i32, height: i32) -> Option<HDC> {
-        if width <= 0 || height <= 0 {
-            return None;
-        }
-        // SAFETY: `dc` is either null or our own memory DC; no aliasing.
-        unsafe {
-            if self.dc.is_null() {
-                let dc = CreateCompatibleDC(null_mut());
-                if dc.is_null() {
-                    return None;
-                }
-                self.dc = dc;
-            }
-            if !self.bitmap.is_null() && self.width >= width && self.height >= height {
-                return Some(self.dc);
-            }
-
-            let info = bitmap_info(width, -height); // negative = top-down
-            let mut bits: *mut c_void = null_mut();
-            let bitmap = CreateDIBSection(self.dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
-            if bitmap.is_null() {
-                return None;
-            }
-            if !self.previous.is_null() {
-                SelectObject(self.dc, self.previous);
-                self.previous = null_mut();
-            }
-            if !self.bitmap.is_null() {
-                DeleteObject(self.bitmap);
-            }
-            self.bitmap = bitmap;
-            self.width = width;
-            self.height = height;
-            let previous = SelectObject(self.dc, bitmap);
-            if !gdi_obj_ok(previous) {
-                DeleteObject(bitmap);
-                self.bitmap = null_mut();
-                self.width = 0;
-                self.height = 0;
-                return None;
-            }
-            self.previous = previous;
-            Some(self.dc)
-        }
-    }
-}
-
-impl Drop for PaintBuffer {
-    fn drop(&mut self) {
-        // SAFETY: handles came from successful creation in `ensure`; restore the
-        // original bitmap before deleting ours, then the DC. Nulls are skipped.
-        unsafe {
-            if !self.dc.is_null() {
-                if !self.previous.is_null() {
-                    SelectObject(self.dc, self.previous);
-                }
-                if !self.bitmap.is_null() {
-                    DeleteObject(self.bitmap);
-                }
-                DeleteDC(self.dc);
-            } else if !self.bitmap.is_null() {
-                DeleteObject(self.bitmap);
-            }
-        }
-    }
-}
-
-/// Owned GDI object (brush / font / pen); `DeleteObject` on drop.
-struct GdiObject(HGDIOBJ);
-
-impl GdiObject {
-    fn raw(&self) -> HGDIOBJ {
-        self.0
-    }
-}
-
-impl Drop for GdiObject {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            // SAFETY: `self.0` came from `CreateSolidBrush` / `CreateFontW`;
-            // nothing else owns it; `DeleteObject` on a valid object.
-            unsafe { DeleteObject(self.0) };
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Monitors
 // ---------------------------------------------------------------------------
@@ -1165,19 +904,19 @@ fn capture_virtual_desktop(
         .ok_or_else(|| "capture: size overflows usize".to_string())?;
 
     let screen = ScreenDC::new()?;
-    let original = Dib::new_blank(screen.dc, width, height)?;
+    let original = Dib::new_blank(screen.dc(), width, height)?;
 
     // SAFETY: `original.dc` has a `width×height` BGRX DIB; `screen.dc` is a
     // display DC; source coordinates may be negative; `BitBlt` return checked;
     // `GdiFlush`; no other thread shares this DC.
     let ok = unsafe {
         BitBlt(
-            original.dc,
+            original.dc(),
             0,
             0,
             width_i32,
             height_i32,
-            screen.dc,
+            screen.dc(),
             origin.x,
             origin.y,
             SRCCOPY,
@@ -1187,7 +926,7 @@ fn capture_virtual_desktop(
     if ok == 0 {
         return Err(os_error("BitBlt snapshot failed"));
     }
-    if original.bits.is_null() {
+    if original.bits().is_null() {
         return Err("capture: DIB bits null".to_string());
     }
 
@@ -1198,7 +937,8 @@ fn capture_virtual_desktop(
         // SAFETY: `original` exclusively owns `width*height*4` readable +
         // writable bytes; `GdiFlush` called; no full-frame copy is made. The
         // snapshot is not selected into any other DC; GDI does not retain it.
-        let pixels = unsafe { std::slice::from_raw_parts_mut(original.bits.cast::<u8>(), needed) };
+        let pixels =
+            unsafe { std::slice::from_raw_parts_mut(original.bits().cast::<u8>(), needed) };
         mask_monitor_holes(pixels, width, height, origin, monitors);
     }
 
@@ -1233,11 +973,11 @@ struct OverlayState {
     origin: PointI,
     width: u32,
     height: u32,
-    original_dc: HDC,
-    dimmed_dc: HDC,
-    border_brush: HGDIOBJ,
-    label_bg_brush: HGDIOBJ,
-    font: HGDIOBJ,
+    original_dc: BorrowedHdc,
+    dimmed_dc: BorrowedHdc,
+    border_brush: BorrowedGdiObj,
+    label_bg_brush: BorrowedGdiObj,
+    font: BorrowedGdiObj,
     selecting: bool,
     anchor: PointI,  // screen coords
     current: PointI, // screen coords
@@ -1461,7 +1201,7 @@ unsafe fn paint_dirty(hdc: HDC, ctx_ptr: *mut OverlayState, dirty: RectI) -> boo
     }
     let w = i32::try_from(unsafe { (*ctx_ptr).width }).unwrap_or(i32::MAX);
     let h = i32::try_from(unsafe { (*ctx_ptr).height }).unwrap_or(i32::MAX);
-    let dimmed_dc = unsafe { (*ctx_ptr).dimmed_dc };
+    let dimmed_dc = unsafe { (*ctx_ptr).dimmed_dc.raw() };
 
     // Only `ps.rcPaint` of the frozen dimmed frame is blitted: a drag marks the
     // previous ∪ new selection plus the label band, so no whole-frame copy per
@@ -1498,7 +1238,7 @@ unsafe fn paint_dirty(hdc: HDC, ctx_ptr: *mut OverlayState, dirty: RectI) -> boo
     if rw <= 0 || rh <= 0 {
         return true;
     }
-    let original_dc = unsafe { (*ctx_ptr).original_dc };
+    let original_dc = unsafe { (*ctx_ptr).original_dc.raw() };
 
     let inside_ok = unsafe {
         BitBlt(
@@ -1520,9 +1260,9 @@ unsafe fn paint_dirty(hdc: HDC, ctx_ptr: *mut OverlayState, dirty: RectI) -> boo
     let resources = DrawResources {
         max_w: w,
         max_h: h,
-        border_brush: unsafe { (*ctx_ptr).border_brush },
-        label_bg_brush: unsafe { (*ctx_ptr).label_bg_brush },
-        font: unsafe { (*ctx_ptr).font },
+        border_brush: unsafe { (*ctx_ptr).border_brush.raw() },
+        label_bg_brush: unsafe { (*ctx_ptr).label_bg_brush.raw() },
+        font: unsafe { (*ctx_ptr).font.raw() },
     };
     // SAFETY: `hdc`, rect + resources valid snapshots; helper holds no context
     // ref across synchronous GDI; DC restored. Output unaffected.
@@ -2038,17 +1778,17 @@ fn run_overlay(
 
     // Exactly two full-frame GDI BGRX DIBs: original + dimmed. No full-frame
     // RGBA/BGRA `Vec`; `dimmed` is produced in place from a GDI `BitBlt`.
-    let dimmed_dib = Dib::new_blank(original_dib.dc, width, height)?;
+    let dimmed_dib = Dib::new_blank(original_dib.dc(), width, height)?;
     let width_i32_checked = width_i32;
     let height_i32_checked = height_i32;
     let copy_ok = unsafe {
         BitBlt(
-            dimmed_dib.dc,
+            dimmed_dib.dc(),
             0,
             0,
             width_i32_checked,
             height_i32_checked,
-            original_dib.dc,
+            original_dib.dc(),
             0,
             0,
             SRCCOPY,
@@ -2058,22 +1798,22 @@ fn run_overlay(
     if copy_ok == 0 {
         return Err(os_error("BitBlt dimmed copy failed"));
     }
-    if dimmed_dib.bits.is_null() {
+    if dimmed_dib.bits().is_null() {
         return Err("dimmed: DIB bits null".to_string());
     }
     // SAFETY: `dimmed` exclusively owns `w*h*4`; no other thread / GDI op
     // accesses it; we darken B,G,R in place; X/alpha byte set opaque for GDI.
     // `?`: checked size; an undimmed overlay would be wrong, so fail instead.
-    unsafe { darken_dib_bits(dimmed_dib.bits, width, height)? };
+    unsafe { darken_dib_bits(dimmed_dib.bits(), width, height)? };
     if let Some(d) = diag.as_mut() {
         d.mark("t_dim");
     }
 
-    let border_brush = GdiObject(unsafe { CreateSolidBrush(rgb(255, 255, 255)) });
+    let border_brush = GdiObject::new(unsafe { CreateSolidBrush(rgb(255, 255, 255)) });
     if border_brush.raw().is_null() {
         return Err(os_error("CreateSolidBrush(border) failed"));
     }
-    let label_bg_brush = GdiObject(unsafe { CreateSolidBrush(rgb(0, 0, 0)) });
+    let label_bg_brush = GdiObject::new(unsafe { CreateSolidBrush(rgb(0, 0, 0)) });
     if label_bg_brush.raw().is_null() {
         return Err(os_error("CreateSolidBrush(label bg) failed"));
     }
@@ -2102,7 +1842,7 @@ fn run_overlay(
     if font_raw.is_null() {
         return Err(os_error("CreateFontW failed"));
     }
-    let font = GdiObject(font_raw);
+    let font = GdiObject::new(font_raw);
     if let Some(d) = diag.as_mut() {
         d.mark("t_resources");
     }
@@ -2120,11 +1860,11 @@ fn run_overlay(
         origin,
         width,
         height,
-        original_dc: original_dib.dc,
-        dimmed_dc: dimmed_dib.dc,
-        border_brush: border_brush.raw(),
-        label_bg_brush: label_bg_brush.raw(),
-        font: font.raw(),
+        original_dc: BorrowedHdc::new(original_dib.dc()),
+        dimmed_dc: BorrowedHdc::new(dimmed_dib.dc()),
+        border_brush: BorrowedGdiObj::new(border_brush.raw()),
+        label_bg_brush: BorrowedGdiObj::new(label_bg_brush.raw()),
+        font: BorrowedGdiObj::new(font.raw()),
         selecting: false,
         anchor: PointI::new(origin.x, origin.y),
         current: PointI::new(origin.x, origin.y),
@@ -2460,11 +2200,11 @@ mod tests {
             origin: p(0, 0),
             width: 10,
             height: 10,
-            original_dc: null_mut(),
-            dimmed_dc: null_mut(),
-            border_brush: null_mut(),
-            label_bg_brush: null_mut(),
-            font: null_mut(),
+            original_dc: BorrowedHdc::new(null_mut()),
+            dimmed_dc: BorrowedHdc::new(null_mut()),
+            border_brush: BorrowedGdiObj::new(null_mut()),
+            label_bg_brush: BorrowedGdiObj::new(null_mut()),
+            font: BorrowedGdiObj::new(null_mut()),
             selecting: false,
             anchor: p(0, 0),
             current: p(0, 0),
@@ -2527,14 +2267,14 @@ mod tests {
     fn darken_dib_bits_darkens_color_in_place_and_sets_x() {
         let dib = Dib::new_blank(null_mut(), 1, 1).unwrap();
         unsafe {
-            let p = dib.bits.cast::<u8>();
+            let p = dib.bits().cast::<u8>();
             *p = 100;
             *p.add(1) = 100;
             *p.add(2) = 100;
             *p.add(3) = 0;
         }
-        unsafe { darken_dib_bits(dib.bits, 1, 1) }.unwrap();
-        let read = unsafe { std::slice::from_raw_parts(dib.bits.cast::<u8>(), 4) };
+        unsafe { darken_dib_bits(dib.bits(), 1, 1) }.unwrap();
+        let read = unsafe { std::slice::from_raw_parts(dib.bits().cast::<u8>(), 4) };
         assert_eq!(read, &[45, 45, 45, 255]);
     }
 
@@ -2705,7 +2445,7 @@ mod tests {
         let len = (width as usize) * (height as usize) * 4;
         // SAFETY: `dib` owns exactly `width*height*4` writable bytes (created
         // by `Dib::new_blank`); the slice borrow ends before any GDI call.
-        let pixels = unsafe { std::slice::from_raw_parts_mut(dib.bits.cast::<u8>(), len) };
+        let pixels = unsafe { std::slice::from_raw_parts_mut(dib.bits().cast::<u8>(), len) };
         for y in 0..height {
             for x in 0..width {
                 let i = ((y as usize * width as usize) + x as usize) * 4;
@@ -2745,7 +2485,7 @@ mod tests {
         {
             let len = (w as usize) * (h as usize) * 4;
             // SAFETY: same owned `w*h*4` DIB bytes as above; in-place mask.
-            let pixels = unsafe { std::slice::from_raw_parts_mut(dib.bits.cast::<u8>(), len) };
+            let pixels = unsafe { std::slice::from_raw_parts_mut(dib.bits().cast::<u8>(), len) };
             mask_monitor_holes(pixels, w, h, origin, &monitors);
         }
         let covered = |cx: i32, cy: i32| {
