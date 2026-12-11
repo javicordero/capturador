@@ -1,0 +1,15 @@
+//! Backend mínimo para pruebas y hosts no Windows.
+//!
+//! Solo implementa lo que la fachada ya tiene abstraído hoy: el tema del
+//! sistema. El resto de servicios sigue siendo Win32 y llegará aquí a medida
+//! que se migren (ver `docs/swarm/reports/XPLAT-00-inventory.md`).
+
+#![allow(dead_code)] // En Windows solo se compila para pruebas y no se reexporta.
+
+/// Real OS dark preference for `Theme::System`.
+///
+/// En un host no Windows todavía no hay preferencia que leer: se devuelve el
+/// valor de Rune que el llamador pasa como `fallback`.
+pub fn system_theme_dark(fallback: bool) -> bool {
+    fallback
+}
