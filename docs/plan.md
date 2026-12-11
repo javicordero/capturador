@@ -7,14 +7,15 @@ El usuario autorizó avanzar de Fase 2 a Fase 5 sin pedir confirmación entre fa
 Regla de lectura de esta sección: **verificado** significa suite o medición
 registrada; **pendiente manual** significa que solo lo puede confirmar el
 usuario en su escritorio. Nada de lo pendiente se marca como hecho y el
-producto **no se considera terminado**: release e instalador están bloqueados
-por decisión del usuario hasta que todo funcione.
+producto **no se considera terminado**: el release y el instalador ya se
+compilaron y la instalación silenciosa se verificó, pero la matriz M-06, la
+validación física de Impr Pant y la firma siguen pendientes.
 
 | Comprobación | Resultado | Origen |
 |---|---|---|
 | `cargo test --locked` | **882 passed, 0 failed, 3 ignored** | suite |
 | `cargo check --locked --tests` y `cargo check --locked` | OK (0 errores; **0 avisos**) | compilación |
-| `cargo build --release` e instalador | **sin recompilar**: el instalador no se compiló con ISCC y la matriz M-06 no se ejecutó | F5, DOC-M01 |
+| `cargo build --release` e instalador | **release e instalador compilados** (2026-12-11); instalación/desinstalación silenciosas verificadas sin la tarea de Impr Pant; la matriz M-06 no se ejecutó | F5, DOC-M01 |
 
 Impr Pant F1–F5 está implementado en el working tree (sin commit): preferencias
 con alternativa persistida y espejo del respaldo, registro canónico
@@ -121,7 +122,9 @@ VM y capturas visuales de las tarjetas.
    cancelación y colisiones.
 4. Recuadro → PNG → portapapeles y DPI mixto (R-01b).
 5. Bandeja, incluida la supervivencia tras reiniciar Explorer.
-6. Instalador: validado como script, **no compilado**.
+6. Instalador: compilado (2026-12-11) y probado en silencio (instalar/desinstalar
+   sin la tarea de Impr Pant); siguen pendientes la instalación interactiva, la
+   matriz M-06 y la firma.
 7. Desplegable de Ajustes: abrir/cerrar con ratón y teclado, que el clic fuera
    cierre sin cambiar el valor, que Escape cierre solo el popup y la apertura
    hacia arriba en ventana pequeña (solo verificado headless y en reposo).

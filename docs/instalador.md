@@ -5,15 +5,14 @@ de **Impr Pant** durante la instalación. El script está en
 [`packaging/capturador.iss`](../packaging/capturador.iss) y las instrucciones
 de build en [`packaging/README.md`](../packaging/README.md).
 
-> **Estado:** script revisado y con `--setup-printscreen` activado. El flujo
-> de Impr Pant usa el registro unificado
-> `HKCU\Software\Capturador\PrintScreen` con restauración condicional. Inno
-> Setup **6.7.3 ya está instalado** en este entorno (por usuario, vía winget,
-> sin UAC), así que `ISCC.exe` está disponible y **el único paso que falta es
-> compilar**, que está **pendiente de autorización del usuario**. El instalador
-> **no se compiló** y **no se probó físicamente**; el flujo de Impr Pant y la
-> matriz M-06 no se marcan como probados. Solo la casilla I-01 de la checklist
-> tiene evidencia; el resto sigue sin ejecutar.
+> **Estado:** script compilado con Inno Setup 6.7.3 el 2026-12-11
+> (`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`) e **instalación y
+> desinstalación silenciosas verificadas** en este equipo con la tarea de Impr
+> Pant desmarcada. El flujo de Impr Pant usa el registro unificado
+> `HKCU\Software\Capturador\PrintScreen` con restauración condicional. El flujo
+> de Impr Pant **no se probó físicamente** y la matriz M-06 **no se ejecutó**:
+> requieren consentimiento del usuario y una máquina Windows real. La
+> instalación interactiva y la firma Authenticode siguen pendientes.
 
 ## Decisión
 
@@ -60,7 +59,18 @@ encaja con un binario sin firmar. Detalle comparativo en
 
 ## Artefacto y compilación
 
-Desde la raíz del repositorio:
+Vía reproducible desde la raíz del repositorio:
+
+```powershell
+.\packaging\build-installer.ps1
+```
+
+El script compila el release (`cargo build --release --locked`), localiza
+`ISCC.exe`, ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del artefacto.
+`-SkipBuild` reutiliza el release ya compilado y `-Iscc <ruta>` fuerza una ruta
+concreta de `ISCC.exe`.
+
+Pasos manuales equivalentes:
 
 ```powershell
 cargo build --release --locked
@@ -83,9 +93,8 @@ cd C:\Users\Usuario\Desktop\capturador
   `"$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"` o
   `"$env:ProgramFiles\Inno Setup 6\ISCC.exe"`. Ninguna de las dos existe en
   este entorno.
-- **Pendiente de autorización:** el usuario ha pedido expresamente no generar
-  el `.exe` del instalador por ahora; el comando anterior es el que se
-  ejecutará cuando lo autorice.
+- **Script reproducible:** `.\packaging\build-installer.ps1` (ver arriba);
+  `-SkipBuild` reutiliza el release ya compilado.
 
 - Versión: **0.1.0** (de `Cargo.toml`; el `.iss` la repite en
   `#define AppVersion`).
@@ -96,27 +105,55 @@ cd C:\Users\Usuario\Desktop\capturador
   (la app mantiene su propio idioma).
 - El instalador no descarga nada y no comprueba actualizaciones.
 
-### Resultado en este entorno (2026-12-08)
+### Resultado en este entorno (2026-12-11)
 
-- **Inno Setup: instalado** — 6.7.3, por usuario, con
-  `winget install --id JRSoftware.InnoSetup -e --accept-source-agreements --accept-package-agreements`
-  (exit 0, **sin UAC**). Entrada de desinstalación en HKCU:
+- **Inno Setup: instalado** — 6.7.3, por usuario (instalado con
+  `winget install --id JRSoftware.InnoSetup -e --accept-source-agreements --accept-package-agreements`,
+  exit 0, **sin UAC**). Entrada de desinstalación en HKCU:
   `Inno Setup versión 6.7.3`.
 - `ISCC.exe`: `C:\Users\Usuario\AppData\Local\Programs\Inno Setup 6\ISCC.exe`
-  (`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`), 1 456 272 bytes;
+  (`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`);
   `Languages\Spanish.isl` presente. **No** está en `Program Files` ni en
   `PATH`.
-- `target\release\capturador.exe`: **existe**, 35 876 352 bytes (34,2 MB),
-  compilado el 2026-12-08 22:14:24, SHA-256
-  `CABF642B18EDF4742438C3D0AB36F032553283860ECC1EDAE4751C973558F779`.
-  Quedó **desfasado**: hay archivos de `src\*.rs` posteriores a esa hora
-  (`platform.rs` 22:16:47, `settings_view.rs` 22:15:59, etc.), así
-  que hay que **recompilar la release** antes de generar el instalador.
-- **No se generó** `packaging\out\Capturador-0.1.0-x64-setup.exe`:
-  `packaging\out\` no existe. La compilación está pendiente de autorización del
-  usuario; no se ejecutó `ISCC.exe` con el `.iss`.
-- No se ejecutó el instalador ni se modificó ningún ajuste de Windows; el único
-  cambio en el sistema es la instalación de Inno Setup hecha por winget.
+- `target\release\capturador.exe`: 36 185 088 bytes, compilado el
+  2026-12-11 15:11:30, SHA-256
+  `5503F0EA73930A42C2FCCB8E180331D4BEE75E293BD5C8872D566E1150A4A541`.
+- `packaging\out\Capturador-0.1.0-x64-setup.exe`: **generado**, 11 609 218
+  bytes, 2026-12-11 15:29:41, SHA-256
+  `1FCDD61791FC6617364DC03E38F78E10DB05BC6276A8CA5F6AD8D22CDDF8A16F`;
+  ISCC 6.7.3 terminó con «Successful compile», sin avisos.
+- Para compilar hubo que corregir dos incompatibilidades del `.iss` con Inno
+  6.7.3: `UnixNow` usa `GetDateTimeString` (esta versión no expone
+  `Now`/`DecodeDate`/`TDateTime`) y `RegDeleteKey` se sustituyó por
+  `RegDeleteKeyIfEmpty` en las 2 ocurrencias (ya protegidas por
+  `RegistryKeyIsEmpty`).
+- No se modificó ningún ajuste de Windows al compilar.
+
+### Verificación realizada (2026-12-11)
+
+- **Instalación silenciosa** (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+  /TASKS="!printscreen"`): **ExitCode 0**. Se instaló en
+  `%LOCALAPPDATA%\Programs\Capturador` con `capturador.exe`,
+  `Guia-ImprPant.txt`, `TERCEROS.txt`, `licenses\`, `unins000.exe` y
+  `unins000.dat`; se crearon los 3 accesos del menú Inicio y la entrada ARP
+  «Capturador 0.1.0 (x64)».
+- `HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled`: `0x0` antes
+  y después. No se creó `HKCU\Software\Capturador\PrintScreen` y
+  `HKCU\...\Run\Capturador` quedó intacto. El log de instalación registra
+  «Impr Pant: tarea desmarcada; no se toca el registro.»
+- **Arranque** del ejecutable instalado: el proceso sigue vivo a los 5 s y se
+  detuvo. `--snap` **no termina por sí solo** (timeout de 120 s y proceso
+  matado, sin PNG): no es una prueba headless válida de esta build.
+- **Desinstalación silenciosa** (`unins000.exe /VERYSILENT /SUPPRESSMSGBOXES
+  /NORESTART`): **ExitCode 0**. Se eliminaron carpeta, accesos y entrada ARP;
+  los datos de `%LOCALAPPDATA%\Capturador` quedaron intactos y no quedaron
+  procesos vivos. El log contiene 3 avisos transitorios «Failed to delete
+  directory (145). Will retry later.» resueltos al final («Uninstallation
+  process succeeded», «Removed all? Yes»).
+- **Pendiente:** instalación interactiva (casilla marcada, página de
+  explicación y flag `--setup-printscreen`), matriz M-06 de Impr Pant con
+  consentimiento y prueba física, firma Authenticode, icono propio y
+  validación en Windows 10/ARM64.
 
 ## Diseño de la instalación
 
@@ -460,20 +497,16 @@ instalador.
 
 ## Checklist de aceptación
 
-Solo **I-01** tiene evidencia. **I-02** ya no está bloqueada por falta de
-herramienta —`ISCC.exe` 6.7.3 está instalado— sino **pendiente de autorización
-del usuario** para compilar. El resto no se ha ejecutado. Marcar solo con
-evidencia de una máquina Windows real.
+**I-01** e **I-02** tienen evidencia en este equipo; la instalación silenciosa
+cubre parte de la ruta por usuario, pero el resto de casos interactivos no se
+ha ejecutado. Marcar solo con evidencia de una máquina Windows real.
 
 - [x] **I-01** `cargo build --release --locked` produce
-      `target\release\capturador.exe` (verificado: 35 876 352 bytes,
-      2026-12-08 22:14:24). Ese binario quedó desfasado respecto a cambios
-      posteriores de `src\*.rs`: hay que recompilar antes de empaquetar.
-- [ ] **I-02** `ISCC.exe packaging\capturador.iss` termina sin errores y genera
-      `packaging\out\Capturador-0.1.0-x64-setup.exe`. **Pendiente de
-      autorización del usuario:** Inno Setup 6.7.3 está instalado en
-      `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`, pero no se ejecutó y
-      `packaging\out\` no existe.
+      `target\release\capturador.exe` (verificado 2026-12-11: 36 185 088
+      bytes, 15:11:30).
+- [x] **I-02** `ISCC.exe packaging\capturador.iss` termina sin errores y genera
+      `packaging\out\Capturador-0.1.0-x64-setup.exe` (verificado 2026-12-11:
+      11 609 218 bytes, «Successful compile»).
 - [ ] **I-03** En una cuenta estándar, el instalador no muestra UAC.
 - [ ] **I-04** La única ruta de instalación es
       `%LOCALAPPDATA%\Programs\Capturador` (sin página de carpeta) y no se

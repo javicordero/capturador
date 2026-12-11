@@ -5,11 +5,11 @@
 - Windows `10.0.26300` (familia Windows 11), toolchain `stable-x86_64-pc-windows-msvc`.
 - **Suite vigente (2026-12-11, ronda Impr Pant F1–F5):** `cargo test --locked`
   da **882 passed, 0 failed, 3 ignored**. `cargo check --locked --tests` y
-  `cargo check --locked`: OK (0 errores; **0 avisos**). **No se recompiló
-  release ni el instalador en esta ronda**: el instalador no se compiló con
-  ISCC y la matriz M-06 no se ejecutó (pendientes de autorización y de una
-  máquina Windows real). La suite no sustituye ninguna prueba manual de esta
-  guía.
+  `cargo check --locked`: OK (0 errores; **0 avisos**). El release y el
+  instalador sí se recompilaron el 2026-12-11; la instalación/desinstalación
+  silenciosa sin la tarea de Impr Pant está verificada, pero la matriz M-06 no
+  se ejecutó (requiere consentimiento y una máquina Windows real). La suite no
+  sustituye ninguna prueba manual de esta guía.
 - **Suite anterior (2026-12-09):** `cargo test --locked` dio **771 passed,
   0 failed, 3 ignored**; `target\debug\capturador.exe` de 81 316 864 bytes
   (2026-12-09 16:02:31).
@@ -552,15 +552,19 @@ caracteres inválidos.
 **Preparación**
 
 1. Capturador cerrado (el instalador usa `AppMutex` y no cierra la app).
-2. `cargo build --release --locked` y compilar el instalador:
+2. `cargo build --release --locked` y compilar el instalador (ISCC 6.7.3 está
+   instalado y el instalador se compiló el 2026-12-11):
 
 ```
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\capturador.iss
 Get-ChildItem packaging\out | Select-Object Name,Length
 ```
 
-ISCC 6.7.3 está instalado en este entorno; compilar el instalador sigue pendiente
-de autorización del usuario.
+La instalación y desinstalación silenciosas **sin** la tarea de Impr Pant
+(`/TASKS="!printscreen"`) ya están verificadas en este equipo (ExitCode 0 en
+ambas, sin cambios en el ajuste de Windows). La matriz M-06 de abajo (tarea
+marcada, actualización, restauración) sigue pendiente: requiere consentimiento
+sobre Impr Pant y prueba física de la tecla.
 
 3. Guardar el estado previo de solo lectura: el interruptor de Windows, el
    respaldo y la entrada de inicio. Los comandos pueden devolver «no se pudo
@@ -621,9 +625,10 @@ proceso, el icono o los atajos activos.
 condiciona la escritura a la tarea, la política, el respaldo y la ausencia de un
 cambio activo previo, y restaura solo si `actual == WrittenValue` (interactivo
 avisa; silencioso lo deja en el log). El flag `--setup-printscreen` sigue
-cableado en `[Run]`. Lo que falta no es código del instalador sino **compilar
-con ISCC y ejecutar la matriz M-06 en Windows**; nada de esta matriz se marca
-como probado hasta entonces.
+cableado en `[Run]`. El instalador ya está compilado; lo que falta no es código
+sino **ejecutar la matriz M-06 en Windows** con consentimiento sobre Impr Pant
+y prueba física de la tecla; nada de esta matriz se marca como probado hasta
+entonces.
 
 ---
 

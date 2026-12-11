@@ -102,9 +102,10 @@ de otro worker.
 | `src/platform.rs` | THEME-SYS-01 (tras SIZE-01/ACT-01) | `system_theme_dark` (lectura del registro, inyectable en pruebas); `fit_client_size` + activación de teclado |
 | `src/panel_theme.rs` | THEME-SYS-01 | revisado: las paletas ya eran correctas, sin cambios |
 | `src/capture_modes.rs`, `src/capture.rs` | RG-02 | pruebas deterministas añadidas |
-| `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **no compilado** |
+| `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **compilado el 2026-12-11** con Inno 6.7.3 |
+| `packaging/build-installer.ps1` | INSTALLER-VERIFY (Fase 2/3) | script reproducible: build release opcional (`-SkipBuild`), localiza `ISCC.exe`, ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del artefacto |
 | `docs/capturas/**` | CAP-03 (tras CAP-01/01b/02) | reales + headless + toggles y desplegable |
-| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (882/0/3; 0 avisos; instalador sin compilar) |
+| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (882/0/3; 0 avisos; instalador compilado y verificado en silencio) |
 | `README.md` | DOC-FINAL | guía corregida (tarjetas de Impr Pant, alternativa y respaldo, instalador) |
 
 La ronda REV también tocó `panel_theme.rs`, `hotkeys.rs`, `hotkey_host.rs`,
@@ -183,10 +184,13 @@ informes en `reports/`.
   `manual_registry_roundtrip`.
 - `cargo check --locked --tests` y `cargo check --locked`: OK (0 errores;
   **0 avisos**).
-- **Sin release ni instalador recompilados**: el instalador no se compiló con
-  ISCC y la matriz M-06 no se ejecutó. Tampoco hay validación física de Impr
-  Pant (entrega de la tecla, AltGr, política en VM) ni capturas visuales de las
-  tarjetas de Ajustes.
+- **Release e instalador compilados el 2026-12-11**: `capturador.exe` de
+  36 185 088 bytes (SHA-256 `5503F0EA…`) y
+  `Capturador-0.1.0-x64-setup.exe` de 11 609 218 bytes (SHA-256 `1FCDD617…`).
+  Instalación y desinstalación silenciosas verificadas sin la tarea de Impr
+  Pant (ExitCode 0; sin cambios en el ajuste de Windows). La matriz M-06 no se
+  ejecutó y tampoco hay validación física de Impr Pant (entrega de la tecla,
+  AltGr, política en VM) ni capturas visuales de las tarjetas de Ajustes.
 - **Verificación final independiente: pendiente.**
 - Cifras anteriores (819 de UIREF-01, 835 de ED-01, 813 de FINAL-VERIFY-03,
   776 de FINAL-VERIFY-02, 771 de THEME-SYS-01, 762 de SETTINGS-SLIM-01, 754 de
@@ -210,7 +214,9 @@ informes en `reports/`.
    instalador), entrega física de la tecla, restauración condicionada a
    `actual == WrittenValue`, alternativa `Ctrl+Alt+C` con reserva
    `Ctrl+Alt+X`, AltGr real, política bloqueante en VM y la matriz M-06 del
-   instalador.
+   instalador. La instalación/desinstalación silenciosa sin la tarea ya está
+   verificada; faltan la instalación interactiva, la matriz con la tarea
+   marcada y la prueba física.
 2. X del panel: ocultar sin salir, proceso y atajos vivos; «Salir» real; que el
    panel no reaparezca solo.
 3. `Ctrl+S` local frente a `Ctrl+Mayús+S` global: 1 captura frente a lote,

@@ -11,19 +11,27 @@ desinstalación estándar.
 - Script revisado a mano y con un parser de secciones propio (INS-02); la tarea
   de Impr Pant ejecuta el flag `--setup-printscreen`, ya implementado en
   `src/main.rs` y `src/printscreen_setup.rs`.
-- **El binario release existe**: `target\release\capturador.exe` (0.1.0,
-  x64, 35 876 352 bytes, compilado el 2026-12-08 22:14:24). **Quedó desfasado**
-  respecto a cambios posteriores de `src\*.rs`; hay que recompilarlo antes de
-  empaquetar.
+- **El binario release está recompilado**: `target\release\capturador.exe`
+  (0.1.0, x64, 36 185 088 bytes, 2026-12-11 15:11:30, SHA-256
+  `5503F0EA73930A42C2FCCB8E180331D4BEE75E293BD5C8872D566E1150A4A541`).
 - **Inno Setup 6.7.3 está instalado** en este entorno (por usuario, vía
   `winget install --id JRSoftware.InnoSetup`, sin UAC). `ISCC.exe` está en
   `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`.
-- **El instalador no se compiló**: la compilación está **pendiente de
-  autorización del usuario**. No existe `packaging\out\` y no se ejecutó
-  `ISCC.exe` sobre el `.iss`.
-- **No probado en una máquina Windows real**. El flujo de Impr Pant no se
-  marca como probado; requiere la comprobación física descrita más abajo.
-- No se ha modificado `src`, `Cargo.toml`, `ui.rs` ni documentos de plan.
+- **El instalador está compilado** (2026-12-11, Inno Setup 6.7.3, «Successful
+  compile», sin avisos): `packaging\out\Capturador-0.1.0-x64-setup.exe`,
+  11 609 218 bytes, SHA-256
+  `1FCDD61791FC6617364DC03E38F78E10DB05BC6276A8CA5F6AD8D22CDDF8A16F`.
+- **Instalación y desinstalación silenciosas verificadas en este equipo**
+  (2026-12-11, tarea de Impr Pant desmarcada): ExitCode 0 en ambas, con la
+  carpeta, los accesos y la entrada ARP creados y eliminados correctamente.
+  `PrintScreenKeyForSnippingEnabled` siguió en 0x0, no se creó
+  `HKCU\Software\Capturador\PrintScreen`, `HKCU\...\Run\Capturador` quedó
+  intacto y los datos de `%LOCALAPPDATA%\Capturador` no se modificaron.
+- **El flujo interactivo no está probado**: la comprobación física de Impr
+  Pant, la matriz M-06, la firma Authenticode, el icono propio y Windows
+  10/ARM64 siguen pendientes y no se marcan como probados.
+- No se ha modificado `src`, `Cargo.toml` ni `ui.rs`; solo `packaging\` y la
+  documentación de estado.
 
 ## Opciones evaluadas
 
@@ -58,7 +66,18 @@ siendo el escrito por Capturador, sin privilegios de administrador.
 
 ## Compilación
 
-Desde la raíz del repositorio:
+Vía reproducible desde la raíz del repositorio:
+
+```powershell
+.\packaging\build-installer.ps1
+```
+
+El script compila el release (`cargo build --release --locked`), localiza
+`ISCC.exe` (parámetro `-Iscc`, instalación por usuario, instalaciones
+compartidas o `PATH`), ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del
+artefacto más reciente. `-SkipBuild` reutiliza el release ya compilado.
+
+Alternativa manual, paso a paso:
 
 ```powershell
 # 1. Binario optimizado.
@@ -78,17 +97,16 @@ cd C:\Users\Usuario\Desktop\capturador
 El script usa `SourceDir` = carpeta del `.iss`; por eso `[Files]` referencia
 `..\target\release\capturador.exe` y la salida va a `packaging\out\`.
 
-- **Salida esperada:**
-  `C:\Users\Usuario\Desktop\capturador\packaging\out\Capturador-0.1.0-x64-setup.exe`.
+- **Salida esperada (real, 2026-12-11):**
+  `C:\Users\Usuario\Desktop\capturador\packaging\out\Capturador-0.1.0-x64-setup.exe`,
+  11 609 218 bytes, SHA-256
+  `1FCDD61791FC6617364DC03E38F78E10DB05BC6276A8CA5F6AD8D22CDDF8A16F`.
   Exit code 0 con compilación correcta; ≠ 0 y sin artefacto si hay error.
 - **Otras rutas posibles** si Inno se instaló para todos los usuarios:
   `"$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"` o
   `"$env:ProgramFiles\Inno Setup 6\ISCC.exe"` (ninguna existe aquí).
-- **Pendiente de autorización del usuario:** no se ha ejecutado `ISCC` todavía;
-  `packaging\out\` no existe. Cuando se autorice, ejecutar los dos pasos
-  anteriores desde la raíz del repositorio.
 
-Verificación opcional del artefacto:
+Verificación del artefacto:
 
 ```powershell
 Get-Item packaging\out\Capturador-0.1.0-x64-setup.exe |
@@ -96,8 +114,8 @@ Get-Item packaging\out\Capturador-0.1.0-x64-setup.exe |
 Get-FileHash packaging\out\Capturador-0.1.0-x64-setup.exe -Algorithm SHA256
 ```
 
-El hash no se genera automáticamente; si se publica, debe guardarse junto al
-instalador y calcularse en la misma máquina de build.
+El hash debe calcularse en la misma máquina de build y guardarse junto al
+instalador si se publica.
 
 ## Estructura de `packaging\` y `out\`
 
@@ -320,17 +338,35 @@ La checklist completa está en [`../docs/instalador.md`](../docs/instalador.md).
 Como mínimo, antes de dar el instalador por válido:
 
 1. Compilar con `ISCC` sin errores y comprobar que el `.exe` de salida existe.
+   **Hecho (2026-12-11).**
 2. Instalar en una cuenta estándar sin UAC y verificar la ruta por usuario.
+   **La ruta por usuario está verificada con la instalación silenciosa; falta
+   la instalación interactiva.**
 3. Comprobar que la casilla aparece marcada, que la explicación aparece solo
    al dejarla marcada y que se puede desmarcar.
 4. Instalar con Capturador abierto: debe bloquearse sin sobrescribir el `.exe`.
 5. Probar Impr Pant físicamente con el interruptor de Windows activado y
    desactivado; no se considera probado por el texto de la guía.
 6. Desinstalar, comprobar la limpieza de archivos/accesos y que los datos de
-   `%LOCALAPPDATA%\Capturador` siguen ahí.
+   `%LOCALAPPDATA%\Capturador` siguen ahí. **Hecho en silencio (2026-12-11).**
 7. Repetir la instalación sin red.
 
-**Estado: Inno Setup 6.7.3 está instalado y el script está validado estáticamente, pero el instalador no se compiló (pendiente de autorización del usuario) ni se instaló. No existe `packaging\out\`.**
+Instalación/desinstalación silenciosa ya verificadas:
+
+```powershell
+Start-Process packaging\out\Capturador-0.1.0-x64-setup.exe -Wait -PassThru `
+  -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=!printscreen'
+Start-Process "$env:LOCALAPPDATA\Programs\Capturador\unins000.exe" -Wait -PassThru `
+  -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+```
+
+Ambas devolvieron ExitCode 0.
+
+**Estado: Inno Setup 6.7.3 está instalado, el instalador está compilado
+(2026-12-11) y la instalación/desinstalación silenciosa sin la tarea de Impr
+Pant está verificada en este equipo. Siguen pendientes la instalación
+interactiva, la matriz M-06 de Impr Pant (consentimiento y prueba física), la
+firma Authenticode, el icono propio y la validación en Windows 10/ARM64.**
 
 ## Mantenimiento
 
