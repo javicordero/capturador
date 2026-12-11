@@ -4,7 +4,12 @@
 //! acciones. Todo el color sale de `crate::panel_theme` y los iconos de
 //! `crate::icons`.
 
-use std::{path::Path, time::SystemTime};
+use std::{
+    cell::{Ref, RefCell},
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use rune::{
     Cursor, Cx, El, Icon, Key, KeyEvent, ScrollSpec, SurfaceFit, TextStyle, Tx, col, el, icon, row,
@@ -67,6 +72,118 @@ fn font(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight)
 }
 
+/// Tope de entradas del memo de tarjetas: acota la memoria aunque se recorra un
+/// lote enorme sin que cambie nada que invalide el memo.
+const CARD_MEMO_CAP: usize = 512;
+
+/// Memo por tarjeta de los textos y claves que la vista reconstruía con
+/// `format!` en cada frame. La clave es el id y cada entrada guarda la revisión
+/// que la produjo (ruta, fecha, tamaño e idioma): si deja de coincidir se rehace.
+#[derive(Default)]
+pub(super) struct CardMemo {
+    entries: RefCell<HashMap<u64, CardTexts>>,
+}
+
+impl CardMemo {
+    pub(super) fn clear(&self) {
+        self.entries.borrow_mut().clear();
+    }
+
+    fn get(&self, item: &Item, language: Language, now: SystemTime) -> Ref<'_, CardTexts> {
+        let id = item.id;
+        {
+            let mut entries = self.entries.borrow_mut();
+            if entries.len() > CARD_MEMO_CAP {
+                entries.clear();
+            }
+            match entries.get_mut(&id) {
+                Some(texts) if texts.matches(item, language) => texts.refresh_meta(now),
+                _ => {
+                    entries.insert(id, CardTexts::new(item, language, now));
+                }
+            }
+        }
+        Ref::map(self.entries.borrow(), |entries| &entries[&id])
+    }
+}
+
+/// Textos y claves derivados de un ítem, reutilizables entre frames.
+struct CardTexts {
+    // Revisión: si cambia cualquiera de estos campos, la tarjeta se rehace.
+    path: PathBuf,
+    created: SystemTime,
+    dimensions: (u32, u32),
+    language: Language,
+    name: String,
+    item_key: String,
+    toggle_key: String,
+    drag_key: String,
+    thumb_key: String,
+    thumb_image_key: String,
+    thumb_label: String,
+    drag_label: String,
+    drag_help: &'static str,
+    meta: String,
+    meta_bucket: u64,
+    label_selected: String,
+    label_unselected: String,
+}
+
+impl CardTexts {
+    fn new(item: &Item, language: Language, now: SystemTime) -> Self {
+        let name = item_name(&item.path);
+        let meta = meta_text_parts(item.created, item.dimensions, now);
+        Self {
+            path: item.path.clone(),
+            created: item.created,
+            dimensions: item.dimensions,
+            language,
+            item_key: item_key(item.id),
+            toggle_key: toggle_key(item.id),
+            drag_key: drag_key(item.id),
+            thumb_key: format!("gallery-thumb-{}", item.id),
+            thumb_image_key: format!("gallery-thumb-{}-image", item.id),
+            thumb_label: i18n::trf(language, "gallery.thumb.label", &[("name", &name)]),
+            drag_label: i18n::trf(language, "gallery.drag.label", &[("name", &name)]),
+            drag_help: i18n::tr(language, "gallery.drag.help"),
+            label_selected: format!("{name}. {meta}. Seleccionada"),
+            label_unselected: format!("{name}. {meta}. No seleccionada"),
+            meta,
+            meta_bucket: meta_bucket(item.created, now),
+            name,
+        }
+    }
+
+    fn matches(&self, item: &Item, language: Language) -> bool {
+        self.language == language
+            && self.path == item.path
+            && self.created == item.created
+            && self.dimensions == item.dimensions
+    }
+
+    /// Rehace el pie y las etiquetas accesibles solo cuando cambia el minuto:
+    /// los umbrales de `relative_label` son múltiplos de 60 s.
+    fn refresh_meta(&mut self, now: SystemTime) {
+        let bucket = meta_bucket(self.created, now);
+        if bucket == self.meta_bucket {
+            return;
+        }
+        self.meta_bucket = bucket;
+        self.meta = meta_text_parts(self.created, self.dimensions, now);
+        self.label_selected = format!("{}. {}. Seleccionada", self.name, self.meta);
+        self.label_unselected = format!("{}. {}. No seleccionada", self.name, self.meta);
+    }
+}
+
+fn meta_bucket(created: SystemTime, now: SystemTime) -> u64 {
+    if created == std::time::UNIX_EPOCH {
+        return u64::MAX;
+    }
+    now.duration_since(std::time::UNIX_EPOCH)
+        .map(|delta| delta.as_secs() / 60)
+        .unwrap_or(0)
+}
+
 /// Vista pura: no abre rutas, no prepara miniaturas ni emite acciones.
 pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     let dark = s.is_dark(cx.system_dark());
@@ -76,6 +193,9 @@ pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     let viewport = cx.window_size();
     let cols = grid_columns(viewport.0);
     let now = SystemTime::now();
+    // Una sola reconstrucción de la selección por frame: cabecera, toolbar y
+    // objetivo de fijado reutilizan el mismo vector.
+    let selected = s.selected_ids();
 
     cx.foreground(p.text);
     cx.press_cursor(Cursor::Pointer);
@@ -110,17 +230,16 @@ pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 .radius(m.radius_lg())
                 .fill(p.window_opaque)
                 .border(look.hairline, p.border)
-                .child(render_header(s, look))
-                .child(render_toolbar(s, look))
+                .child(render_header(s, look, selected.len()))
+                .child(render_toolbar(s, look, &selected))
                 .child(body),
         )
 }
 
-fn render_header(s: &Gallery, look: Look) -> El {
+fn render_header(s: &Gallery, look: Look, selected: usize) -> El {
     let p = look.palette;
     let m = look.metrics;
     let total = s.items.len();
-    let selected = s.selected_ids().len();
     let captures = if total == 1 {
         "1 captura".to_string()
     } else {
@@ -167,9 +286,9 @@ fn render_header(s: &Gallery, look: Look) -> El {
 }
 
 
-fn render_toolbar(s: &Gallery, look: Look) -> El {
-    let has_selection = !s.selected_ids().is_empty();
-    let target = s.target_id();
+fn render_toolbar(s: &Gallery, look: Look, selected: &[u64]) -> El {
+    let has_selection = !selected.is_empty();
+    let target = s.target_id_in(selected);
     let can_before = s.can_move(Direction::Before);
     let can_after = s.can_move(Direction::After);
     let p = look.palette;
@@ -373,21 +492,19 @@ fn render_card(s: &Gallery, index: usize, look: Look, cols: usize, now: SystemTi
     let item = &s.items[index];
     let id = item.id;
     let selected = s.is_selected(id);
-    let name = item_name(&item.path);
-    let meta = meta_text(item, now);
+    // Textos y claves memoizados por (id, revisión): entre frames estables no
+    // se repiten los format! ni las traducciones de esta tarjeta.
+    let texts = s.card_memo.get(item, s.language, now);
     let p = look.palette;
     let m = look.metrics;
-    let label = format!(
-        "{name}. {meta}. {}",
-        if selected {
-            "Seleccionada"
-        } else {
-            "No seleccionada"
-        }
-    );
+    let label = if selected {
+        texts.label_selected.as_str()
+    } else {
+        texts.label_unselected.as_str()
+    };
 
     col()
-        .key(item_key(id))
+        .key(texts.item_key.as_str())
         .role("option")
         .checked(selected)
         .label(label)
@@ -421,20 +538,20 @@ fn render_card(s: &Gallery, index: usize, look: Look, cols: usize, now: SystemTi
                 tx.request_poll();
             }
         })
-        .child(render_thumb(s, id, &name, look))
+        .child(render_thumb(s, id, &texts, look))
         .child(
             row()
                 .w_full()
                 .center_y()
                 .gap(m.px(6.0))
                 .child(
-                    text(name.clone())
+                    text(texts.name.as_str())
                         .font(font(TYPE_NAME, 500.0))
                         .color(p.text)
                         .grow(1.0)
                         .truncate(),
                 )
-                .child(render_check(id, selected, look, s.language)),
+                .child(render_check(id, selected, look, s.language, &texts)),
         )
         .child(
             row()
@@ -442,22 +559,22 @@ fn render_card(s: &Gallery, index: usize, look: Look, cols: usize, now: SystemTi
                 .center_y()
                 .gap(m.px(4.0))
                 .child(
-                    text(meta)
+                    text(texts.meta.as_str())
                         .font(font(TYPE_META, 400.0))
                         .color(p.text_tertiary)
                         .truncate(),
                 )
                 .child(rune::spacer())
-                .child(render_drag(id, &name, look, s.language)),
+                .child(render_drag(id, &texts, look)),
         )
 }
 
 
-fn render_thumb(s: &Gallery, id: u64, name: &str, look: Look) -> El {
+fn render_thumb(s: &Gallery, id: u64, texts: &CardTexts, look: Look) -> El {
     let p = look.palette;
     let m = look.metrics;
     let mut art = el()
-        .key(format!("gallery-thumb-{id}"))
+        .key(texts.thumb_key.as_str())
         .w_full()
         .h(m.px(THUMB_HEIGHT))
         .radius(m.radius_sm())
@@ -466,7 +583,7 @@ fn render_thumb(s: &Gallery, id: u64, name: &str, look: Look) -> El {
         .center();
     if let Some(thumbnail) = s.thumbnails.get(&id) {
         art = art.child(
-            el().key(format!("gallery-thumb-{id}-image"))
+            el().key(texts.thumb_image_key.as_str())
                 .w_full()
                 .h_full()
                 .radius(m.radius_sm())
@@ -482,18 +599,20 @@ fn render_thumb(s: &Gallery, id: u64, name: &str, look: Look) -> El {
     } else {
         art = art.child(icon(&icons::CAMERA, m.px(18.0)).color(alpha(p.text_tertiary, 120)));
     }
-    art.label(i18n::trf(
-        s.language,
-        "gallery.thumb.label",
-        &[("name", name)],
-    ))
+    art.label(texts.thumb_label.as_str())
 }
 
 
-fn render_check(id: u64, selected: bool, look: Look, lang: Language) -> El {
+fn render_check(
+    id: u64,
+    selected: bool,
+    look: Look,
+    lang: Language,
+    texts: &CardTexts,
+) -> El {
     let p = look.palette;
     let m = look.metrics;
-    el().key(toggle_key(id))
+    el().key(texts.toggle_key.as_str())
         .role("checkbox")
         .checked(selected)
         .label(i18n::tr(
@@ -526,13 +645,13 @@ fn render_check(id: u64, selected: bool, look: Look, lang: Language) -> El {
 }
 
 
-fn render_drag(id: u64, name: &str, look: Look, lang: Language) -> El {
+fn render_drag(id: u64, texts: &CardTexts, look: Look) -> El {
     let p = look.palette;
     let m = look.metrics;
-    el().key(drag_key(id))
+    el().key(texts.drag_key.as_str())
         .role("button")
-        .label(i18n::trf(lang, "gallery.drag.label", &[("name", name)]))
-        .help(i18n::tr(lang, "gallery.drag.help"))
+        .label(texts.drag_label.as_str())
+        .help(texts.drag_help)
         .focusable(true)
         .size(m.px(18.0), m.px(18.0))
         .center()
@@ -638,12 +757,16 @@ fn item_name(path: &Path) -> String {
 }
 
 fn meta_text(item: &Item, now: SystemTime) -> String {
+    meta_text_parts(item.created, item.dimensions, now)
+}
+
+fn meta_text_parts(created: SystemTime, dimensions: (u32, u32), now: SystemTime) -> String {
     let mut parts = Vec::new();
-    if item.created != std::time::UNIX_EPOCH {
-        parts.push(relative_label(item.created, now));
+    if created != std::time::UNIX_EPOCH {
+        parts.push(relative_label(created, now));
     }
-    if item.dimensions.0 > 0 && item.dimensions.1 > 0 {
-        parts.push(format!("{}×{}", item.dimensions.0, item.dimensions.1));
+    if dimensions.0 > 0 && dimensions.1 > 0 {
+        parts.push(format!("{}×{}", dimensions.0, dimensions.1));
     }
     if parts.is_empty() {
         "PNG".into()
@@ -933,5 +1056,83 @@ mod tests {
             );
             assert!(check.focusable);
         }
+    }
+
+    #[test]
+    fn card_memo_follows_item_revision_and_language() {
+        let mut gallery = with_details();
+        gallery.set_language(Language::Es);
+        let mut runtime = Runtime::new(gallery, view, WINDOW_SIZE, Env::new(true, 1.0));
+        runtime.frame(0.0);
+        {
+            let entries = runtime.state.card_memo.entries.borrow();
+            let first = entries.get(&1).expect("memo de la tarjeta 1");
+            assert_eq!(first.name, "Captura-1.png");
+            assert_eq!(
+                first.thumb_label,
+                i18n::trf(
+                    Language::Es,
+                    "gallery.thumb.label",
+                    &[("name", "Captura-1.png")]
+                )
+            );
+        }
+
+        // Cambiar la ruta sin pasar por set_items se detecta por revisión.
+        runtime.state.items[0].path = PathBuf::from("Renombrada.png");
+        runtime.invalidate();
+        runtime.frame(1.0 / 60.0);
+        assert_eq!(
+            runtime.state.card_memo.entries.borrow().get(&1).unwrap().name,
+            "Renombrada.png"
+        );
+
+        // Cambiar el idioma vacía el memo; el siguiente frame lo rehace.
+        runtime.state.set_language(Language::En);
+        assert!(runtime.state.card_memo.entries.borrow().is_empty());
+        runtime.invalidate();
+        runtime.frame(2.0 / 60.0);
+        let entries = runtime.state.card_memo.entries.borrow();
+        let keys = entries.keys().copied().collect::<Vec<_>>();
+        let first = entries.get(&1).unwrap_or_else(|| panic!("claves: {keys:?}"));
+        assert!(first.thumb_label.contains("Renombrada.png"));
+    }
+
+    #[test]
+    fn card_meta_is_rebuilt_only_when_the_minute_changes() {
+        let created = UNIX_EPOCH + Duration::from_secs(10_000);
+        let now = created + Duration::from_secs(61);
+        let item = Item::with_metadata(1, "a.png", created, (800, 600));
+        let mut texts = CardTexts::new(&item, Language::Es, now);
+        assert_eq!(texts.meta, "hace 1 min · 800×600");
+        let bucket = texts.meta_bucket;
+        texts.refresh_meta(now + Duration::from_secs(5));
+        assert_eq!(texts.meta_bucket, bucket, "mismo minuto: no se rehace");
+        texts.refresh_meta(now + Duration::from_secs(60));
+        assert_eq!(texts.meta, "hace 2 min · 800×600");
+
+        // Sin fecha relativa (UNIX_EPOCH) el pie no depende del reloj.
+        let mut plain = CardTexts::new(&Item::new(2, "b.png"), Language::Es, now);
+        let bucket = plain.meta_bucket;
+        plain.refresh_meta(now + Duration::from_secs(3_600));
+        assert_eq!(plain.meta, "PNG");
+        assert_eq!(plain.meta_bucket, bucket);
+    }
+
+    #[test]
+    fn a_frame_rebuilds_the_selection_once() {
+        use crate::gallery::selection::{reset_selected_ids_calls, selected_ids_calls};
+
+        let mut gallery = with_details();
+        gallery.toggle_item(2);
+        gallery.toggle_item(4);
+        let mut runtime = Runtime::new(gallery, view, WINDOW_SIZE, Env::new(true, 1.0));
+        reset_selected_ids_calls();
+        runtime.frame(0.0);
+        assert_eq!(
+            selected_ids_calls(),
+            1,
+            "cabecera y toolbar comparten la selección del frame"
+        );
     }
 }

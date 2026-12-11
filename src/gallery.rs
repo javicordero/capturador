@@ -83,6 +83,11 @@ pub struct Gallery {
     used: HashMap<u64, u64>,
     tick: u64,
     shown: bool,
+    /// Textos y claves derivados por tarjeta, memoizados por id y revisión.
+    card_memo: view::CardMemo,
+    /// La reconciliación de selección/visibilidad/ancla quedó aplazada porque
+    /// la galería estaba oculta (tope 0); se hace al mostrarse.
+    prune_pending: bool,
     theme: Theme,
     language: Language,
 }
@@ -109,6 +114,8 @@ impl Gallery {
             used: HashMap::new(),
             tick: 0,
             shown: true,
+            card_memo: view::CardMemo::default(),
+            prune_pending: false,
             theme: Theme::Dark,
             language: Language::Es,
         }
@@ -135,7 +142,11 @@ impl Gallery {
     /// `ui.rs` aún no lo cablea (solo pasa el tema), así que la galería real
     /// sigue en español hasta que el anfitrión llame a este método.
     pub fn set_language(&mut self, language: Language) {
+        if self.language == language {
+            return;
+        }
         self.language = language;
+        self.card_memo.clear();
     }
 
     /// Idioma actual de los textos de la galería.

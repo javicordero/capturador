@@ -45,15 +45,16 @@ impl Gallery {
 
     /// Reemplaza los ítems conservando selección, metadatos y miniaturas de los
     /// IDs que siguen presentes.
+    ///
+    /// Si la lista es idéntica no se incrementa la generación ni se reconcilia
+    /// nada: `sync_gallery` puede reenviar el mismo lote sin coste.
     pub fn set_items(&mut self, items: Vec<Item>) {
+        if self.items == items {
+            return;
+        }
         self.items = items;
         self.items_generation = self.items_generation.wrapping_add(1);
-        let ids = self
-            .items
-            .iter()
-            .map(|item| item.id)
-            .collect::<BTreeSet<_>>();
-        self.visible.retain(|id| ids.contains(id));
+        self.card_memo.clear();
         let scale = self.thumbnail_scale;
         self.sync_thumbnails(scale);
     }
@@ -71,6 +72,20 @@ impl Gallery {
         }
         self.synced = Some(key);
 
+        // Ocultas no se retiene ninguna miniatura (tope 0): no hace falta el
+        // BTreeSet de ids, el clon de la selección ni los `retain`. La
+        // reconciliación se aplaza a la próxima sincronización visible.
+        if self.cache_limit() == 0 {
+            let changed = !self.thumbnails.is_empty();
+            self.thumbnails.clear();
+            self.used.clear();
+            self.prune_pending = !self.selected.is_empty()
+                || !self.visible.is_empty()
+                || self.anchor.is_some();
+            return changed;
+        }
+
+        self.prune_pending = false;
         let retained_ids = self
             .items
             .iter()
@@ -158,14 +173,20 @@ impl Gallery {
                 ))
             })
             .collect::<Vec<_>>();
-        ranked.sort_by_key(|(priority, used, id)| {
-            (std::cmp::Reverse(*priority), std::cmp::Reverse(*used), *id)
-        });
-        ranked
-            .into_iter()
-            .take(limit)
-            .map(|(_, _, id)| id)
-            .collect()
+        let rank = |(priority, used, id): &(u8, u64, u64)| {
+            (
+                std::cmp::Reverse(*priority),
+                std::cmp::Reverse(*used),
+                *id,
+            )
+        };
+        if ranked.len() > limit {
+            // Solo interesa el top `limit`: partición lineal en vez de ordenar
+            // los n ítems (con todo seleccionado, n = 5000).
+            ranked.select_nth_unstable_by(limit, |a, b| rank(a).cmp(&rank(b)));
+            ranked.truncate(limit);
+        }
+        ranked.into_iter().map(|(_, _, id)| id).collect()
     }
 
     /// Prioridad de desalojo: visible > seleccionado > LRU.
@@ -553,5 +574,101 @@ mod tests {
             pairs
         };
         assert_eq!(by_id(&original), by_id(&gallery.items));
+    }
+
+    /// La versión anterior de `wanted_ids`: puntuar todo, ordenar y cortar.
+    fn wanted_ids_reference(gallery: &Gallery) -> BTreeSet<u64> {
+        let limit = gallery.cache_limit();
+        if limit == 0 {
+            return BTreeSet::new();
+        }
+        if gallery.visible.is_empty() && gallery.selected.is_empty() {
+            return gallery.items.iter().take(limit).map(|item| item.id).collect();
+        }
+        let mut ranked = gallery
+            .items
+            .iter()
+            .filter_map(|item| {
+                let priority = gallery.cache_priority(item.id);
+                (priority > 0 || gallery.thumbnails.contains_key(&item.id)).then_some((
+                    priority,
+                    gallery.used.get(&item.id).copied().unwrap_or(0),
+                    item.id,
+                ))
+            })
+            .collect::<Vec<_>>();
+        ranked.sort_by_key(|(priority, used, id)| {
+            (std::cmp::Reverse(*priority), std::cmp::Reverse(*used), *id)
+        });
+        ranked
+            .into_iter()
+            .take(limit)
+            .map(|(_, _, id)| id)
+            .collect()
+    }
+
+    #[test]
+    fn wanted_ids_selects_the_same_top_as_a_full_sort() {
+        let mut gallery = Gallery::with_items(|_, _| {}, many_items(500));
+        fill_cache(&mut gallery, 80);
+        gallery.select_all();
+        for id in (1..=500).step_by(3) {
+            gallery.visible.insert(id);
+        }
+        // Recencias repetidas a propósito para ejercitar los desempates.
+        for id in 1..=80 {
+            gallery.used.insert(id, (id * 7) % 13);
+        }
+        assert_eq!(gallery.wanted_ids(), wanted_ids_reference(&gallery));
+        assert_eq!(gallery.wanted_ids().len(), MAX_CACHED_THUMBS);
+
+        // Menos candidatos que hueco: no se descarta ninguno.
+        gallery.visible.clear();
+        gallery.selected.clear();
+        gallery.selected.insert(499);
+        assert_eq!(gallery.wanted_ids(), wanted_ids_reference(&gallery));
+    }
+
+    #[test]
+    fn hidden_set_items_skips_reconciliation_until_shown_again() {
+        let mut gallery = Gallery::with_items(|_, _| {}, many_items(200));
+        gallery.select_all();
+        gallery.set_window_visible(false);
+        gallery.set_items(many_items(100));
+        assert_eq!(gallery.selected.len(), 200, "se aplaza, no se pierde");
+        assert!(gallery.prune_pending);
+        assert!(gallery.is_selected(50));
+        assert!(
+            !gallery.is_selected(150),
+            "un id fuera del lote no se pinta seleccionado"
+        );
+        gallery.set_window_visible(true);
+        gallery.sync_thumbnails(1.0);
+        assert_eq!(gallery.selected.len(), 100);
+        assert!(!gallery.prune_pending);
+        assert_eq!(
+            gallery.thumbnail_count(),
+            MAX_CACHED_THUMBS,
+            "al mostrarse se repuebla la caché"
+        );
+    }
+
+    #[test]
+    fn identical_set_items_keeps_the_generation_and_thumbnails() {
+        let mut gallery = Gallery::with_items(|_, _| {}, items());
+        gallery.sync_thumbnails(1.0);
+        let generation = gallery.items_generation;
+        let synced = gallery.synced;
+        let image = gallery
+            .thumbnails
+            .get(&1)
+            .map(|thumbnail| thumbnail.image.id());
+        gallery.set_items(gallery.items.clone());
+        assert_eq!(gallery.items_generation, generation);
+        assert_eq!(gallery.synced, synced);
+        assert_eq!(
+            gallery.thumbnails.get(&1).map(|thumbnail| thumbnail.image.id()),
+            image
+        );
     }
 }
