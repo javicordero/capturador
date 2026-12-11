@@ -4,8 +4,10 @@
 
 - Windows `10.0.26300` (familia Windows 11), toolchain `stable-x86_64-pc-windows-msvc`.
 - **Suite vigente (2026-12-11, ronda Impr Pant F1–F5):** `cargo test --locked`
-  da **970 passed, 0 failed, 3 ignored**. `cargo check --locked --tests` y
-  `cargo check --locked`: OK (0 errores; **0 avisos**). El release y el
+  da **1020 passed, 0 failed, 6 ignored** (verificada el 2026-12-11; los
+  benchmarks `#[ignore]` no se ejecutan).
+  `cargo check --locked --tests` y `cargo check --locked`: OK (0 errores;
+  **0 avisos**). El release y el
   instalador sí se recompilaron el 2026-12-11; la instalación/desinstalación
   silenciosa sin la tarea de Impr Pant está verificada, pero la matriz M-06 no
   se ejecutó (requiere consentimiento y una máquina Windows real). La suite no

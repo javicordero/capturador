@@ -1,1 +1,3 @@
 /target
+# Configuración local de MCP de la máquina (OpenCode); no se comparte.
+.opencode/
