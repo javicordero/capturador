@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>es.capturador.Capturador</id>
+  <id>com.capturador.Capturador</id>
   <!-- This file only is dedicated to the public domain; the application has
        no declared license yet (see packaging/linux/README.md). -->
   <metadata_license>CC0-1.0</metadata_license>
@@ -22,13 +22,13 @@
       la captura pasa por el portal del escritorio cuando la sesion lo ofrece.
     </p>
   </description>
-  <launchable type="desktop-id">es.capturador.Capturador.desktop</launchable>
+  <launchable type="desktop-id">com.capturador.Capturador.desktop</launchable>
   <provides>
     <binary>capturador</binary>
   </provides>
   <url type="homepage">https://github.com/javicordero/capturador</url>
   <url type="bugtracker">https://github.com/javicordero/capturador/issues</url>
-  <developer id="es.capturador">
+  <developer id="com.capturador">
     <name>Capturador</name>
   </developer>
   <content_rating type="oars-1.1"/>

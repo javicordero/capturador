@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $LF = [string][char]10
 
-$AppId = 'es.capturador.Capturador'
+$AppId = 'com.capturador.Capturador'
 $AppName = 'capturador'
 $TestPackage = 'capturador-structure-test'
 $RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent

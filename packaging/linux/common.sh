@@ -10,7 +10,8 @@
 
 REPO_ROOT=$(CDPATH= cd -- "$LINUX_DIR/../.." && pwd)
 PACKAGING_DIR=$LINUX_DIR
-APP_ID=es.capturador.Capturador
+# Application id, shared with src/platform/linux/lifecycle.rs (APP_ID).
+APP_ID=com.capturador.Capturador
 APP_NAME=capturador
 CARGO_TOML=$REPO_ROOT/Cargo.toml
 
