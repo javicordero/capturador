@@ -10,6 +10,13 @@ use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
 ///
 /// Si la máscara no devuelve ninguna unidad útil, se usa la raíz de la carpeta
 /// actual en vez de inventar una letra.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "hoy solo lo usa folder_picker, que main.rs compila en pruebas"
+    )
+)]
 pub fn logical_drives() -> Vec<PathBuf> {
     // SAFETY: GetLogicalDrives no recibe punteros ni retiene estado.
     let mask = unsafe { GetLogicalDrives() };
