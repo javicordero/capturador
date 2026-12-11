@@ -193,6 +193,9 @@ impl ThreadHotkey {
                 crate::platform::HotkeyError::EndedEarly => {
                     "el hilo del atajo terminó antes de confirmar el registro.".to_string()
                 }
+                crate::platform::HotkeyError::Unsupported => {
+                    "los atajos globales de hilo solo están soportados en Windows.".to_string()
+                }
             })
     }
 

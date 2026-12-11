@@ -8,6 +8,7 @@
 
 #![allow(dead_code)] // En Windows solo se compila para pruebas y no se reexporta.
 
+pub use super::HotkeyError;
 use super::{CivilTime, ClipboardFormat, RegistryError, RegistryHive, SystemLanguage};
 
 /// Propietario del portapapeles fuera de Windows.
@@ -222,13 +223,14 @@ pub struct ThreadHotkey;
 
 impl ThreadHotkey {
     /// En este host no existe registro de atajos globales: siempre falla con
-    /// un motivo explícito.
+    /// [`HotkeyError::Unsupported`], el mismo motivo explícito que el host
+    /// portable traduce a su mensaje de usuario.
     pub fn spawn(
         _modifiers: u32,
         _vk: u16,
         _on_trigger: Box<dyn Fn() + Send + 'static>,
-    ) -> Result<Self, String> {
-        Err("los atajos globales solo están soportados en Windows".to_string())
+    ) -> Result<Self, HotkeyError> {
+        Err(HotkeyError::Unsupported)
     }
 
     /// Sin hilo no hay nada que parar; idempotente como el host real.

@@ -55,19 +55,10 @@ fn classify_message(message: &MSG) -> HostMessage {
     }
 }
 
-/// Por qué no arrancó el host de atajos.
-///
-/// El llamador portable traduce cada variante a su mensaje de usuario; el
-/// backend no redacta texto que dependa de tipos ajenos a la fachada.
-#[derive(Debug)]
-pub enum HotkeyError {
-    /// No se pudo crear el hilo del host.
-    ThreadSpawn(std::io::Error),
-    /// `RegisterHotKey` rechazó el atajo con este `GetLastError`.
-    Register(u32),
-    /// El hilo terminó antes de confirmar el registro (el canal se cerró).
-    EndedEarly,
-}
+// El tipo vive en la fachada (`platform::api`) para que el host portable y el
+// backend no Windows compartan uno solo; se reexporta para conservar la
+// superficie `windows::HotkeyError` que ya usaba `hotkey_host`.
+pub use crate::platform::HotkeyError;
 
 /// Atajo registrado en un hilo propio con `RegisterHotKey(0, …)`.
 ///

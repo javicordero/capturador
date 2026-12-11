@@ -81,6 +81,25 @@ pub struct CivilTime {
 #[allow(dead_code)] // Todavía no hay servicios migrados que lo usen; evita inventar uno.
 pub type PlatformResult<T> = Result<T, String>;
 
+/// Por qué no arrancó el host de atajos globales.
+///
+/// Lo comparten el backend Win32 (que sí registra `RegisterHotKey`) y el
+/// backend no Windows (que siempre responde [`Unsupported`](Self::Unsupported)).
+/// El llamador portable traduce cada variante a su mensaje de usuario; el
+/// backend no redacta texto que dependa de tipos ajenos a la fachada.
+#[derive(Debug)]
+pub enum HotkeyError {
+    /// No se pudo crear el hilo del host.
+    ThreadSpawn(std::io::Error),
+    /// `RegisterHotKey` rechazó el atajo con este `GetLastError`.
+    Register(u32),
+    /// El hilo terminó antes de confirmar el registro (el canal se cerró).
+    EndedEarly,
+    /// La plataforma no tiene registro de atajos globales.
+    #[allow(dead_code)] // Solo lo construye el backend no Windows.
+    Unsupported,
+}
+
 /// Raíz del registro que un servicio puede abrir.
 ///
 /// El tipo es portable porque no contiene un `HKEY`: el backend de Windows lo
