@@ -121,6 +121,14 @@ pub const MIN_WINDOW_SIZE_PT: (f32, f32) = (
 /// Hueco entre tarjetas. Al ser la ventana translúcida, este hueco enseña el
 /// escritorio: no hay ningún relleno común detrás de la pila.
 pub const CARD_GAP_PT: f32 = 8.0;
+/// Radio de las esquinas de la tarjeta de captura, en puntos.
+///
+/// Token propio y no `Metrics::radius_lg()`: la tarjeta de texto también usa
+/// el radio grande (12 pt) y debe conservarlo, mientras que la de captura es
+/// solo una miniatura con su anillo de vidrio y 12 pt la redondeaban de más.
+/// 8 pt mantiene las esquinas redondeadas pero moderadas (un tercio menos); no
+/// se comparte con la miniatura, que conserva su `radius_md()`.
+pub const CAPTURE_CARD_RADIUS_PT: f32 = 8.0;
 /// Ancho de una tarjeta de texto (sin miniatura).
 pub const MESSAGE_CARD_WIDTH_PT: f32 = 300.0;
 /// Alto de una tarjeta de texto: cabe en una o dos líneas cortas.
@@ -1530,7 +1538,7 @@ fn capture_card_view(
         .size(card_width, card_height)
         .padding(CARD_PADDING_PT)
         .center()
-        .radius(metrics.radius_lg())
+        .radius(CAPTURE_CARD_RADIUS_PT)
         .fill(glass)
         .gradient(glass_sheen(p), Color::TRANSPARENT)
         .shadow(2.0, 8.0, card_shadow(p))
@@ -3020,6 +3028,50 @@ mod tests {
                 card.border_color
             );
             assert!(card.radius > 0.0, "esquinas redondeadas dark={dark}");
+        }
+    }
+
+    /// El radio de la tarjeta de captura es su token propio (8 pt): moderado,
+    /// ni cuadrado ni el radio grande de 12 pt que conserva la tarjeta de
+    /// texto. Se mide en la vista renderizada, en ambos temas, y se comprueba
+    /// que la miniatura no cambia (sigue con `radius_md`).
+    #[test]
+    fn capture_card_radius_is_moderate_and_message_card_keeps_the_large_one() {
+        let metrics = crate::panel_theme::Metrics::new(1.0);
+        for dark in [true, false] {
+            let mut s = stack();
+            s.set_theme(if dark { Theme::Dark } else { Theme::Light });
+            push_sized(&mut s, 1, LANDSCAPE, true);
+            let size = (s.window_width_pt(), s.window_height_pt());
+            let runtime = render(s, size, dark);
+            let card = element(&runtime, "toast-card-1");
+            let thumb = element(&runtime, "toast-thumb-1");
+            assert_eq!(
+                card.radius, CAPTURE_CARD_RADIUS_PT,
+                "radio de la tarjeta de captura dark={dark}"
+            );
+            assert!(
+                card.radius > 0.0 && card.radius < metrics.radius_lg(),
+                "moderado: ni cuadrado ni el radio grande dark={dark}: {}",
+                card.radius
+            );
+            assert_eq!(
+                thumb.radius,
+                metrics.radius_md(),
+                "la miniatura conserva su radio dark={dark}"
+            );
+
+            let mut m = stack();
+            m.set_theme(if dark { Theme::Dark } else { Theme::Light });
+            let id = m.push_message("Sesión iniciada");
+            let size = (m.window_width_pt(), m.window_height_pt());
+            let runtime = render(m, size, dark);
+            let card = element(&runtime, &format!("toast-card-{id}"));
+            assert_eq!(
+                card.radius,
+                metrics.radius_lg(),
+                "la tarjeta de texto conserva 12 pt dark={dark}"
+            );
         }
     }
 
