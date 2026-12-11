@@ -11,9 +11,10 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9ea
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# Extensiones X11 que usa el backend Linux (L1: Shape). Rune ya trae x11rb con
-# dl-libxcb y allow-unsafe-code; aquí solo se declaran las que Capturador usa.
-x11rb = { version = "0.13.2", features = ["shape"] }
+# Extensiones X11 que usa el backend Linux: Shape (L1, silueta del panel) y
+# RandR (L5, monitores de la captura). Rune ya trae x11rb con dl-libxcb y
+# allow-unsafe-code; aquí solo se declaran las que Capturador usa.
+x11rb = { version = "0.13.2", features = ["randr", "shape"] }
 # Portapapeles del worker (L2): arboard sirve la selección X11 desde un dueño
 # estático. Ya está en Cargo.lock vía Rune; se declara la feature de imagen.
 arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
