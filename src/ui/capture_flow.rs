@@ -48,6 +48,18 @@ pub(super) fn restore_permitted(
     }
 }
 
+/// Restaura las ventanas ocultas por una captura y decide si su
+/// actualización tardía todavía puede tocar el estado.
+///
+/// `restore` se ejecuta siempre, también cuando la generación ya cambió por
+/// una recuperación de captura colgada: dejar ventanas ocultas es peor que
+/// descartar la actualización. Se llama una sola vez por captura y
+/// `restore_if` conserva el foco del usuario si cambió de aplicación.
+pub(super) fn restore_then_update(generation_matches: bool, restore: impl FnOnce()) -> bool {
+    restore();
+    generation_matches
+}
+
 /// Gracia entre el fin del worker de captura y la recuperación de su ranura.
 ///
 /// Cubre la carrera normal: el worker termina, su actualización de fin ya está
@@ -246,9 +258,9 @@ impl State {
                     let result = capture(mode);
                     // Restore surfaces before PNG/clipboard work; the snapshot no longer needs them hidden.
                     handle.update(move |s, _| {
-                        if s.capture_generation != generation {
-                            return;
-                        }
+                        // La restauración no depende de la generación: una
+                        // recuperación de captura colgada la cambia y no puede
+                        // dejar las ventanas ocultas.
                         restore_after_capture.restore_if(|window| {
                             restore_permitted(
                                 window.key(),
@@ -319,16 +331,19 @@ impl State {
                         }
                     }),
                     Err(_) => handle.update(move |s, _| {
-                        if s.capture_generation != generation {
+                        let current =
+                            restore_then_update(s.capture_generation == generation, || {
+                                restore_on_panic.restore_if(|window| {
+                                    restore_permitted(
+                                        window.key(),
+                                        &s.panel_visibility,
+                                        s.batch.in_session(),
+                                    )
+                                });
+                            });
+                        if !current {
                             return;
                         }
-                        restore_on_panic.restore_if(|window| {
-                            restore_permitted(
-                                window.key(),
-                                &s.panel_visibility,
-                                s.batch.in_session(),
-                            )
-                        });
                         s.capture_run = None;
                         s.busy = false;
                         s.apply_panel(crate::panel_state::Event::CaptureFinished);
@@ -388,5 +403,42 @@ mod tests {
         for key in ["gallery", "hud", "pin"] {
             assert!(restore_permitted(key, &panel, false), "{key}");
         }
+    }
+
+    /// Doble de las ventanas ocultas: cuenta cuántas veces se restauran.
+    #[derive(Default)]
+    struct MockWindows {
+        restored: std::cell::Cell<usize>,
+    }
+
+    impl MockWindows {
+        fn restore_if(&self, _permitted: impl Fn(&rune::WindowHandle) -> bool) {
+            self.restored.set(self.restored.get() + 1);
+        }
+    }
+
+    /// La recuperación de una captura colgada cambia la generación; la
+    /// actualización tardía ya no puede tocar el estado, pero sí debe
+    /// devolver las ventanas ocultas.
+    #[test]
+    fn a_recovered_capture_still_restores_its_windows_exactly_once() {
+        let windows = MockWindows::default();
+        let current = restore_then_update(false, || windows.restore_if(|_| true));
+        assert!(!current, "una generación vieja no aplica la actualización");
+        assert_eq!(
+            windows.restored.get(),
+            1,
+            "las ventanas ocultas vuelven aunque la generación ya no sea la vigente"
+        );
+    }
+
+    /// Con la generación vigente la restauración también ocurre una sola vez
+    /// y la actualización se aplica.
+    #[test]
+    fn a_current_capture_restores_its_windows_once_and_applies() {
+        let windows = MockWindows::default();
+        let current = restore_then_update(true, || windows.restore_if(|_| true));
+        assert!(current);
+        assert_eq!(windows.restored.get(), 1);
     }
 }
