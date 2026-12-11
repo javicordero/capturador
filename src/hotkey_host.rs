@@ -405,7 +405,7 @@ mod tests {
 /// El hilo real y su cola de mensajes los ofrece el backend de la fachada sin
 /// llamar a `RegisterHotKey`: ninguna prueba toca el registro de atajos de
 /// Windows ni puede robarle Impr Pant al usuario.
-#[cfg(test)]
+#[cfg(all(test, windows))]
 pub(crate) mod test_support {
     use super::ThreadHotkey;
     use std::sync::{Arc, atomic::AtomicBool};

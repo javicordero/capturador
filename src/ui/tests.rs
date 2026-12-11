@@ -1729,7 +1729,9 @@ fn hotkey_route_sends_only_plain_printscreen_to_the_thread_host() {
 }
 
 /// HK-02: al re-registrar, la ranura suelta el host anterior y se queda
-/// vacía (nunca conserva el hilo viejo junto al nuevo).
+/// vacía (nunca conserva el hilo viejo junto al nuevo). El host de hilo solo
+/// existe en Windows; en Linux el atajo lo registra Rune en el hilo de UI.
+#[cfg(windows)]
 #[test]
 fn releasing_a_slot_stops_its_thread_host() {
     use std::sync::atomic::Ordering;
