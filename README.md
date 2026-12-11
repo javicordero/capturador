@@ -77,13 +77,13 @@ Once built, Capturador runs fully offline.
 
 ## Platform support
 
-The interface is built with Rune. Capture and desktop integration are implemented per platform, and Windows is the only platform implemented today; on macOS and Linux the binary does not open an interface.
+The interface is built with Rune. Capture and desktop integration are implemented per platform. Windows is the only supported platform today; Linux and macOS support is in progress. On macOS and Linux the binary does not open an interface yet.
 
 | Platform | Status | Notes |
 | --- | --- | --- |
-| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (882 automated tests). Manual checks and Windows 10 remain pending. |
-| macOS | Pending | No capture, clipboard, tray or shortcut integration. The binary only reports that Windows is required; it opens no interface. |
-| Linux | Pending | No capture, clipboard, tray or shortcut integration. The binary only reports that Windows is required; it opens no interface. |
+| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (896 automated tests). Manual checks and Windows 10 remain pending. |
+| macOS | In progress | Design and early port work only; no capture, clipboard, tray or shortcut integration yet. The binary only reports that Windows is required; it opens no interface. |
+| Linux | In progress | Design and early port work only; no capture, clipboard, tray or shortcut integration yet. The binary only reports that Windows is required; it opens no interface. |
 
 ## Shortcuts
 

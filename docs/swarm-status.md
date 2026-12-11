@@ -1,7 +1,7 @@
 # Tablero del enjambre (hub de coordinación)
 
 Estado a **2026-12-11 (ronda Impr Pant F1–F5, guías DOC-M01/DOC-AJUSTES y
-cierre documental DOC-FINAL)**. Este archivo
+cierre documental DOC-FINAL, port multiplataforma XPLAT-00…03)**. Este archivo
 es el estado compartido: los subagentes no tienen canal peer-to-peer, así que el
 hub asigna, consolida y reenvía *handoffs* aquí. Cada worker lee este tablero
 antes de trabajar y escribe su informe en `docs/swarm/reports/<task-id>.md`
@@ -99,13 +99,13 @@ de otro worker.
 | `src/panel_view.rs` | TRAY-CLEAN-01 (tras PANEL-I18N-01) | `ScrollSpec` sin usar retirado; los chips siguen llamando a `combine_batch` |
 | `src/panel_click_diag.rs`, `src/panel_state.rs` | X-01, X-02 | entregados y en uso |
 | `src/tray_runtime.rs` | TRAY-CLEAN-01 | entrada de bandeja «Abrir última captura» retirada por completo |
-| `src/platform.rs` | THEME-SYS-01 (tras SIZE-01/ACT-01) | `system_theme_dark` (lectura del registro, inyectable en pruebas); `fit_client_size` + activación de teclado |
+| `src/platform/` | XPLAT (tras THEME-SYS-01) | fachada dividida en `mod.rs`, `api.rs`, `geometry.rs`, `mock.rs`, `windows/*` y `capture/`; ningún `windows_sys` fuera de aquí (XPLAT-00…02) |
 | `src/panel_theme.rs` | THEME-SYS-01 | revisado: las paletas ya eran correctas, sin cambios |
 | `src/capture_modes.rs`, `src/capture.rs` | RG-02 | pruebas deterministas añadidas |
 | `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **compilado el 2026-12-11** con Inno 6.7.3 |
 | `packaging/build-installer.ps1` | INSTALLER-VERIFY (Fase 2/3) | script reproducible: build release opcional (`-SkipBuild`), localiza `ISCC.exe`, ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del artefacto |
 | `docs/capturas/**` | CAP-03 (tras CAP-01/01b/02) | reales + headless + toggles y desplegable |
-| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (882/0/3; 0 avisos; instalador compilado y verificado en silencio) |
+| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (896/0/3; 0 avisos; instalador compilado y verificado en silencio; port multiplataforma F0/F1 y F2 iniciado) |
 | `README.md` | DOC-FINAL | guía corregida (tarjetas de Impr Pant, alternativa y respaldo, instalador) |
 
 La ronda REV también tocó `panel_theme.rs`, `hotkeys.rs`, `hotkey_host.rs`,
@@ -171,7 +171,10 @@ y `history_runtime.rs`; sus informes están en el registro de tareas.
 | DOC-M01 | Guía M-01/M-06 alineada con el contrato | entregado; nada ejecutado | `reports/DOC-M01.md` |
 | DOC-AJUSTES | Guía de Ajustes alineada con el contrato | entregado | `reports/DOC-AJUSTES.md` |
 | DOC-FINAL | Cierre documental y corrección de restos | entregado | `reports/DOC-FINAL.md` |
+| XPLAT-00 | Reconocimiento multiplataforma: línea base, inventario de Win32 y qué ofrece Rune en Linux/macOS | entregado; línea base **887 passed, 0 failed, 3 ignored** en su pasada | `reports/XPLAT-00-baseline.md`, `reports/XPLAT-00-inventory.md`, `reports/XPLAT-00-rune.md` |
+| XPLAT-01 | Toolchain fijada (`rust-toolchain.toml`) y CI de GitHub Actions (Windows + cross-check Ubuntu/macOS) | entregado; **workflow sin ejecutar en GitHub** | `reports/XPLAT-01-ci.md` |
 | XPLAT-02 | Captura dentro de `platform::capture` (fachada portable, backend Win32 y mock) y fusión de `xplat/diagnostics` | entregado en código; overlay/picker reales pendientes de validación manual; suite **896 passed, 0 failed, 3 ignored** | `reports/XPLAT-02-capture-plan.md` |
+| XPLAT-03 | Diseño de backends Linux (X11 primero, Wayland después) y macOS | entregado (diseño); sin implementación | `reports/XPLAT-03-linux-macos-design.md` |
 
 Tareas anteriores (revisiones R-*, enjambre W2, auditoría W4, X-01/X-02,
 PS-01/02, HK-01, INS-01/02) y las revisiones REV-01…REV-14 conservan sus

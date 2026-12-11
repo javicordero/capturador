@@ -2,6 +2,28 @@
 
 El usuario autorizó avanzar de Fase 2 a Fase 5 sin pedir confirmación entre fases. Una fase se marca integrada cuando existe un binario reproducible y pasan sus pruebas automatizables; «integrada» no equivale a «validada físicamente». Registrar fallos no bloqueantes y continuar el trabajo independiente. La aplicación es local, sin telemetría ni privilegios de administrador para su uso normal; Rune es la interfaz principal y Win32 se limita a integración con el escritorio.
 
+## Port multiplataforma (2026-12-11)
+
+Port a Linux y macOS sin cambiar el comportamiento en Windows. La aplicación
+sigue siendo **Windows-only en ejecución**: `src/main.rs` conserva el stub
+«Fase 1 solo admite Windows» en otros SO hasta que exista un backend real.
+
+| Fase | Estado | Detalle |
+|---|---|---|
+| F0 · Fachada `platform` | **Completada** | `src/platform.rs` pasó a `src/platform/` (`mod.rs`, `api.rs`, `geometry.rs`, `mock.rs`, `windows/*`, `capture/`). Grep verificado: **ningún uso de `windows_sys` fuera de `src/platform/`**. |
+| F1 · Toolchain y CI | **Completada; workflow sin ejecutar** | `rust-toolchain.toml` con el canal `stable` documentado y `.github/workflows/ci.yml`: job Windows (suite + checks) y cross-check Ubuntu/macOS con `cargo check`. **No se ha ejecutado todavía en GitHub: no está verde.** |
+| F2 · Backends Linux/macOS | **Iniciada** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Sin backend real todavía. |
+
+**Cifra vigente de la suite** (sustituye a las históricas de este documento):
+`cargo test --locked` → **896 passed, 0 failed, 3 ignored** (899 ejecutadas).
+`cargo check --locked` y `cargo check --locked --tests` → 0 errores, **0 avisos**.
+La suite respalda que el comportamiento en Windows no cambió.
+
+**Pendiente (no marcar como hecho):** validación manual de la captura en
+Windows (overlay, picker y GDI) fuera de la suite; ejecutar el workflow de CI en
+GitHub (no hay ninguna ejecución); implementar y validar los backends de Linux
+y macOS (hoy solo diseño e inicio).
+
 ## Estado de la última ejecución (2026-12-11, ronda Impr Pant F1–F5 y cierre documental)
 
 Regla de lectura de esta sección: **verificado** significa suite o medición

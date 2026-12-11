@@ -77,13 +77,13 @@ Una vez compilado, Capturador funciona completamente sin conexión.
 
 ## Compatibilidad de plataformas
 
-La interfaz está hecha con Rune. La captura y la integración con el escritorio se implementan por plataforma, y hoy Windows es la única implementada; en macOS y Linux el binario no abre interfaz.
+La interfaz está hecha con Rune. La captura y la integración con el escritorio se implementan por plataforma. Windows es la única plataforma soportada hoy; el soporte de Linux y macOS está en curso. En macOS y Linux el binario todavía no abre interfaz.
 
 | Plataforma | Estado | Notas |
 | --- | --- | --- |
-| Windows 10/11 (x64) | Implementado; validado parcialmente | Compilado y probado en Windows 11 (882 pruebas automatizadas). Quedan pendientes las comprobaciones manuales y Windows 10. |
-| macOS | Pendiente | Sin integración de captura, portapapeles, bandeja ni atajos. El binario solo avisa de que se requiere Windows; no abre interfaz. |
-| Linux | Pendiente | Sin integración de captura, portapapeles, bandeja ni atajos. El binario solo avisa de que se requiere Windows; no abre interfaz. |
+| Windows 10/11 (x64) | Implementado; validado parcialmente | Compilado y probado en Windows 11 (896 pruebas automatizadas). Quedan pendientes las comprobaciones manuales y Windows 10. |
+| macOS | En curso | Solo diseño e inicio del port; aún sin integración de captura, portapapeles, bandeja ni atajos. El binario solo avisa de que se requiere Windows; no abre interfaz. |
+| Linux | En curso | Solo diseño e inicio del port; aún sin integración de captura, portapapeles, bandeja ni atajos. El binario solo avisa de que se requiere Windows; no abre interfaz. |
 
 ## Atajos
 
