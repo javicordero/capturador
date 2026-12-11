@@ -407,6 +407,20 @@ impl History {
             .map_err(|failure| entry_failure_to_history(self, id, failure))
     }
 
+    /// Read one verified history entry together with its verified PNG bytes
+    /// in a single read and verification pass of the file.
+    ///
+    /// Restoring an entry needs both the metadata and the bytes; reading them
+    /// separately would read the PNG, verify every chunk CRC and compute the
+    /// whole-file CRC-32 twice. Nothing is silently repaired or deleted.
+    pub fn read_entry_with_png(&self, id: u64) -> Result<(HistoryEntry, Vec<u8>), HistoryError> {
+        validate_id(id)?;
+        self.check_layout()?;
+        read_verified(self, id)
+            .map(|verified| (verified.entry, verified.png_bytes))
+            .map_err(|failure| entry_failure_to_history(self, id, failure))
+    }
+
     /// Verify PNG structure and checksum without changing anything.
     pub fn verify(&self, id: u64) -> Result<(), HistoryError> {
         self.read_png(id).map(|_| ())
@@ -442,6 +456,25 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].origin_name, "ñandú 100% = raro.png");
         assert_eq!(listed[0].id, entry.id);
+    }
+
+    #[test]
+    fn read_entry_with_png_returns_the_same_verified_metadata_and_bytes_in_one_pass() {
+        let temp = TestTemp::new("read-entry-with-png");
+        let source = source_png(&temp, "source.png");
+        let mut history = history(&temp);
+        let imported = history.import_png(&source).unwrap();
+
+        let (entry, bytes) = history.read_entry_with_png(imported.id).unwrap();
+        assert_eq!(entry, imported);
+        assert_eq!(entry, history.read_metadata(imported.id).unwrap());
+        assert_eq!(bytes, history.read_png(imported.id).unwrap());
+
+        // Un id inexistente se comporta igual que en las lecturas separadas.
+        assert!(matches!(
+            history.read_entry_with_png(imported.id + 1),
+            Err(HistoryError::NotFound { .. })
+        ));
     }
 
     #[test]

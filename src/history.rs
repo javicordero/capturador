@@ -132,7 +132,7 @@ mod test_support;
 pub use entry::HistoryEntry;
 pub use error::HistoryError;
 #[allow(unused_imports)] // re-export de la API histórica del módulo
-pub use png::crc32;
+pub(crate) use crate::png::crc32;
 pub use recovery::RecoveryReport;
 #[allow(unused_imports)] // re-export de la API histórica del módulo
 pub use retention::{

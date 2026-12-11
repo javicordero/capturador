@@ -242,8 +242,8 @@ impl HistoryService {
     /// pedir [`Self::lease_many`] y mantener los leases vivos durante la
     /// restauración.
     ///
-    /// Es todo o nada: si un id no existe, está dañado o cambia entre la
-    /// verificación de metadatos y la de bytes, devuelve
+    /// Es todo o nada: si un id no existe, está dañado o cambia durante la
+    /// lectura verificada, devuelve
     /// [`HistoryRuntimeError::RestoreFailed`] con su posición en la lista y no
     /// entrega resultados parciales. Para continuar tras un fallo, usar
     /// [`Self::restore_report`]. La lista puede repetir ids y cada aparición
@@ -307,11 +307,9 @@ impl HistoryService {
     }
 
     fn restore_one(&self, id: u64) -> Result<RestoredCapture, HistoryError> {
-        // Ambas lecturas verifican de forma independiente (sidecar/PNG); no
-        // son una instantánea atómica, pero ningún resultado se entrega sin
-        // verificar ni se escribe nada.
-        let entry = self.history.read_metadata(id)?;
-        let bytes = self.history.read_png(id)?;
+        // Una sola lectura y verificación del PNG devuelve metadatos y bytes:
+        // antes se leía y verificaba el mismo archivo dos veces.
+        let (entry, bytes) = self.history.read_entry_with_png(id)?;
         Ok(RestoredCapture {
             png_path: self.history.png_path(id)?,
             entry,

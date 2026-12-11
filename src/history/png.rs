@@ -7,8 +7,11 @@ use std::{
 };
 
 use super::layout::{check_not_reparse_point, has_reparse_point};
+use crate::png::{Crc32, PNG_HEADER_LEN};
 
-pub(super) const PNG_SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+pub(super) use crate::png::{
+    PNG_SIGNATURE, PngHeader, crc32, parse_png_header, verify_png_container,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PngInfo {
@@ -20,58 +23,8 @@ pub(super) struct PngInfo {
     pub(super) checksum: String,
 }
 
-/// Dimensiones leídas de la cabecera IHDR.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct PngHeader {
-    pub(super) width: u32,
-    pub(super) height: u32,
-}
-
 pub(super) fn actual_checksum(raw: &[u8]) -> String {
     format!("{:08x}", crc32(raw))
-}
-
-/// Longitud de firma + chunk IHDR completo (longitud, tipo, 13 datos, CRC).
-const PNG_HEADER_LEN: usize = 8 + 8 + 13 + 4;
-
-/// Dimensiones y validez básica desde los primeros bytes de un PNG.
-pub(super) fn parse_png_header(raw: &[u8]) -> Result<PngHeader, String> {
-    if raw.len() < PNG_HEADER_LEN {
-        return Err("truncated PNG header".into());
-    }
-    if !raw.starts_with(PNG_SIGNATURE) {
-        return Err("PNG signature is missing".into());
-    }
-    let length = u32::from_be_bytes(
-        raw[8..12]
-            .try_into()
-            .map_err(|_| "truncated IHDR length".to_string())?,
-    );
-    if length != 13 || &raw[12..16] != b"IHDR" {
-        return Err("first PNG chunk is not a valid IHDR".into());
-    }
-    let width = u32::from_be_bytes(
-        raw[16..20]
-            .try_into()
-            .map_err(|_| "truncated IHDR width".to_string())?,
-    );
-    let height = u32::from_be_bytes(
-        raw[20..24]
-            .try_into()
-            .map_err(|_| "truncated IHDR height".to_string())?,
-    );
-    if width == 0 || height == 0 {
-        return Err("PNG has zero dimensions".into());
-    }
-    let expected_crc = u32::from_be_bytes(
-        raw[29..33]
-            .try_into()
-            .map_err(|_| "truncated IHDR CRC".to_string())?,
-    );
-    if crc32(&raw[12..29]) != expected_crc {
-        return Err("PNG IHDR chunk has invalid CRC".into());
-    }
-    Ok(PngHeader { width, height })
 }
 
 /// Lee solo la cabecera y recorre las cabeceras de chunk con seek: nunca lee
@@ -228,131 +181,24 @@ pub(super) fn verify_png_file(path: &Path) -> Result<PngInfo, PngFileFailure> {
     })
 }
 
-pub(super) fn verify_png_container(raw: &[u8]) -> Result<(), String> {
-    let mut position = PNG_SIGNATURE.len();
-    let mut saw_iend = false;
-    while position < raw.len() {
-        let remaining = raw.len() - position;
-        if remaining < 12 {
-            return Err("truncated PNG chunk header/footer".into());
-        }
-        let data_len = u32::from_be_bytes(
-            raw[position..position + 4]
-                .try_into()
-                .map_err(|_| "truncated PNG chunk length".to_string())?,
-        ) as usize;
-        let data_start = position + 8;
-        let crc_offset = data_start
-            .checked_add(data_len)
-            .ok_or_else(|| "PNG chunk length overflow".to_string())?;
-        let chunk_end = crc_offset
-            .checked_add(4)
-            .ok_or_else(|| "PNG chunk length overflow".to_string())?;
-        if chunk_end > raw.len() {
-            return Err("truncated PNG chunk data".into());
-        }
-        let expected_crc = u32::from_be_bytes(
-            raw[crc_offset..chunk_end]
-                .try_into()
-                .map_err(|_| "truncated PNG chunk CRC".to_string())?,
-        );
-        let actual_crc = crc32(&raw[position + 4..crc_offset]);
-        if expected_crc != actual_crc {
-            let kind = String::from_utf8_lossy(&raw[position + 4..position + 8]).into_owned();
-            return Err(format!("PNG chunk {kind:?} has invalid CRC"));
-        }
-        let is_iend = &raw[position + 4..position + 8] == b"IEND";
-        position = chunk_end;
-        if is_iend {
-            saw_iend = true;
-            if data_len != 0 {
-                return Err("IEND chunk has data".into());
-            }
-            if position != raw.len() {
-                return Err("data after PNG IEND chunk".into());
-            }
-            break;
-        }
-    }
-    if !saw_iend {
-        return Err("PNG IEND chunk is missing".into());
-    }
-    Ok(())
-}
-
+/// Valida un PNG completo sin decodificar píxeles: firma, IHDR, CRC de cada
+/// chunk, IEND final y CRC-32 global. Las dimensiones salen del IHDR.
+///
+/// No infla el flujo comprimido: un archivo con CRC de chunks válidos pero
+/// zlib dañado pasa esta comprobación estructural. Las copias del historial
+/// nunca se recodifican y se verifican igual al releerlas, así que el contrato
+/// es el mismo en importación y en lectura.
 pub(super) fn inspect_png(raw: &[u8], path: &Path) -> Result<PngInfo, String> {
-    if raw.is_empty() {
-        return Err("empty file".into());
-    }
-    if !raw.starts_with(PNG_SIGNATURE) {
-        return Err("PNG signature is missing".into());
-    }
+    let header = parse_png_header(raw)?;
     verify_png_container(raw)?;
-    let decoded = image::load_from_memory_with_format(raw, image::ImageFormat::Png)
-        .map_err(|error| format!("PNG verification failed: {error}"))?;
-    let width = decoded.width();
-    let height = decoded.height();
-    if width == 0 || height == 0 {
-        return Err("PNG has zero dimensions".into());
-    }
     let bytes = u64::try_from(raw.len()).map_err(|_| "PNG is too large".to_string())?;
     let _ = path;
     Ok(PngInfo {
-        width,
-        height,
+        width: header.width,
+        height: header.height,
         bytes,
         checksum: actual_checksum(raw),
     })
-}
-
-/// Tabla CRC-32 (IEEE 802.3, reflected, polynomial `0xEDB88320`).
-const CRC32_TABLE: [u32; 256] = {
-    let mut table = [0_u32; 256];
-    let mut index = 0;
-    while index < 256 {
-        let mut value = index as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            value = if value & 1 != 0 {
-                0xEDB8_8320 ^ (value >> 1)
-            } else {
-                value >> 1
-            };
-            bit += 1;
-        }
-        table[index] = value;
-        index += 1;
-    }
-    table
-};
-
-/// CRC-32 incremental para verificar archivos en bloques sin cargarlos enteros.
-struct Crc32(u32);
-
-impl Crc32 {
-    fn new() -> Self {
-        Self(u32::MAX)
-    }
-
-    fn update(&mut self, bytes: &[u8]) {
-        let mut crc = self.0;
-        for byte in bytes {
-            let index = ((crc ^ u32::from(*byte)) & 0xff) as usize;
-            crc = CRC32_TABLE[index] ^ (crc >> 8);
-        }
-        self.0 = crc;
-    }
-
-    fn finish(&self) -> u32 {
-        !self.0
-    }
-}
-
-/// CRC-32 (IEEE 802.3, reflected, polynomial `0xEDB88320`).
-pub fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = Crc32::new();
-    crc.update(bytes);
-    crc.finish()
 }
 
 #[cfg(test)]
@@ -392,6 +238,28 @@ mod tests {
         with_trailing.extend_from_slice(b"x");
         fs::write(&trailing, &with_trailing).unwrap();
         assert!(inspect_png_header(&trailing).is_err());
+    }
+
+    #[test]
+    fn inspect_png_validates_structure_without_decoding_pixels() {
+        let temp = TestTemp::new("inspect-png");
+        let valid = source_png(&temp, "valid.png");
+        let bytes = fs::read(&valid).unwrap();
+        let info = inspect_png(&bytes, &valid).unwrap();
+        assert_eq!((info.width, info.height), (2, 1));
+        assert_eq!(info.bytes, bytes.len() as u64);
+        assert_eq!(info.checksum, actual_checksum(&bytes));
+
+        // Contenedor válido con IDAT que no es zlib: la inspección estructural
+        // no decodifica píxeles, así que lo acepta.
+        let fake = fake_png_with_invalid_idat(2, 1);
+        assert!(inspect_png(&fake, Path::new("fake.png")).is_ok());
+
+        // Un CRC de chunk roto sí se rechaza.
+        let mut corrupt = bytes.clone();
+        let last = corrupt.len() - 1;
+        corrupt[last] ^= 0xff;
+        assert!(inspect_png(&corrupt, &valid).is_err());
     }
 
 }

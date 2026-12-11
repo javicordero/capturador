@@ -1,8 +1,27 @@
 //! Historial: lista, filtros, restauración, vista previa y limpieza.
 //!
-//! Movido desde `ui.rs` sin cambios de lógica.
+//! Movido desde `ui.rs` y reforzado: cada worker ocupa `busy` con un guard
+//! RAII (se libera también en pánico o error) y aplica su resultado solo si el
+//! ticket con el que arrancó sigue vigente (última petición gana).
 
 use super::*;
+
+/// Ticket de una lectura de la lista del historial: el resultado solo se
+/// aplica si la consulta y el filtro siguen siendo los mismos. Si cambiaron,
+/// gana la última petición y el worker relanza la lectura con el estado actual.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ListTicket {
+    query: String,
+    filter: HistoryFilter,
+}
+
+/// Ticket de una vista previa de limpieza: selección y retención con las que se
+/// calculó. Si cambiaron mientras el worker corría, el plan no se ofrece.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PreviewTicket {
+    selection: BTreeSet<u64>,
+    retention: preferences::HistoryRetention,
+}
 
 impl State {
     #[cfg(test)]
@@ -35,10 +54,13 @@ impl State {
             return;
         };
         let history = self.history.clone();
-        let query = self.history_edit.text.trim().to_owned();
-        let filter = self.history_filter;
+        let ticket = self.history_list_ticket();
+        let query = ticket.query.clone();
+        let filter = ticket.filter;
         let narrowed = !query.is_empty() || filter.is_active();
-        self.busy = true;
+        let Some(op) = self.begin_op() else {
+            return;
+        };
         self.history_notice =
             crate::i18n::tr(self.preferences.language, "message.history_reading").into();
         self.sync_settings_status();
@@ -60,34 +82,16 @@ impl State {
                         .map_err(|e| e.to_string())
                 })();
                 panel.update(move |s, _| {
-                    s.busy = false;
-                    match result {
-                        Ok(entries) => {
-                            s.history_notice = if narrowed {
-                                crate::i18n::trf(
-                                    s.preferences.language,
-                                    "message.history_matches",
-                                    &[("count", &entries.len().to_string())],
-                                )
-                            } else {
-                                crate::i18n::trf(
-                                    s.preferences.language,
-                                    "message.history_total",
-                                    &[("count", &entries.len().to_string())],
-                                )
-                            };
-                            s.history_selected
-                                .retain(|id| entries.iter().any(|entry| entry.id == *id));
-                            s.history_entries = entries;
-                            s.history_preview = None;
-                        }
-                        Err(error) => s.history_notice = format!("Historial: {error}"),
+                    s.finish_op(op);
+                    if s.apply_history_list(&ticket, narrowed, result) {
+                        s.sync_settings_status();
+                    } else {
+                        // Llegó tarde: gana la última petición.
+                        s.refresh_history();
                     }
-                    s.sync_settings_status();
                 });
             });
         if let Err(error) = worker {
-            self.busy = false;
             self.history_notice = crate::i18n::trf(
                 self.preferences.language,
                 "message.history_read_failed",
@@ -96,6 +100,90 @@ impl State {
             self.sync_settings_status();
         }
     }
+    fn history_list_ticket(&self) -> ListTicket {
+        ListTicket {
+            query: self.history_edit.text.trim().to_owned(),
+            filter: self.history_filter,
+        }
+    }
+
+    /// Aplica una lectura de la lista si su ticket sigue vigente. Devuelve
+    /// `false` cuando llegó tarde y hay que relanzar con el estado actual.
+    fn apply_history_list(
+        &mut self,
+        ticket: &ListTicket,
+        narrowed: bool,
+        result: Result<Vec<HistoryEntry>, String>,
+    ) -> bool {
+        if self.history_list_ticket() != *ticket {
+            return false;
+        }
+        match result {
+            Ok(entries) => {
+                self.history_notice = if narrowed {
+                    crate::i18n::trf(
+                        self.preferences.language,
+                        "message.history_matches",
+                        &[("count", &entries.len().to_string())],
+                    )
+                } else {
+                    crate::i18n::trf(
+                        self.preferences.language,
+                        "message.history_total",
+                        &[("count", &entries.len().to_string())],
+                    )
+                };
+                self.history_selected
+                    .retain(|id| entries.iter().any(|entry| entry.id == *id));
+                // No reconstruir la vista si la lista es idéntica.
+                if self.history_entries != entries {
+                    self.history_entries = entries;
+                }
+                self.history_preview = None;
+            }
+            Err(error) => self.history_notice = format!("Historial: {error}"),
+        }
+        true
+    }
+
+    fn history_preview_ticket(&self) -> PreviewTicket {
+        PreviewTicket {
+            selection: self.history_selected.clone(),
+            retention: self.preferences.history_retention,
+        }
+    }
+
+    /// Aplica una vista previa si selección y retención no cambiaron.
+    /// Devuelve `false` cuando llegó tarde y hay que recalcularla.
+    fn apply_history_preview(
+        &mut self,
+        ticket: &PreviewTicket,
+        result: Result<(CleanupPreview, usize, u64, usize), String>,
+    ) -> bool {
+        if self.history_preview_ticket() != *ticket {
+            return false;
+        }
+        match result {
+            Ok((preview, count, bytes, protected)) => {
+                self.history_preview = Some(preview);
+                self.history_notice = crate::i18n::trf(
+                    self.preferences.language,
+                    "message.history_preview",
+                    &[
+                        ("count", &count.to_string()),
+                        ("bytes", &bytes.to_string()),
+                        ("protected", &protected.to_string()),
+                    ],
+                );
+            }
+            Err(error) => {
+                self.history_preview = None;
+                self.history_notice = format!("Historial: {error}");
+            }
+        }
+        true
+    }
+
     /// Search text currently typed in the history box.
     #[cfg(test)]
     pub fn history_query(&self) -> &str {
@@ -154,7 +242,9 @@ impl State {
         };
         let history = self.history.clone();
         let store = self.store.clone();
-        self.busy = true;
+        let Some(op) = self.begin_op() else {
+            return;
+        };
         self.history_notice =
             crate::i18n::tr(self.preferences.language, "message.history_restoring").into();
         self.sync_settings_status();
@@ -194,7 +284,7 @@ impl State {
                     Ok((captures, summary.failed.len() + import_failed))
                 })();
                 panel.update(move |s, _| {
-                    s.busy = false;
+                    s.finish_op(op);
                     match result {
                         Ok((captures, failed)) => {
                             let mut adopted = 0;
@@ -231,7 +321,6 @@ impl State {
                 });
             });
         if let Err(error) = worker {
-            self.busy = false;
             self.history_notice = crate::i18n::trf(
                 self.preferences.language,
                 "message.history_restore_failed",
@@ -254,7 +343,10 @@ impl State {
             return;
         };
         let history = self.history.clone();
-        self.busy = true;
+        let ticket = self.history_preview_ticket();
+        let Some(op) = self.begin_op() else {
+            return;
+        };
         self.history_notice =
             crate::i18n::tr(self.preferences.language, "message.history_previewing").into();
         self.sync_settings_status();
@@ -280,30 +372,16 @@ impl State {
                     Ok((preview, count, bytes, protected))
                 })();
                 panel.update(move |s, _| {
-                    s.busy = false;
-                    match result {
-                        Ok((preview, count, bytes, protected)) => {
-                            s.history_preview = Some(preview);
-                            s.history_notice = crate::i18n::trf(
-                                s.preferences.language,
-                                "message.history_preview",
-                                &[
-                                    ("count", &count.to_string()),
-                                    ("bytes", &bytes.to_string()),
-                                    ("protected", &protected.to_string()),
-                                ],
-                            );
-                        }
-                        Err(error) => {
-                            s.history_preview = None;
-                            s.history_notice = format!("Historial: {error}");
-                        }
+                    s.finish_op(op);
+                    if s.apply_history_preview(&ticket, result) {
+                        s.sync_settings_status();
+                    } else {
+                        // La selección o la retención cambiaron: se recalcula.
+                        s.preview_history_delete();
                     }
-                    s.sync_settings_status();
                 });
             });
         if let Err(error) = worker {
-            self.busy = false;
             self.history_notice = crate::i18n::trf(
                 self.preferences.language,
                 "message.history_preview_failed",
@@ -362,7 +440,10 @@ impl State {
         };
         let history = self.history.clone();
         let lang = self.preferences.language;
-        self.busy = true;
+        let Some(op) = self.begin_op() else {
+            self.history_preview = Some(preview);
+            return;
+        };
         self.history_notice = crate::i18n::tr(lang, "message.history_deleting").into();
         self.sync_settings_status();
         let worker = thread::Builder::new()
@@ -398,7 +479,7 @@ impl State {
                     ))
                 })();
                 panel.update(move |s, _| {
-                    s.busy = false;
+                    s.finish_op(op);
                     match result {
                         Ok((summary, entries)) => {
                             s.history_notice = summary;
@@ -411,7 +492,6 @@ impl State {
                 });
             });
         if let Err(error) = worker {
-            self.busy = false;
             self.history_notice = crate::i18n::trf(
                 self.preferences.language,
                 "message.history_execute_failed",
@@ -449,5 +529,64 @@ pub(super) fn cleanup_guard(pins_open: usize, batch_count: usize) -> Option<Stri
         (pins, batch) => Some(format!(
             "hay {pins} capturas fijadas abiertas y {batch} en el lote activo"
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(id: u64) -> HistoryEntry {
+        HistoryEntry {
+            id,
+            created_unix_ms: id,
+            width: 2,
+            height: 1,
+            bytes: 10,
+            checksum: "00000000".into(),
+            origin_name: format!("{id}.png"),
+        }
+    }
+
+    #[test]
+    fn list_result_applies_only_while_its_ticket_is_current() {
+        let mut state = State::default();
+        state.history_entries = vec![entry(1)];
+        state.history_selected.insert(1);
+        state.history_edit.text = "uno".into();
+        let ticket = state.history_list_ticket();
+
+        // Otra petición cambió la consulta: el resultado viejo se descarta.
+        state.history_edit.text = "dos".into();
+        assert!(!state.apply_history_list(&ticket, true, Ok(vec![entry(2)])));
+        assert_eq!(state.history_entries, vec![entry(1)]);
+        assert!(state.history_selected.contains(&1));
+        assert!(state.history_notice.is_empty());
+
+        // La petición vigente sí se aplica y poda la selección que ya no está.
+        let current = state.history_list_ticket();
+        assert!(state.apply_history_list(&current, true, Ok(vec![entry(2)])));
+        assert_eq!(state.history_entries, vec![entry(2)]);
+        assert!(state.history_selected.is_empty());
+        assert!(state.history_notice.contains('1'));
+    }
+
+    #[test]
+    fn preview_result_is_dropped_when_selection_or_retention_changed() {
+        let mut state = State::default();
+        state.history_selected.insert(1);
+        let ticket = state.history_preview_ticket();
+
+        state.history_selected.insert(2);
+        assert!(!state.apply_history_preview(&ticket, Err("tarde".into())));
+        assert!(state.history_notice.is_empty());
+
+        let current = state.history_preview_ticket();
+        state.preferences.history_retention.max_entries = Some(1);
+        assert!(!state.apply_history_preview(&current, Err("tarde".into())));
+
+        let current = state.history_preview_ticket();
+        assert!(state.apply_history_preview(&current, Err("fallo".into())));
+        assert!(state.history_notice.contains("fallo"));
     }
 }

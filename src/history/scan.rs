@@ -459,7 +459,10 @@ mod tests {
         // Contenedor PNG válido (CRC de chunks correctos) con IDAT que no es
         // un flujo zlib: decodificar píxeles fallaría, leer la cabecera no.
         let raw = fake_png_with_invalid_idat(2, 1);
-        assert!(inspect_png(&raw, Path::new("fake.png")).is_err());
+        // El decodificador de píxeles falla con ese IDAT; la verificación
+        // estructural (la que usa el escaneo) no lo necesita.
+        assert!(image::load_from_memory_with_format(&raw, image::ImageFormat::Png).is_err());
+        assert!(inspect_png(&raw, Path::new("fake.png")).is_ok());
 
         let id = 1;
         fs::write(history.png_path(id).unwrap(), &raw).unwrap();

@@ -54,6 +54,9 @@ mod perf_bench;
 mod pin;
 #[cfg(any(windows, target_os = "linux"))]
 mod pin_runtime;
+// Verificación estructural de PNG compartida por el lote y el historial.
+#[cfg(any(windows, target_os = "linux", test))]
+mod png;
 // La fachada se compila en todos los SO (etapa 0 de F2). En Linux el binario
 // ya consume el backend real; macOS sigue con `mock` hasta F5.
 #[allow(dead_code)]
