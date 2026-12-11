@@ -1204,8 +1204,8 @@ pub fn materialized_path(id: u64) -> PathBuf {
 /// Abre `path` con `open` solo si el archivo existe.
 ///
 /// La costura `open` permite probar la decisión (existe / falta / error) sin
-/// lanzar ningún visor real; en producción es [`open_in_default_app`], que en
-/// Windows es `ShellExecuteW` con el verbo «open».
+/// lanzar ningún visor real; en producción es [`open_in_default_app`], que
+/// delega en la fachada de plataforma.
 pub fn open_capture_with(
     path: &Path,
     open: impl FnOnce(&Path) -> Result<(), String>,
@@ -1217,43 +1217,8 @@ pub fn open_capture_with(
 }
 
 /// Abre `path` con el visor por defecto del sistema.
-#[cfg(windows)]
 pub fn open_in_default_app(path: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-
-    let wide: Vec<u16> = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    // SAFETY: `wide` termina en NUL y vive hasta el final de la llamada; el
-    // verbo es estático y la ventana propietaria es nula (sin padre). Solo se
-    // pide al shell abrir el archivo con su aplicación asociada: no escribe
-    // nada ni toca el registro.
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            windows_sys::w!("open"),
-            wide.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            SW_SHOWNORMAL,
-        )
-    } as isize;
-    if result > 32 {
-        Ok(())
-    } else {
-        Err(format!(
-            "Windows no pudo abrir el archivo (código {result})"
-        ))
-    }
-}
-
-/// Abre `path` con el visor por defecto del sistema.
-#[cfg(not(windows))]
-pub fn open_in_default_app(_path: &Path) -> Result<(), String> {
-    Err("abrir archivos solo está soportado en Windows".into())
+    crate::platform::open_in_default_app(path)
 }
 
 // ---------------------------------------------------------------------------

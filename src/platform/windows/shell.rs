@@ -1,4 +1,6 @@
-//! Apertura de páginas del sistema mediante el shell de Windows.
+//! Apertura de páginas y archivos mediante el shell de Windows.
+
+use std::path::Path;
 
 use windows_sys::Win32::{
     Foundation::HWND,
@@ -33,6 +35,38 @@ fn open_ease_of_access_keyboard(owner: HWND) -> Result<(), String> {
     } else {
         Err(format!(
             "Windows no pudo abrir Configuración (código {result})"
+        ))
+    }
+}
+
+/// Abre `path` con la aplicación asociada del shell.
+pub fn open_in_default_app(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` termina en NUL y vive hasta el final de la llamada; el
+    // verbo es estático y la ventana propietaria es nula (sin padre). Solo se
+    // pide al shell abrir el archivo con su aplicación asociada: no escribe
+    // nada ni toca el registro.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            windows_sys::w!("open"),
+            wide.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    if result > 32 {
+        Ok(())
+    } else {
+        Err(format!(
+            "Windows no pudo abrir el archivo (código {result})"
         ))
     }
 }

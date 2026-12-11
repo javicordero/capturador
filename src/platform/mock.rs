@@ -50,6 +50,12 @@ pub fn read_hkcu_string(_subkey: &str, _value: &str) -> Option<String> {
     None
 }
 
+/// Abrir archivos fuera de Windows no tiene implementación todavía: se
+/// devuelve el mismo error explícito de antes en vez de fingir éxito.
+pub fn open_in_default_app(_path: &std::path::Path) -> Result<(), String> {
+    Err("abrir archivos solo está soportado en Windows".into())
+}
+
 /// Fuera de Windows no hay cursor de sistema que consultar.
 pub fn cursor_position() -> Option<(i32, i32)> {
     None
