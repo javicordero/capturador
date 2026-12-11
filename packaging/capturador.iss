@@ -79,7 +79,13 @@ OutputBaseFilename=Capturador-{#AppVersion}-x64-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-InfoAfterFile=impr-pant-guia.txt
+; Selector de idioma antes que cualquier otra página. English va primero en
+; [Languages] y LanguageDetectionMethod=none impide que Inno preseleccione el
+; idioma de Windows (en un Windows en español, uilanguage elegiría Spanish).
+; UsePreviousLanguage=no evita que una ejecución anterior cambie la preselección.
+ShowLanguageDialog=yes
+LanguageDetectionMethod=none
+UsePreviousLanguage=no
 UninstallDisplayName={#AppName} {#AppVersion} (x64)
 ; Sin SetupIconFile: no hay un .ico de marca en el repositorio. El instalador,
 ; los accesos y el desinstalador usan el icono del ejecutable.
@@ -87,7 +93,7 @@ UninstallDisplayIcon={app}\{#AppExeName}
 VersionInfoVersion={#AppVersion}.0
 VersionInfoProductVersion={#AppVersion}.0
 VersionInfoCompany={#AppPublisher}
-VersionInfoDescription=Instalador de {#AppName}
+VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
 ; Firma Authenticode opcional, pendiente de certificado y de configurar un
 ; SignTool llamado "signtool". No activar hasta probarlo (ver README):
@@ -95,9 +101,13 @@ VersionInfoProductName={#AppName}
 ;SignedUninstaller=yes
 
 [Languages]
-; Un solo idioma: evita el diálogo de selección y mantiene coherentes los
-; textos propios del script (la app puede seguir en español o inglés).
-Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+; English primero: con LanguageDetectionMethod=none, Inno preselecciona el
+; primer idioma de la lista (ver [Setup]), aunque Windows esté en español.
+; Spanish sigue disponible en el selector. /LANG=english|spanish fuerza el
+; idioma en instalaciones silenciosas.
+; InfoAfterFile se elige por idioma: la guía final también está traducida.
+Name: "english"; MessagesFile: "compiler:Default.isl"; InfoAfterFile: "impr-pant-guia-en.txt"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"; InfoAfterFile: "impr-pant-guia.txt"
 
 [Tasks]
 ; Marcada por defecto SOLO aquí, en el instalador (Inno marca por defecto las
@@ -105,20 +115,22 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 ; anterior la recuerde desmarcada. La app no toma Impr Pant por su cuenta al
 ; arrancar: solo mantiene o libera un cambio que ya sea suyo; la toma es esta
 ; tarea o una acción explícita en Ajustes.
-Name: "printscreen"; Description: "Usar Capturador como aplicación predeterminada para Impr Pant (Capturador debe estar abierto)"; GroupDescription: "Integración con Windows:"
+Name: "printscreen"; Description: "{cm:PrintScreenTask}"; GroupDescription: "{cm:WindowsIntegration}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "..\target\release\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "TERCEROS.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "impr-pant-guia.txt"; DestDir: "{app}"; DestName: "Guia-ImprPant.txt"; Flags: ignoreversion
+Source: "impr-pant-guia.txt"; DestDir: "{app}"; DestName: "Guia-ImprPant.txt"; Flags: ignoreversion; Check: IsSpanishLanguage
+Source: "impr-pant-guia-en.txt"; DestDir: "{app}"; DestName: "PrintScreen-Guide.txt"; Flags: ignoreversion; Check: IsEnglishLanguage
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Comment: "{#AppName}"
 ; IconFilename: sin .ico de marca se reutiliza el icono del ejecutable; el
 ; .txt por defecto mostraría el icono del editor de texto.
-Name: "{group}\Guía de Impr Pant"; Filename: "{app}\Guia-ImprPant.txt"; IconFilename: "{app}\{#AppExeName}"
+Name: "{group}\{cm:PrintScreenGuideShortcut}"; Filename: "{app}\Guia-ImprPant.txt"; IconFilename: "{app}\{#AppExeName}"; Check: IsSpanishLanguage
+Name: "{group}\{cm:PrintScreenGuideShortcut}"; Filename: "{app}\PrintScreen-Guide.txt"; IconFilename: "{app}\{#AppExeName}"; Check: IsEnglishLanguage
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
@@ -127,10 +139,123 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 ; ventana) y en src/printscreen_setup.rs. Solo se ofrece si la tarea
 ; printscreen sigue marcada; skipifsilent evita cualquier automatización en
 ; /SILENT. No escribe el ajuste de Windows ni anuncia éxito.
-Filename: "{app}\{#AppExeName}"; Parameters: "--setup-printscreen"; WorkingDir: "{app}"; Description: "Continuar con la configuración de Impr Pant (guía de Capturador)"; Tasks: printscreen; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#AppExeName}"; Parameters: "--setup-printscreen"; WorkingDir: "{app}"; Description: "{cm:RunPrintScreenSetup}"; Tasks: printscreen; Flags: postinstall nowait skipifsilent
 ; Opcional y desmarcado. Capturador solo intercepta Impr Pant mientras el
 ; proceso está abierto; tras la guía hay que abrirlo para la prueba física.
-Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "Abrir Capturador para comprobar Impr Pant"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "{cm:RunOpenApp}"; Flags: postinstall nowait skipifsilent unchecked
+
+[CustomMessages]
+; Textos propios del instalador en ambos idiomas. English es el idioma por
+; defecto; Spanish se elige en el selector. No debe haber fugas: en modo
+; inglés no se muestra español y viceversa. %n es un salto de línea.
+; Página de tareas y accesos.
+english.WindowsIntegration=Windows integration:
+spanish.WindowsIntegration=Integración con Windows:
+english.PrintScreenTask=Use Capturador as the default app for Print Screen (Capturador must be open)
+spanish.PrintScreenTask=Usar Capturador como aplicación predeterminada para Impr Pant (Capturador debe estar abierto)
+english.PrintScreenGuideShortcut=Print Screen guide
+spanish.PrintScreenGuideShortcut=Guía de Impr Pant
+english.RunPrintScreenSetup=Continue with Print Screen setup (Capturador guide)
+spanish.RunPrintScreenSetup=Continuar con la configuración de Impr Pant (guía de Capturador)
+english.RunOpenApp=Open Capturador to check Print Screen
+spanish.RunOpenApp=Abrir Capturador para comprobar Impr Pant
+; Página de consentimiento de Impr Pant.
+english.PrintScreenPageTitle=Print Screen with Capturador
+spanish.PrintScreenPageTitle=Impr Pant con Capturador
+english.PrintScreenPageSubtitle=Review this explanation before continuing. With the box checked, the installer will turn off the Windows switch that opens Snipping Tool with Print Screen for your account.
+spanish.PrintScreenPageSubtitle=Revisa esta explicación antes de continuar. Con la casilla marcada, el instalador desactivará el interruptor de Recortes para tu cuenta.
+english.PrintScreenGuideWhat=What this option does%nCapturador registers Print Screen for this Windows account only while the process is open. If you leave the Print Screen box checked, this installer turns off, for your account, the Windows switch that opens Snipping Tool with Print Screen (HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled = 0) only if the machine policy allows it. Before that it saves your current value in HKCU\Software\Capturador\PrintScreen; that backup survives deleting the app data and is not overwritten on an upgrade. On uninstall that value is restored (or removed if it did not exist) only if the current setting is still the one Capturador wrote; if you changed it yourself, it is left alone and you are warned. Capturador startup never turns Print Screen off on its own. If you uncheck the box, nothing is written. You can also change it by hand in Settings → Accessibility → Keyboard.%n%nWhen the installation finishes, you will be offered to open the Capturador guide (checked by default). That guide opens Settings only if you press “Open Accessibility” and then asks you to check the key; it does not announce success.
+spanish.PrintScreenGuideWhat=Qué hace esta opción%nCapturador registra Impr Pant para esta cuenta de Windows solo mientras el proceso está abierto. Si dejas marcada la casilla de Impr Pant, este instalador desactiva para tu cuenta el interruptor de Windows que abre Recortes con Impr Pant (HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled = 0) solo si la directiva del equipo lo permite. Antes guarda el valor que tuvieras en HKCU\Software\Capturador\PrintScreen; ese respaldo no se borra al eliminar los datos de la aplicación y no se sobrescribe en una actualización. Al desinstalar se restaura ese valor (o se elimina si no existía) solo si el ajuste actual sigue siendo el que escribió Capturador; si lo cambiaste tú, no se toca y se avisa. El arranque de Capturador no vuelve a desactivar Impr Pant por su cuenta. Si desmarcas la casilla, no se escribe nada. También puedes cambiarlo a mano en Configuración → Accesibilidad → Teclado.%n%nAl terminar, se ofrecerá abrir la guía de Capturador (marcada por defecto). Esa guía abre Configuración solo si pulsas «Abrir Accesibilidad» y después te pide comprobar la tecla; no anuncia éxito.
+english.PrintScreenGuideCheck=How to check it (the installer cannot confirm it)%n1. Finish the installation and follow the Capturador guide.%n2. Open Capturador and leave it open.%n3. Open another application and press Print Screen.%n4. The Capturador picker should appear. If Snipping Tool appears instead, the Windows switch is still on, a machine policy blocks the key, or another application is using it.%n5. Check in the Capturador panel whether the shortcut registration is accepted; if it failed, use Retry in Settings → Keyboard shortcuts.
+spanish.PrintScreenGuideCheck=Cómo comprobarlo (el instalador no puede confirmarlo)%n1. Termina la instalación y sigue la guía de Capturador.%n2. Abre Capturador y déjalo abierto.%n3. Abre otra aplicación y pulsa Impr Pant.%n4. Debe aparecer el selector de Capturador. Si aparece Recortes, el interruptor de Windows sigue activo, una directiva del equipo bloquea la tecla o hay otra aplicación usándola.%n5. Revisa en el panel de Capturador si el registro del atajo aparece aceptado; si falló, usa Reintentar en Ajustes → Atajos de teclado.
+english.PrintScreenGuideRevert=How to revert it%nClose Capturador and turn “Use Print Screen to open screen capture” back on in Settings → Accessibility → Keyboard. Capturador will not turn it off again without your approval. Uninstalling Capturador restores the previous value (or removes it if it did not exist) only if the current one is still the one Capturador wrote; if it does not match, it warns and leaves it alone. Snipping Tool is not uninstalled and Win+Shift+S is not modified.
+spanish.PrintScreenGuideRevert=Cómo revertirlo%nCierra Capturador y vuelve a activar «Usar Impr Pant para abrir la captura de pantalla» en Configuración → Accesibilidad → Teclado. Capturador no volverá a desactivarlo sin tu aprobación. Desinstalar Capturador restaura el valor anterior (o lo elimina si no existía) solo si el actual sigue siendo el escrito por Capturador; si no coincide, avisa y no lo toca. No se desinstala Recortes ni se modifica Win+Mayús+S.
+english.PrintScreenGuideFinal=If you do not want to touch Windows settings, go back to the previous page and uncheck the box.
+spanish.PrintScreenGuideFinal=Si no quieres tocar la configuración de Windows, vuelve a la página anterior y desmarca la casilla.
+; Avisos de [Code].
+english.MsgNoActiveValue=The backup record has no readable Active value; nothing is restored.
+spanish.MsgNoActiveValue=El registro de respaldo no tiene un Active legible; no se restaura nada.
+english.MsgNoWasPresent=The backup record has no WasPresent value; nothing is restored.
+spanish.MsgNoWasPresent=El registro de respaldo no tiene WasPresent; no se restaura nada.
+english.MsgIncompleteBackup=The backup is incomplete (WasPresent=1 without PreviousValue); nothing is restored.
+spanish.MsgIncompleteBackup=El respaldo está incompleto (WasPresent=1 sin PreviousValue); no se restaura nada.
+english.MsgIncompleteLegacyBackup=The old backup is incomplete (WasPresent=1 without PreviousValue); nothing is restored.
+spanish.MsgIncompleteLegacyBackup=El respaldo antiguo está incompleto (WasPresent=1 sin PreviousValue); no se restaura nada.
+english.MsgCannotReadCurrent=Could not read the current Print Screen setting; nothing has been changed.
+spanish.MsgCannotReadCurrent=No se pudo leer el ajuste actual de Impr Pant; no se ha cambiado nada.
+english.MsgRestoreFailed=Could not restore the previous Print Screen setting; the backup is kept. You can change it by hand in Settings → Accessibility → Keyboard.
+spanish.MsgRestoreFailed=No se pudo restaurar el ajuste anterior de Impr Pant; el respaldo se conserva. Puedes cambiarlo a mano en Configuración → Accesibilidad → Teclado.
+english.MsgRestoreUnverified=Could not verify the restored Print Screen setting; the backup is kept. Check Settings → Accessibility → Keyboard.
+spanish.MsgRestoreUnverified=No se pudo verificar la restauración del ajuste de Impr Pant; el respaldo se conserva. Revisa Configuración → Accesibilidad → Teclado.
+english.MsgRestoreUnexpected=The Print Screen setting did not end up as expected; the backup is kept. Check Settings → Accessibility → Keyboard.
+spanish.MsgRestoreUnexpected=El ajuste de Impr Pant no quedó como se esperaba; el respaldo se conserva. Revisa Configuración → Accesibilidad → Teclado.
+english.MsgCurrentNotOurs=The current Print Screen setting is not the one Capturador wrote, so it has not been restored. You can change it in Settings → Accessibility → Keyboard.
+spanish.MsgCurrentNotOurs=El ajuste actual de Impr Pant no es el que escribió Capturador, así que no se ha restaurado. Puedes cambiarlo en Configuración → Accesibilidad → Teclado.
+english.MsgPolicyBlocked=The machine policy “Make the Print Screen key yieldable” is disabled (MakePrintScreenKeyYieldable = 0), so your account's Print Screen setting has not been changed: Windows would still keep the key. Ask whoever administers the machine to review that policy or choose another shortcut in Capturador.
+spanish.MsgPolicyBlocked=La directiva de equipo «Hacer que la tecla Imprimir pantalla sea reasignable» está deshabilitada (MakePrintScreenKeyYieldable = 0), así que no se ha cambiado el ajuste de Impr Pant de tu cuenta: Windows seguiría reteniendo la tecla. Pide a quien administra el equipo que revise esa directiva o elige otro atajo en Capturador.
+english.MsgWriteFailed=Could not write the Print Screen setting. Check HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled or change it by hand in Settings → Accessibility → Keyboard.
+spanish.MsgWriteFailed=No se pudo escribir el ajuste de Impr Pant. Revisa HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled o cámbialo a mano en Configuración → Accesibilidad → Teclado.
+english.MsgChangedAfterWrite=The Print Screen setting changed right after it was written, so Capturador will not claim it or restore it on uninstall. Check Settings → Accessibility → Keyboard.
+spanish.MsgChangedAfterWrite=El ajuste de Impr Pant cambió justo después de escribirlo, así que Capturador no lo dará por suyo ni lo restaurará al desinstalar. Revisa Configuración → Accesibilidad → Teclado.
+english.MsgNotConfirmed=Could not confirm that the Print Screen switch stayed off. Check HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled or turn it off by hand in Settings → Accessibility → Keyboard.
+spanish.MsgNotConfirmed=No se pudo confirmar que el interruptor de Impr Pant quedara desactivado. Revisa HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled o desactívalo a mano en Configuración → Accesibilidad → Teclado.
+; Diagnóstico del log (el log de Inno es en inglés; aquí también se traduce).
+english.LogPrefix=Print Screen:
+spanish.LogPrefix=Impr Pant:
+english.LogRecordExists=a new record already exists; the old key is not migrated
+spanish.LogRecordExists=ya existe el registro nuevo; no se migra la clave antigua
+english.LogLegacyIncoherent=old key is inconsistent (WasPresent=1 without PreviousValue); not migrated
+spanish.LogLegacyIncoherent=clave antigua incoherente (WasPresent=1 sin PreviousValue); no se migra
+english.LogLegacyMigrated=old backup migrated as Origin=legacy-installer
+spanish.LogLegacyMigrated=respaldo antiguo migrado como Origin=legacy-installer
+english.LogMigrationFailed=migration failed; the old key is kept
+spanish.LogMigrationFailed=falló la migración; se conserva la clave antigua
+english.LogTaskUnchecked=task unchecked; the registry is not touched
+spanish.LogTaskUnchecked=tarea desmarcada; no se toca el registro
+english.LogPolicyBlocked=machine policy blocks it; the user value is not written
+spanish.LogPolicyBlocked=directiva de equipo bloqueante; no se escribe el valor de usuario
+english.LogAlreadyOwned=an active backup already exists; the value is not overwritten or rewritten
+spanish.LogAlreadyOwned=ya hay un respaldo activo; no se sobrescribe ni se reescribe el valor
+english.LogReadFailed=could not read the current value; nothing is written
+spanish.LogReadFailed=no se pudo leer el valor actual; no se escribe
+english.LogAlreadyZero=the value was already 0; no backup is created and nothing is written
+spanish.LogAlreadyZero=el valor ya era 0; no se crea respaldo ni se escribe
+english.LogBackupWriteFailed=could not write the backup; the user value is not written
+spanish.LogBackupWriteFailed=no se pudo escribir el respaldo; no se escribe el valor de usuario
+english.LogValueWriteFailed=writing PrintScreenKeyForSnippingEnabled failed; the backup is discarded
+spanish.LogValueWriteFailed=falló la escritura de PrintScreenKeyForSnippingEnabled; se descarta el respaldo
+english.LogApplied=PrintScreenKeyForSnippingEnabled = 0 written and confirmed
+spanish.LogApplied=PrintScreenKeyForSnippingEnabled = 0 escrito y confirmado
+english.LogRereadFailed=could not re-read the value after writing it; the backup is kept
+spanish.LogRereadFailed=no se pudo releer el valor tras escribirlo; se conserva el respaldo
+english.LogMismatch=the re-read did not return 0; the backup is marked inactive
+spanish.LogMismatch=la relectura no devolvió 0; el respaldo se marca inactivo
+english.LogBackupInactive=the backup record is inactive; nothing is restored
+spanish.LogBackupInactive=el registro de respaldo está inactivo; no se restaura nada
+english.LogNoBackup=there is no backup; nothing is restored
+spanish.LogNoBackup=no hay respaldo; no se restaura nada
+english.LogAlreadyRestored=the value was already restored; the backup is cleared without writing
+spanish.LogAlreadyRestored=el valor ya estaba restaurado; se limpia el respaldo sin escribir
+english.LogRestoreWriteFailed=restoring the previous value failed; the backup is kept
+spanish.LogRestoreWriteFailed=falló la restauración del valor previo; se conserva el respaldo
+english.LogRestoreRereadFailed=could not re-read the restored value; the backup is kept
+spanish.LogRestoreRereadFailed=no se pudo releer el valor restaurado; se conserva el respaldo
+english.LogRestored=previous value restored and verified; backup cleared
+spanish.LogRestored=valor previo restaurado y verificado; respaldo limpiado
+english.LogRestoreUnconfirmed=the re-read does not confirm the restore; the backup is kept
+spanish.LogRestoreUnconfirmed=la relectura no confirma la restauración; se conserva el respaldo
+english.LogValueMismatch=the current value is not the one Capturador wrote; it is not touched
+spanish.LogValueMismatch=el valor actual no es el escrito por Capturador; no se toca
+english.LogPolicyZero=MakePrintScreenKeyYieldable = 0; the user value was not written
+spanish.LogPolicyZero=directiva MakePrintScreenKeyYieldable = 0; no se escribió el valor de usuario
+english.LogHadBackup=there was an active backup; the user value was not rewritten
+spanish.LogHadBackup=había un respaldo activo; no se ha reescrito el valor de usuario
+english.LogNothingToChange=the value was already 0; there was nothing to change
+spanish.LogNothingToChange=el valor ya era 0; no había nada que cambiar
+english.LogConfirmed=PrintScreenKeyForSnippingEnabled = 0 confirmed after installation
+spanish.LogConfirmed=PrintScreenKeyForSnippingEnabled = 0 confirmado tras la instalación
+english.LogNotConfirmed=could not confirm PrintScreenKeyForSnippingEnabled = 0
+spanish.LogNotConfirmed=no se pudo confirmar PrintScreenKeyForSnippingEnabled = 0
 
 [Code]
 const
@@ -146,6 +271,39 @@ var
   // Resultado del intento de instalación: 'skipped', 'blocked', 'owned',
   // 'already-zero', 'applied', 'unverified', 'mismatch' o 'failed'.
   PrintScreenOutcome: String;
+
+// Texto propio en el idioma activo. %n se convierte en salto de línea por si
+// CustomMessage no lo expande ya.
+function MsgText(const MsgName: String): String;
+begin
+  Result := CustomMessage(MsgName);
+  StringChangeEx(Result, '%n', #13#10, True);
+end;
+
+function IsLanguage(const LanguageName: String): Boolean;
+begin
+  Result := CompareText(ExpandConstant('{language}'), LanguageName) = 0;
+end;
+
+function IsEnglishLanguage: Boolean;
+begin
+  Result := IsLanguage('english');
+end;
+
+function IsSpanishLanguage: Boolean;
+begin
+  Result := IsLanguage('spanish');
+end;
+
+procedure LogMessage(const Text: String);
+begin
+  Log(CustomMessage('LogPrefix') + ' ' + Text);
+end;
+
+procedure LogPS(const MsgName: String);
+begin
+  LogMessage(CustomMessage(MsgName));
+end;
 
 function IsLeapYearValue(Year: Integer): Boolean;
 begin
@@ -300,7 +458,7 @@ begin
      RegValueExists(HKCU, PrintScreenRecordSubKey, 'Active') or
      RegValueExists(HKCU, PrintScreenRecordSubKey, 'WasPresent') then
   begin
-    Log('Impr Pant: ya existe el registro nuevo; no se migra la clave antigua.');
+    LogPS('LogRecordExists');
     Exit;
   end;
   if not RegQueryDWordValue(HKCU, PrintScreenLegacySubKey, 'WasPresent', WasPresentValue) then
@@ -310,19 +468,19 @@ begin
   begin
     if not RegQueryDWordValue(HKCU, PrintScreenLegacySubKey, 'PreviousValue', PreviousValue) then
     begin
-      Log('Impr Pant: clave antigua incoherente (WasPresent=1 sin PreviousValue); no se migra.');
+      LogPS('LogLegacyIncoherent');
       Exit;
     end;
   end;
   if WritePrintScreenRecord(WasPresentValue, PreviousValue, 'legacy-installer') then
   begin
     ClearLegacyPrintScreenRecord;
-    Log('Impr Pant: respaldo antiguo migrado como Origin=legacy-installer.');
+    LogPS('LogLegacyMigrated');
   end
   else
   begin
     ClearPrintScreenRecord;
-    Log('Impr Pant: falló la migración; se conserva la clave antigua.');
+    LogPS('LogMigrationFailed');
   end;
 end;
 
@@ -333,35 +491,18 @@ end;
 
 function PrintScreenGuide: String;
 begin
-  Result :=
-    'Qué hace esta opción' + #13#10 +
-    'Capturador registra Impr Pant para esta cuenta de Windows solo mientras el proceso está abierto. ' +
-    'Si dejas marcada la casilla de Impr Pant, este instalador desactiva para tu cuenta el interruptor de Windows que abre Recortes con Impr Pant (HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled = 0) solo si la directiva del equipo lo permite. ' +
-    'Antes guarda el valor que tuvieras en HKCU\Software\Capturador\PrintScreen; ese respaldo no se borra al eliminar los datos de la aplicación y no se sobrescribe en una actualización. ' +
-    'Al desinstalar se restaura ese valor (o se elimina si no existía) solo si el ajuste actual sigue siendo el que escribió Capturador; si lo cambiaste tú, no se toca y se avisa. ' +
-    'El arranque de Capturador no vuelve a desactivar Impr Pant por su cuenta. ' +
-    'Si desmarcas la casilla, no se escribe nada. ' +
-    'También puedes cambiarlo a mano en Configuración → Accesibilidad → Teclado.' + #13#10 + #13#10 +
-    'Al terminar, se ofrecerá abrir la guía de Capturador (marcada por defecto). ' +
-    'Esa guía abre Configuración solo si pulsas «Abrir Accesibilidad» y después te pide comprobar la tecla; no anuncia éxito.' + #13#10 + #13#10 +
-    'Cómo comprobarlo (el instalador no puede confirmarlo)' + #13#10 +
-    '1. Termina la instalación y sigue la guía de Capturador.' + #13#10 +
-    '2. Abre Capturador y déjalo abierto.' + #13#10 +
-    '3. Abre otra aplicación y pulsa Impr Pant.' + #13#10 +
-    '4. Debe aparecer el selector de Capturador. Si aparece Recortes, el interruptor de Windows sigue activo, una directiva del equipo bloquea la tecla o hay otra aplicación usándola.' + #13#10 +
-    '5. Revisa en el panel de Capturador si el registro del atajo aparece aceptado; si falló, usa Reintentar en Ajustes → Atajos de teclado.' + #13#10 + #13#10 +
-    'Cómo revertirlo' + #13#10 +
-    'Cierra Capturador y vuelve a activar «Usar Impr Pant para abrir la captura de pantalla» en Configuración → Accesibilidad → Teclado. Capturador no volverá a desactivarlo sin tu aprobación. ' +
-    'Desinstalar Capturador restaura el valor anterior (o lo elimina si no existía) solo si el actual sigue siendo el escrito por Capturador; si no coincide, avisa y no lo toca. No se desinstala Recortes ni se modifica Win+Mayús+S.' + #13#10 + #13#10 +
-    'Si no quieres tocar la configuración de Windows, vuelve a la página anterior y desmarca la casilla.';
+  Result := MsgText('PrintScreenGuideWhat') + #13#10#13#10 +
+            MsgText('PrintScreenGuideCheck') + #13#10#13#10 +
+            MsgText('PrintScreenGuideRevert') + #13#10#13#10 +
+            MsgText('PrintScreenGuideFinal');
 end;
 
 procedure InitializeWizard;
 begin
   PrintScreenPage := CreateOutputMsgPage(
     wpSelectTasks,
-    'Impr Pant con Capturador',
-    'Revisa esta explicación antes de continuar. Con la casilla marcada, el instalador desactivará el interruptor de Recortes para tu cuenta.',
+    MsgText('PrintScreenPageTitle'),
+    MsgText('PrintScreenPageSubtitle'),
     PrintScreenGuide);
 end;
 
@@ -385,33 +526,33 @@ begin
   PrintScreenOutcome := 'skipped';
   if not PrintScreenTaskSelected then
   begin
-    Log('Impr Pant: tarea desmarcada; no se toca el registro.');
+    LogPS('LogTaskUnchecked');
     Exit;
   end;
   MigrateLegacyPrintScreenRecord;
   if PolicyBlocksPrintScreen then
   begin
     PrintScreenOutcome := 'blocked';
-    Log('Impr Pant: directiva de equipo bloqueante; no se escribe el valor de usuario.');
+    LogPS('LogPolicyBlocked');
     Exit;
   end;
   if PrintScreenRecordIsActive then
   begin
     PrintScreenOutcome := 'owned';
-    Log('Impr Pant: ya hay un respaldo activo; no se sobrescribe ni se reescribe el valor.');
+    LogPS('LogAlreadyOwned');
     Exit;
   end;
   if not ReadPrintScreenValue(Value, Exists) then
   begin
     PrintScreenOutcome := 'unverified';
-    Log('Impr Pant: no se pudo leer el valor actual; no se escribe.');
+    LogPS('LogReadFailed');
     Exit;
   end;
   // Si ya era 0 no hay cambio que hacer ni que restaurar: no se reclama.
   if Exists and (Value = 0) then
   begin
     PrintScreenOutcome := 'already-zero';
-    Log('Impr Pant: el valor ya era 0; no se crea respaldo ni se escribe.');
+    LogPS('LogAlreadyZero');
     Exit;
   end;
   if Exists then
@@ -422,34 +563,34 @@ begin
   begin
     ClearPrintScreenRecord;
     PrintScreenOutcome := 'failed';
-    Log('Impr Pant: no se pudo escribir el respaldo; no se escribe el valor de usuario.');
+    LogPS('LogBackupWriteFailed');
     Exit;
   end;
   if not RegWriteDWordValue(HKCU, PrintScreenKeySubKey, PrintScreenKeyName, 0) then
   begin
     ClearPrintScreenRecord;
     PrintScreenOutcome := 'failed';
-    Log('Impr Pant: falló la escritura de PrintScreenKeyForSnippingEnabled; se descarta el respaldo.');
+    LogPS('LogValueWriteFailed');
     Exit;
   end;
   ReadOk := ReadPrintScreenValue(Value, Exists);
   if ReadOk and Exists and (Value = 0) then
   begin
     PrintScreenOutcome := 'applied';
-    Log('Impr Pant: PrintScreenKeyForSnippingEnabled = 0 escrito y confirmado.');
+    LogPS('LogApplied');
   end
   else if not ReadOk then
   begin
     // Podría haberse escrito: se conserva el respaldo activo.
     PrintScreenOutcome := 'unverified';
-    Log('Impr Pant: no se pudo releer el valor tras escribirlo; se conserva el respaldo.');
+    LogPS('LogRereadFailed');
   end
   else
   begin
     RegWriteDWordValue(HKCU, PrintScreenRecordSubKey, 'Active', 0);
     RegWriteStringValue(HKCU, PrintScreenRecordSubKey, 'LastChange', 'mismatch');
     PrintScreenOutcome := 'mismatch';
-    Log('Impr Pant: la relectura no devolvió 0; el respaldo se marca inactivo.');
+    LogPS('LogMismatch');
   end;
 end;
 
@@ -457,7 +598,7 @@ end;
 // interactivo muestra el mensaje. El valor de Windows no se toca nunca aquí.
 procedure ReportPrintScreenProblem(const Message, LastChange: String; NewRecord: Boolean);
 begin
-  Log('Impr Pant: ' + Message);
+  LogMessage(Message);
   if WizardSilent then
   begin
     if NewRecord then
@@ -499,25 +640,25 @@ begin
     NewRecord := True;
     if not RegQueryDWordValue(HKCU, PrintScreenRecordSubKey, 'Active', Active) then
     begin
-      ReportPrintScreenProblem('El registro de respaldo no tiene un Active legible; no se restaura nada.', 'unreadable', True);
+      ReportPrintScreenProblem(MsgText('MsgNoActiveValue'), 'unreadable', True);
       Exit;
     end;
     if Active = 0 then
     begin
-      Log('Impr Pant: el registro de respaldo está inactivo; no se restaura nada.');
+      LogPS('LogBackupInactive');
       Exit;
     end;
     HasRecord := True;
     if not RegQueryDWordValue(HKCU, PrintScreenRecordSubKey, 'WasPresent', WasPresentValue) then
     begin
-      ReportPrintScreenProblem('El registro de respaldo no tiene WasPresent; no se restaura nada.', 'unreadable', True);
+      ReportPrintScreenProblem(MsgText('MsgNoWasPresent'), 'unreadable', True);
       Exit;
     end;
     if WasPresentValue <> 0 then
     begin
       if not RegQueryDWordValue(HKCU, PrintScreenRecordSubKey, 'PreviousValue', PreviousValue) then
       begin
-        ReportPrintScreenProblem('El respaldo está incompleto (WasPresent=1 sin PreviousValue); no se restaura nada.', 'unreadable', True);
+        ReportPrintScreenProblem(MsgText('MsgIncompleteBackup'), 'unreadable', True);
         Exit;
       end;
     end;
@@ -534,7 +675,7 @@ begin
     begin
       if not RegQueryDWordValue(HKCU, PrintScreenLegacySubKey, 'PreviousValue', PreviousValue) then
       begin
-        ReportPrintScreenProblem('El respaldo antiguo está incompleto (WasPresent=1 sin PreviousValue); no se restaura nada.', 'unreadable', False);
+        ReportPrintScreenProblem(MsgText('MsgIncompleteLegacyBackup'), 'unreadable', False);
         Exit;
       end;
     end;
@@ -542,13 +683,13 @@ begin
 
   if not HasRecord then
   begin
-    Log('Impr Pant: no hay respaldo; no se restaura nada.');
+    LogPS('LogNoBackup');
     Exit;
   end;
 
   if not ReadPrintScreenValue(Current, CurrentExists) then
   begin
-    ReportPrintScreenProblem('No se pudo leer el ajuste actual de Impr Pant; no se ha cambiado nada.', 'unreadable', NewRecord);
+    ReportPrintScreenProblem(MsgText('MsgCannotReadCurrent'), 'unreadable', NewRecord);
     Exit;
   end;
 
@@ -558,7 +699,7 @@ begin
   begin
     ClearPrintScreenRecord;
     ClearLegacyPrintScreenRecord;
-    Log('Impr Pant: el valor ya estaba restaurado; se limpia el respaldo sin escribir.');
+    LogPS('LogAlreadyRestored');
     Exit;
   end;
 
@@ -571,16 +712,16 @@ begin
       Restored := RegDeleteValue(HKCU, PrintScreenKeySubKey, PrintScreenKeyName);
     if not Restored then
     begin
-      Log('Impr Pant: falló la restauración del valor previo; se conserva el respaldo.');
+      LogPS('LogRestoreWriteFailed');
       if not WizardSilent then
-        MsgBox('No se pudo restaurar el ajuste anterior de Impr Pant; el respaldo se conserva. Puedes cambiarlo a mano en Configuración → Accesibilidad → Teclado.', mbError, MB_OK);
+        MsgBox(MsgText('MsgRestoreFailed'), mbError, MB_OK);
       Exit;
     end;
     if not ReadPrintScreenValue(Current, CurrentExists) then
     begin
-      Log('Impr Pant: no se pudo releer el valor restaurado; se conserva el respaldo.');
+      LogPS('LogRestoreRereadFailed');
       if not WizardSilent then
-        MsgBox('No se pudo verificar la restauración del ajuste de Impr Pant; el respaldo se conserva. Revisa Configuración → Accesibilidad → Teclado.', mbInformation, MB_OK);
+        MsgBox(MsgText('MsgRestoreUnverified'), mbInformation, MB_OK);
       Exit;
     end;
     if ((WasPresentValue <> 0) and CurrentExists and (Current = PreviousValue)) or
@@ -588,19 +729,19 @@ begin
     begin
       ClearPrintScreenRecord;
       ClearLegacyPrintScreenRecord;
-      Log('Impr Pant: valor previo restaurado y verificado; respaldo limpiado.');
+      LogPS('LogRestored');
     end
     else
     begin
-      Log('Impr Pant: la relectura no confirma la restauración; se conserva el respaldo.');
+      LogPS('LogRestoreUnconfirmed');
       if not WizardSilent then
-        MsgBox('El ajuste de Impr Pant no quedó como se esperaba; el respaldo se conserva. Revisa Configuración → Accesibilidad → Teclado.', mbInformation, MB_OK);
+        MsgBox(MsgText('MsgRestoreUnexpected'), mbInformation, MB_OK);
     end;
   end
   else
   begin
     // Difieren: no se toca el valor. En silencio queda constancia en el registro.
-    Log('Impr Pant: el valor actual no es el escrito por Capturador; no se toca.');
+    LogPS('LogValueMismatch');
     if WizardSilent then
     begin
       if NewRecord then
@@ -610,7 +751,7 @@ begin
       end;
     end
     else
-      MsgBox('El ajuste actual de Impr Pant no es el que escribió Capturador, así que no se ha restaurado. Puedes cambiarlo en Configuración → Accesibilidad → Teclado.', mbInformation, MB_OK);
+      MsgBox(MsgText('MsgCurrentNotOurs'), mbInformation, MB_OK);
   end;
 end;
 
@@ -623,46 +764,46 @@ begin
     Exit;
   if PrintScreenOutcome = 'blocked' then
   begin
-    Log('Impr Pant: directiva MakePrintScreenKeyYieldable = 0; no se escribió el valor de usuario.');
+    LogPS('LogPolicyZero');
     if not WizardSilent then
-      MsgBox('La directiva de equipo «Hacer que la tecla Imprimir pantalla sea reasignable» está deshabilitada (MakePrintScreenKeyYieldable = 0), así que no se ha cambiado el ajuste de Impr Pant de tu cuenta: Windows seguiría reteniendo la tecla. Pide a quien administra el equipo que revise esa directiva o elige otro atajo en Capturador.', mbInformation, MB_OK);
+      MsgBox(MsgText('MsgPolicyBlocked'), mbInformation, MB_OK);
     Exit;
   end;
   if PrintScreenOutcome = 'owned' then
   begin
-    Log('Impr Pant: había un respaldo activo; no se ha reescrito el valor de usuario.');
+    LogPS('LogHadBackup');
     Exit;
   end;
   if PrintScreenOutcome = 'already-zero' then
   begin
-    Log('Impr Pant: el valor ya era 0; no había nada que cambiar.');
+    LogPS('LogNothingToChange');
     Exit;
   end;
   if PrintScreenOutcome = 'failed' then
   begin
     if not WizardSilent then
-      MsgBox('No se pudo escribir el ajuste de Impr Pant. Revisa HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled o cámbialo a mano en Configuración → Accesibilidad → Teclado.', mbError, MB_OK);
+      MsgBox(MsgText('MsgWriteFailed'), mbError, MB_OK);
     Exit;
   end;
   if PrintScreenOutcome = 'mismatch' then
   begin
     if not WizardSilent then
-      MsgBox('El ajuste de Impr Pant cambió justo después de escribirlo, así que Capturador no lo dará por suyo ni lo restaurará al desinstalar. Revisa Configuración → Accesibilidad → Teclado.', mbInformation, MB_OK);
+      MsgBox(MsgText('MsgChangedAfterWrite'), mbInformation, MB_OK);
     Exit;
   end;
   if PrintScreenOutcome = 'unverified' then
   begin
     if not WizardSilent then
-      MsgBox('No se pudo confirmar que el interruptor de Impr Pant quedara desactivado. Revisa HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled o desactívalo a mano en Configuración → Accesibilidad → Teclado.', mbError, MB_OK);
+      MsgBox(MsgText('MsgNotConfirmed'), mbError, MB_OK);
     Exit;
   end;
   if ReadPrintScreenValue(Value, Exists) and Exists and (Value = 0) then
-    Log('Impr Pant: PrintScreenKeyForSnippingEnabled = 0 confirmado tras la instalación.')
+    LogPS('LogConfirmed')
   else
   begin
-    Log('Impr Pant: no se pudo confirmar PrintScreenKeyForSnippingEnabled = 0.');
+    LogPS('LogNotConfirmed');
     if not WizardSilent then
-      MsgBox('No se pudo confirmar que el interruptor de Impr Pant quedara desactivado. Revisa HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled o desactívalo a mano en Configuración → Accesibilidad → Teclado.', mbError, MB_OK);
+      MsgBox(MsgText('MsgNotConfirmed'), mbError, MB_OK);
   end;
 end;
 

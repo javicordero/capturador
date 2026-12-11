@@ -1,0 +1,30 @@
+﻿Capturador — Print Screen guide
+
+Capturador has been installed for your Windows account only, in:
+%LOCALAPPDATA%\Programs\Capturador
+
+What the Print Screen option does
+- While Capturador is open, it registers the Print Screen key for this account.
+- If you left the Print Screen box checked in the installer, the Windows switch that opens Snipping Tool with Print Screen was turned off for your account (HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled = 0), only if the machine policy allows it. Your previous value was saved first in HKCU\Software\Capturador\PrintScreen: that backup survives deleting %LOCALAPPDATA%\Capturador and is not overwritten on an upgrade. On uninstall it is restored, or removed if it did not exist, only if the current value is still the one Capturador wrote; if you changed it yourself, it is left alone and you are warned. If you unchecked the box, nothing was touched.
+- You can also change it by hand in Settings → Accessibility → Keyboard → "Use Print Screen to open screen capture".
+- When the installation finishes, you are offered to open the Capturador guide. That guide opens the Settings page only if you press "Open Accessibility"; if you do not, open it by hand. It does not change the switch or confirm the result.
+- Snipping Tool is not uninstalled. Win+Shift+S remains the Snipping Tool shortcut and is not modified.
+- If the machine is managed, the "Make the Print Screen key yieldable" policy (MakePrintScreenKeyYieldable) may prevent Capturador from receiving the key; whoever administers the machine must review that. The installer reads it before writing: if it is disabled, it does not change your account setting and warns you.
+- Capturador startup does not take Print Screen on its own: it only keeps or releases a change that is already its own. To take it again, check it in the installer or approve it in Capturador Settings.
+
+How to check it physically
+1. When the installer guide finishes, open Capturador from the Start menu and leave it open.
+2. Check in the panel that the Print Screen registration is accepted. If it failed, press "Retry" in Settings → Keyboard shortcuts.
+3. Open another application (for example, Notepad), leave Capturador minimized and press Print Screen.
+4. The Capturador picker should appear. If Snipping Tool appears or nothing happens, the Windows switch is still on, another application is using the key, or a policy blocks it.
+5. The installer cannot confirm this for you. Do not consider the shortcut configured until you have tested it.
+
+How to revert it
+- Close Capturador and turn "Use Print Screen to open screen capture" back on in Windows Settings → Accessibility → Keyboard. Capturador will not turn it off again without your approval.
+- Or uninstall Capturador: if the current value is still the one Capturador wrote, the switch value from before installing is restored (or removed if it did not exist) without asking; if it does not match, it is left alone and you are warned. You do not need to edit the registry by hand.
+
+Data and uninstall
+- Preferences, history and temporary clipboard PNGs live in %LOCALAPPDATA%\Capturador. Uninstalling removes the program files but does not delete that user data automatically; delete it by hand if you want to free space (with Capturador closed).
+- Uninstall: Settings → Apps → Capturador. It does not require administrator rights.
+- The startup entry (if you enabled it in Settings) is removed on uninstall only if it points exactly to this executable. No services, scheduled tasks or telemetry are created.
+- Uninstalling restores the previous value of the Windows Print Screen switch (or removes it if it did not exist) only if the current one is still the one Capturador wrote; the backup lives in HKCU\Software\Capturador\PrintScreen and survives deleting %LOCALAPPDATA%\Capturador. It does not uninstall Snipping Tool or change Win+Shift+S.
