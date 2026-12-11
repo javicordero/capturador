@@ -120,16 +120,9 @@
 //! No real windows are created by tests in this module and no test captures the
 //! screen, synthesizes input, or presses keys.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "geometría y ayudas de captura ejercitadas por las pruebas; el binario usa un subconjunto"
-    )
-)]
 use std::mem::size_of;
 
-use super::windows::{pick_window, window_screen_rect};
+use super::picker::{pick_window, window_screen_rect};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 #[cfg(test)]
 use windows_sys::Win32::Graphics::Gdi::BI_RGB;
@@ -143,21 +136,21 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
-pub use super::CaptureMode;
+pub use super::super::CaptureMode;
 
 /// Capture one `mode`, returning `Ok(None)` only for user cancellation.
 ///
 /// On success, `Region.width` / `Region.height` are unscaled physical pixels,
 /// `Region.rgba` is opaque top-down RGBA with `width * height * 4` bytes, and
 /// no source origin is added. `Region` does not contain PNG-encoded data.
-pub fn capture(mode: CaptureMode) -> Result<Option<super::Region>, String> {
+pub fn capture(mode: CaptureMode) -> Result<Option<super::super::Region>, String> {
     match mode {
         CaptureMode::Region => super::select_region(),
         CaptureMode::Window => {
             // Hard requirement, exactly as region capture: physical-pixel
             // geometry. `Err` (fail closed) instead of a DPI-virtualised
             // capture; the request cannot retrofit an aware process (D-01).
-            super::ensure_per_monitor_v2()?;
+            super::super::ensure_per_monitor_v2()?;
             let Some(hwnd) = pick_window()? else {
                 return Ok(None);
             };
@@ -168,21 +161,21 @@ pub fn capture(mode: CaptureMode) -> Result<Option<super::Region>, String> {
             // Hard requirement, exactly as region capture: physical-pixel
             // geometry. `Err` (fail closed) instead of a DPI-virtualised
             // capture; the request cannot retrofit an aware process (D-01).
-            super::ensure_per_monitor_v2()?;
+            super::super::ensure_per_monitor_v2()?;
             capture_screen_rect(monitor_rect_under_pointer()?).map(Some)
         }
         CaptureMode::Primary => {
             // Hard requirement, exactly as region capture: physical-pixel
             // geometry. `Err` (fail closed) instead of a DPI-virtualised
             // capture; the request cannot retrofit an aware process (D-01).
-            super::ensure_per_monitor_v2()?;
+            super::super::ensure_per_monitor_v2()?;
             capture_screen_rect(primary_monitor_rect()?).map(Some)
         }
         CaptureMode::Desktop => {
             // Hard requirement, exactly as region capture: physical-pixel
             // geometry. `Err` (fail closed) instead of a DPI-virtualised
             // capture; the request cannot retrofit an aware process (D-01).
-            super::ensure_per_monitor_v2()?;
+            super::super::ensure_per_monitor_v2()?;
             capture_screen_rect(virtual_desktop_rect()?).map(Some)
         }
     }
@@ -253,7 +246,7 @@ fn checked_output_dimensions(rect: ScreenRect) -> Result<(i32, i32), String> {
         .map_err(|_| format!("capture width {} exceeds i32::MAX", rect.width))?;
     let height_i32 = i32::try_from(rect.height)
         .map_err(|_| format!("capture height {} exceeds i32::MAX", rect.height))?;
-    super::check_snapshot_size(rect.width, rect.height)?;
+    super::super::check_snapshot_size(rect.width, rect.height)?;
     Ok((width_i32, height_i32))
 }
 
@@ -360,18 +353,18 @@ pub(crate) fn key_down_action(virtual_key: u32) -> KeyDecision {
 // Screen rectangles: reuse parent GDI snapshot + conversion
 // ---------------------------------------------------------------------------
 
-fn capture_screen_rect(rect: ScreenRect) -> Result<super::Region, String> {
+fn capture_screen_rect(rect: ScreenRect) -> Result<super::super::Region, String> {
     let (width_i32, height_i32) = checked_output_dimensions(rect)?;
 
-    let origin = super::PointI::new(rect.left, rect.top);
-    let monitors = super::monitor_rects();
-    let dib = super::capture_virtual_desktop(origin, rect.width, rect.height, &monitors)?;
+    let origin = super::super::PointI::new(rect.left, rect.top);
+    let monitors = super::super::monitor_rects();
+    let dib = super::super::capture_virtual_desktop(origin, rect.width, rect.height, &monitors)?;
 
     // `capture_virtual_desktop` returns exactly `rect.width × rect.height`;
     // crop the full frame through the parent's tested BGRX→opaque-RGBA path.
-    let output_rect = super::RectI::new(0, 0, width_i32, height_i32);
-    let rgba = super::crop_dib_bgra_to_rgba(&dib, output_rect)?;
-    Ok(super::Region {
+    let output_rect = super::super::RectI::new(0, 0, width_i32, height_i32);
+    let rgba = super::super::crop_dib_bgra_to_rgba(&dib, output_rect)?;
+    Ok(super::super::Region {
         width: rect.width,
         height: rect.height,
         rgba,
@@ -454,7 +447,7 @@ mod tests {
     // REG-01 / RG-02 vectors: these tests reuse the parent `capture` module's
     // single production implementation (geometry, release decision, crop and
     // monitor-hole masking) instead of re-implementing any of it here.
-    use super::super::{
+    use super::super::super::{
         Dib, Outcome, PointI, RectI, bgra_to_rgba, bitmap_info, crop_bgra_to_rgba,
         crop_dib_bgra_to_rgba, crop_rgba, drag_outcome, mask_monitor_holes, monitor_rects,
         region_from_outcome, selection_rect_client, virtual_screen_has_holes,
@@ -780,8 +773,8 @@ mod tests {
     // D-01 regression instead of executing Win32 awareness.
     #[test]
     fn t4_dpi_awareness_check_is_fail_closed_in_all_five_modes() {
-        let capture_src = production_source(include_str!("mod.rs"));
-        let overlay_src = production_source(include_str!("windows/overlay.rs"));
+        let capture_src = production_source(include_str!("../mod.rs"));
+        let overlay_src = production_source(include_str!("overlay.rs"));
         let modes_src = production_source(include_str!("modes.rs"));
 
         assert_eq!(capture_src.matches("fn ensure_per_monitor_v2(").count(), 1);
@@ -1026,13 +1019,13 @@ mod tests {
             concat!("as ", "f64"),
         ];
         for source in [
-            production_source(include_str!("mod.rs")),
-            production_source(include_str!("geometry.rs")),
-            production_source(include_str!("pixels.rs")),
+            production_source(include_str!("../mod.rs")),
+            production_source(include_str!("../geometry.rs")),
+            production_source(include_str!("../pixels.rs")),
             production_source(include_str!("modes.rs")),
-            production_source(include_str!("windows/gdi.rs")),
-            production_source(include_str!("windows/overlay.rs")),
-            production_source(include_str!("windows/picker.rs")),
+            production_source(include_str!("gdi.rs")),
+            production_source(include_str!("overlay.rs")),
+            production_source(include_str!("picker.rs")),
         ] {
             for needle in needles {
                 assert!(
@@ -1084,11 +1077,11 @@ mod tests {
     // `crop_bgra_to_rgba`, and the resulting PNG decodes to the same pixels.
     #[test]
     fn t12_single_production_crop_route_and_png_file_roundtrip() {
-        let capture_src = production_source(include_str!("mod.rs"));
-        let pixels_src = production_source(include_str!("pixels.rs"));
+        let capture_src = production_source(include_str!("../mod.rs"));
+        let pixels_src = production_source(include_str!("../pixels.rs"));
         let modes_src = production_source(include_str!("modes.rs"));
-        let overlay_src = production_source(include_str!("windows/overlay.rs"));
-        let geometry_src = production_source(include_str!("geometry.rs"));
+        let overlay_src = production_source(include_str!("overlay.rs"));
+        let geometry_src = production_source(include_str!("../geometry.rs"));
         assert_eq!(overlay_src.matches("fn crop_bgra_to_rgba(").count(), 0);
         assert_eq!(geometry_src.matches("fn crop_bgra_to_rgba(").count(), 0);
         assert_eq!(overlay_src.matches("fn crop_rgba(").count(), 0);
@@ -1109,7 +1102,9 @@ mod tests {
         assert_eq!(modes_src.matches("fn crop_bgra_to_rgba(").count(), 0);
         assert_eq!(modes_src.matches("fn crop_dib_bgra_to_rgba(").count(), 0);
         assert_eq!(
-            modes_src.matches("super::crop_dib_bgra_to_rgba(").count(),
+            modes_src
+                .matches("super::super::crop_dib_bgra_to_rgba(")
+                .count(),
             1
         );
 

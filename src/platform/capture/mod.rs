@@ -162,18 +162,30 @@ use std::ffi::c_void;
 use std::iter::once;
 use std::ptr::{null, null_mut};
 
-#[path = "modes.rs"]
-pub mod capture_modes;
-
 mod geometry;
 mod limits;
 mod pixels;
+
+#[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::gdi::*;
+#[cfg(windows)]
+#[allow(unused_imports)] // La fachada se consume desde los llamadores en el paso 9.
+pub use windows::{capture, diag_mark_external, select_region};
+// Alias temporal del módulo de modos para los llamadores que aún usan
+// `capture::capture_modes::…` (se retira en el paso 9).
+#[cfg(windows)]
+pub(crate) use windows::modes as capture_modes;
+
+#[cfg(any(test, not(windows)))]
+mod mock;
+#[cfg(not(windows))]
+pub use mock::{capture, diag_mark_external, select_region};
 
 pub(crate) use geometry::*;
 pub(crate) use limits::check_snapshot_size;
 pub(crate) use pixels::*;
-pub(crate) use windows::*;
 
 use windows_sys::Win32::Foundation::{COLORREF, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -464,6 +476,13 @@ fn region_from_outcome(outcome: Outcome, dib: &Dib) -> Result<Option<Region>, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_signatures_do_not_mention_win32_types() {
+        let _: fn(CaptureMode) -> Result<Option<Region>, String> = capture;
+        let _: fn() -> Result<Option<Region>, String> = select_region;
+        let _: fn(&'static str) = diag_mark_external;
+    }
 
     #[test]
     fn snapshot_budget_caps_extreme_virtual_bounds() {

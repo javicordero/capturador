@@ -520,6 +520,16 @@ mod tests {
     }
 
     #[test]
+    fn portable_png_encoding_works_without_a_windows_backend() {
+        let (w, h) = (5u32, 3u32);
+        let rgba = rgba_with_alpha(w, h, |_| 255);
+        let png = encode_rgba_png(&rgba, w, h);
+        let (dims, raw) = decode_rgba_png(&png);
+        assert_eq!(dims, (w, h));
+        assert_eq!(raw, rgba);
+    }
+
+    #[test]
     fn capture_png_rejects_mismatched_dimensions_and_partial_pixels() {
         let rgba = vec![9u8; 3 * 2 * 4]; // 3x2 RGBA válido
         let mut out = Vec::new();

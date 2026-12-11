@@ -1,5 +1,13 @@
 //! Selector de ventana: overlay layered, enumeración y hit-testing.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "ayudas del picker ejercitadas por las pruebas; el binario usa un subconjunto"
+    )
+)]
+
 use std::collections::HashMap;
 use std::mem::size_of;
 use std::time::{Duration, Instant};
@@ -11,14 +19,17 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC,
     HGDIOBJ, SelectObject,
 };
+#[cfg(test)]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetCursorPos, GetWindowRect, IsIconic, IsWindow, IsWindowVisible, ULW_ALPHA,
     UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect,
 };
 
+#[cfg(test)]
+use super::super::capture_modes::rect_from_exclusive;
 use super::super::capture_modes::{
-    KeyDecision, ScreenRect, key_down_action, os_error, rect_from_exclusive, virtual_desktop_rect,
+    KeyDecision, ScreenRect, key_down_action, os_error, virtual_desktop_rect,
     win_rect_from_exclusive, win_rect_is_non_empty, window_is_own_or_unknown_process,
     window_is_shell_class,
 };
