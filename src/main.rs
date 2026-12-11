@@ -1,93 +1,118 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 #![deny(unsafe_code)]
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 mod batch;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod clipboard;
-#[cfg(windows)]
+// Adaptador temporal de L2: mantiene `crate::clipboard` en Linux sin tocar la
+// serialización Win32, que sigue siendo solo de Windows.
+#[cfg(target_os = "linux")]
+#[path = "clipboard_linux.rs"]
+mod clipboard;
+#[cfg(any(windows, target_os = "linux"))]
 mod combine;
 #[cfg(test)]
 #[allow(unsafe_code)]
 mod folder_picker;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod gallery;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod history;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod history_runtime;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[allow(unsafe_code)]
 mod hotkey_host;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 mod hotkeys;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod i18n;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod icons;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod naming;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod panel_activation;
+// Hoja Windows-only: diagnóstico Win32 de clics y visibilidad. La UI la llama
+// solo bajo `cfg(windows)`; Linux no tiene equivalente y no se finge.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod panel_click_diag;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod panel_frame;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod panel_state;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod panel_theme;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod panel_thumbs;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod panel_view;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod pin;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod pin_runtime;
-// La fachada se compila en todos los SO (etapa 0 de F2); fuera de Windows usa
-// el backend `mock`, que el binario todavía no consume.
+// La fachada se compila en todos los SO (etapa 0 de F2). En Linux el binario
+// ya consume el backend real; macOS sigue con `mock` hasta F5.
 #[allow(dead_code)]
 #[allow(unsafe_code)]
 mod platform;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod preferences;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[allow(unsafe_code)]
 mod printscreen;
+// Hoja Windows-only: registro, política y entrega de Impr Pant. En Linux
+// `--setup-printscreen` solo avisa de que lo gestiona el escritorio.
 #[cfg(windows)]
 mod printscreen_setup;
 #[cfg(test)]
 mod save_flow;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod screenshots;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod settings;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod settings_texts;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod settings_view;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[allow(unsafe_code)]
 mod sound;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[allow(unsafe_code)]
 mod startup;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 #[allow(unsafe_code)]
 mod toast;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod tray_runtime;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod ui;
 
+/// Configuración de Impr Pant: es una hoja Win32 (registro, política y
+/// redistribución de la tecla). En Linux solo se avisa; no se finge soporte.
 #[cfg(windows)]
+fn run_printscreen_setup() {
+    printscreen_setup::run();
+}
+
+/// En Linux no hay equivalente a `--setup-printscreen`: la tecla la gestiona el
+/// escritorio y el atajo se registra con Rune.
+#[cfg(target_os = "linux")]
+fn run_printscreen_setup() {
+    eprintln!(
+        "--setup-printscreen solo está disponible en Windows: en Linux Impr Pant lo gestiona el escritorio."
+    );
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 fn main() {
     if std::env::args_os().any(|arg| arg == "--setup-printscreen") {
-        printscreen_setup::run();
+        run_printscreen_setup();
         return;
     }
     if let Ok(shot) = std::env::var("CAPTURADOR_SHOT") {
@@ -98,7 +123,7 @@ fn main() {
             "gallery" => rune::run(gallery::spec()),
             "pin" => rune::run(pin::spec()),
             "toast" => rune::run(toast::spec()),
-            "printscreen" => printscreen_setup::run(),
+            "printscreen" => run_printscreen_setup(),
             other => eprintln!(
                 "CAPTURADOR_SHOT desconocido: {other}. Usa panel, settings, hud, gallery, pin, toast o printscreen."
             ),
@@ -119,7 +144,8 @@ fn main() {
     ui::run();
 }
 
-#[cfg(not(windows))]
+/// macOS sigue con el backend `mock` (F5): el paso 7 del diseño no está hecho.
+#[cfg(not(any(windows, target_os = "linux")))]
 fn main() {
     eprintln!("Fase 1 solo admite Windows.");
 }
