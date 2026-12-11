@@ -1,0 +1,128 @@
+//! Cobertura de acciones de la vista de Ajustes: una clase por variante de
+//! [`SettingsAction`] para comprobar que no se pierde ninguna opción.
+//!
+//! Movido desde `settings_view.rs` sin cambios de lógica.
+
+use crate::settings::SettingsAction;
+
+// ---------------------------------------------------------------------------
+// Cobertura de acciones (prueba «no se pierde ninguna opción»)
+// ---------------------------------------------------------------------------
+
+/// Una clase por variante de [`SettingsAction`], sin sus datos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ActionClass {
+    /// Tema.
+    SetTheme,
+    /// Idioma.
+    SetLanguage,
+    /// Entrada de inicio de Windows.
+    SetStartup,
+    /// Ocultar el panel.
+    SetAutoHidePanel,
+    /// Sonido al capturar.
+    SetCaptureSound,
+    /// Atajo.
+    SetHotkey,
+    /// Restablecer valores.
+    ResetDefaults,
+    /// Actualizar el historial.
+    RefreshHistory,
+    /// Retención.
+    SetHistoryRetention,
+    /// Vista previa de borrado.
+    PreviewHistoryDelete,
+    /// Confirmar limpieza.
+    ConfirmHistoryCleanup,
+    /// Usar Capturador con Impr Pant.
+    UseCapturadorForPrintScreen,
+    /// Revertir el ajuste de Impr Pant.
+    RevertPrintScreen,
+    /// Atajo alternativo.
+    UseAlternateCaptureShortcut,
+    /// Comprobar la entrega de Impr Pant.
+    CheckPrintScreenDelivery,
+    /// Reintentar la lectura o la entrega de Impr Pant.
+    RetryPrintScreen,
+    /// Volver a tomar Impr Pant actualizando el previo.
+    RetakePrintScreen,
+    /// Descartar el respaldo de Impr Pant.
+    DiscardPrintScreenBackup,
+    /// Cerrar.
+    Close,
+}
+
+impl ActionClass {
+    /// Todas las clases, una por variante existente de [`SettingsAction`].
+    pub const ALL: [Self; 19] = [
+        Self::SetTheme,
+        Self::SetLanguage,
+        Self::SetStartup,
+        Self::SetAutoHidePanel,
+        Self::SetCaptureSound,
+        Self::SetHotkey,
+        Self::ResetDefaults,
+        Self::RefreshHistory,
+        Self::SetHistoryRetention,
+        Self::PreviewHistoryDelete,
+        Self::ConfirmHistoryCleanup,
+        Self::UseCapturadorForPrintScreen,
+        Self::RevertPrintScreen,
+        Self::UseAlternateCaptureShortcut,
+        Self::CheckPrintScreenDelivery,
+        Self::RetryPrintScreen,
+        Self::RetakePrintScreen,
+        Self::DiscardPrintScreenBackup,
+        Self::Close,
+    ];
+
+    /// Nombre de la variante (mensajes de prueba y diagnóstico).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::SetTheme => "SetTheme",
+            Self::SetLanguage => "SetLanguage",
+            Self::SetStartup => "SetStartup",
+            Self::SetAutoHidePanel => "SetAutoHidePanel",
+            Self::SetCaptureSound => "SetCaptureSound",
+            Self::SetHotkey => "SetHotkey",
+            Self::ResetDefaults => "ResetDefaults",
+            Self::RefreshHistory => "RefreshHistory",
+            Self::SetHistoryRetention => "SetHistoryRetention",
+            Self::PreviewHistoryDelete => "PreviewHistoryDelete",
+            Self::ConfirmHistoryCleanup => "ConfirmHistoryCleanup",
+            Self::UseCapturadorForPrintScreen => "UseCapturadorForPrintScreen",
+            Self::RevertPrintScreen => "RevertPrintScreen",
+            Self::UseAlternateCaptureShortcut => "UseAlternateCaptureShortcut",
+            Self::CheckPrintScreenDelivery => "CheckPrintScreenDelivery",
+            Self::RetryPrintScreen => "RetryPrintScreen",
+            Self::RetakePrintScreen => "RetakePrintScreen",
+            Self::DiscardPrintScreenBackup => "DiscardPrintScreenBackup",
+            Self::Close => "Close",
+        }
+    }
+}
+
+/// Clase de una acción, sin sus datos.
+pub fn action_class(action: &SettingsAction) -> ActionClass {
+    match action {
+        SettingsAction::SetTheme(_) => ActionClass::SetTheme,
+        SettingsAction::SetLanguage(_) => ActionClass::SetLanguage,
+        SettingsAction::SetStartup(_) => ActionClass::SetStartup,
+        SettingsAction::SetAutoHidePanel(_) => ActionClass::SetAutoHidePanel,
+        SettingsAction::SetCaptureSound(_) => ActionClass::SetCaptureSound,
+        SettingsAction::SetHotkey { .. } => ActionClass::SetHotkey,
+        SettingsAction::ResetDefaults => ActionClass::ResetDefaults,
+        SettingsAction::RefreshHistory => ActionClass::RefreshHistory,
+        SettingsAction::SetHistoryRetention(_) => ActionClass::SetHistoryRetention,
+        SettingsAction::PreviewHistoryDelete(_) => ActionClass::PreviewHistoryDelete,
+        SettingsAction::ConfirmHistoryCleanup => ActionClass::ConfirmHistoryCleanup,
+        SettingsAction::UseCapturadorForPrintScreen => ActionClass::UseCapturadorForPrintScreen,
+        SettingsAction::RevertPrintScreen => ActionClass::RevertPrintScreen,
+        SettingsAction::UseAlternateCaptureShortcut => ActionClass::UseAlternateCaptureShortcut,
+        SettingsAction::CheckPrintScreenDelivery => ActionClass::CheckPrintScreenDelivery,
+        SettingsAction::RetryPrintScreen => ActionClass::RetryPrintScreen,
+        SettingsAction::RetakePrintScreen => ActionClass::RetakePrintScreen,
+        SettingsAction::DiscardPrintScreenBackup => ActionClass::DiscardPrintScreenBackup,
+        SettingsAction::Close => ActionClass::Close,
+    }
+}
