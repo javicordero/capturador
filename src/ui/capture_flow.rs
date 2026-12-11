@@ -27,6 +27,27 @@ pub(super) fn capture_refusal(
         None
     }
 }
+
+/// Qué ventanas ocultas por la captura pueden mostrarse de nuevo al terminar.
+///
+/// Es la única política de restauración para éxito, error, cancelación y
+/// pánico: el panel solo vuelve si su intención sigue siendo visible (nunca
+/// tras el cierre del usuario); el HUD de sesión solo con sesión activa; el
+/// resto (galería, HUD, pines) siempre. El foco no lo decide esto:
+/// `restore_if` solo reactiva una ventana si el usuario no cambió de
+/// aplicación durante la selección.
+pub(super) fn restore_permitted(
+    key: &str,
+    panel: &crate::panel_state::PanelState,
+    in_session: bool,
+) -> bool {
+    match key {
+        "panel" => panel.is_visible() && !panel.was_hidden_by_user(),
+        "session" => in_session,
+        _ => true,
+    }
+}
+
 /// Gracia entre el fin del worker de captura y la recuperación de su ranura.
 ///
 /// Cubre la carrera normal: el worker termina, su actualización de fin ya está
@@ -219,21 +240,21 @@ impl State {
             .spawn(move || {
                 let _worker = CaptureWorker(liveness);
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let result = platform::sync_compositor()
-                        .inspect(|()| crate::platform::capture::diag_mark_external("t_flush_done"))
-                        .and_then(|()| capture(mode));
+                    // `hide_windows` ya ocultó todas las ventanas propias y
+                    // confirmó una sola composición antes de llegar aquí: la
+                    // captura no puede verlas y no hace falta otra espera.
+                    let result = capture(mode);
                     // Restore surfaces before PNG/clipboard work; the snapshot no longer needs them hidden.
                     handle.update(move |s, _| {
                         if s.capture_generation != generation {
                             return;
                         }
-                        restore_after_capture.restore_if(|window| match window.key() {
-                            "panel" => {
-                                s.panel_visibility.is_visible()
-                                    && !s.panel_visibility.was_hidden_by_user()
-                            }
-                            "session" => s.batch.in_session(),
-                            _ => true,
+                        restore_after_capture.restore_if(|window| {
+                            restore_permitted(
+                                window.key(),
+                                &s.panel_visibility,
+                                s.batch.in_session(),
+                            )
                         });
                     });
                     result.and_then(|selected| {
@@ -301,13 +322,12 @@ impl State {
                         if s.capture_generation != generation {
                             return;
                         }
-                        restore_on_panic.restore_if(|window| match window.key() {
-                            "panel" => {
-                                s.panel_visibility.is_visible()
-                                    && !s.panel_visibility.was_hidden_by_user()
-                            }
-                            "session" => s.batch.in_session(),
-                            _ => true,
+                        restore_on_panic.restore_if(|window| {
+                            restore_permitted(
+                                window.key(),
+                                &s.panel_visibility,
+                                s.batch.in_session(),
+                            )
                         });
                         s.capture_run = None;
                         s.busy = false;
@@ -326,6 +346,47 @@ impl State {
                 "message.selector_start_failed",
                 &[("error", &e.to_string())],
             )));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panel_state::{Event, PanelState, Reason};
+
+    #[test]
+    fn a_visible_panel_is_restored_even_outside_a_session() {
+        assert!(restore_permitted("panel", &PanelState::new(true), false));
+    }
+
+    #[test]
+    fn a_panel_closed_by_the_user_is_never_restored() {
+        let mut panel = PanelState::new(true);
+        panel.apply(Event::HideRequested(Reason::CloseButton));
+        assert!(!restore_permitted("panel", &panel, true));
+    }
+
+    #[test]
+    fn a_panel_hidden_by_auto_hide_stays_hidden() {
+        let mut panel = PanelState::new(true);
+        panel.set_auto_hide(true);
+        panel.apply(Event::FocusLost);
+        assert!(!restore_permitted("panel", &panel, true));
+    }
+
+    #[test]
+    fn the_session_hud_returns_only_with_an_active_session() {
+        let panel = PanelState::new(true);
+        assert!(restore_permitted("session", &panel, true));
+        assert!(!restore_permitted("session", &panel, false));
+    }
+
+    #[test]
+    fn gallery_hud_and_pins_always_return() {
+        let panel = PanelState::new(false);
+        for key in ["gallery", "hud", "pin"] {
+            assert!(restore_permitted(key, &panel, false), "{key}");
         }
     }
 }

@@ -92,9 +92,9 @@ pub struct CivilTime {
 
 /// Host nativo que oculta y vuelve a mostrar ventanas para una captura.
 ///
-/// El motor [`CaptureVisibility`] es portable; cada backend aporta solo estas
-/// tres operaciones sobre su propio tipo de ventana. `Window` nunca cruza la
-/// fachada: es el `HWND` envuelto de Windows, un XID o un `NSWindow`.
+/// El motor [`CaptureVisibility`] es portable; cada backend aporta las
+/// operaciones nativas sobre su propio tipo de ventana. `Window` nunca cruza
+/// la fachada: es el `HWND` envuelto de Windows, un XID o un `NSWindow`.
 pub trait CaptureHost {
     /// Ventana del backend.
     type Window: Clone;
@@ -118,6 +118,19 @@ pub trait CaptureHost {
     ///
     /// Devuelve si se mostró y, cuando se pidió foco, si lo consiguió.
     fn show(&self, window: &Self::Window, focus: bool) -> bool;
+
+    /// Espera una sola vez a que el compositor confirme lo ocultado.
+    ///
+    /// El motor la llama exactamente una vez después de la última ocultación
+    /// con éxito, nunca por ventana: ocultar N ventanas cuesta una espera, no
+    /// N. Debe ejecutarse en el hilo de UI, como [`Self::hide`].
+    ///
+    /// Por defecto delega en el `sync_compositor` de la plataforma (no-op en
+    /// el mock, round-trip X11 en Linux), para que ningún backend pierda la
+    /// garantía que ya tenía antes de capturar.
+    fn sync_compositor(&self) -> Result<(), String> {
+        crate::platform::sync_compositor()
+    }
 }
 
 /// Ventanas propias ocultas durante una captura, con su estado de foco.
@@ -130,6 +143,10 @@ pub trait CaptureHost {
 ///   ocultación y no la elección del usuario.
 /// - Las ventanas se ocultan en orden; si una falla, se revierte lo ya
 ///   ocultado (en orden inverso) y se propaga el error.
+/// - Tras la última ocultación se espera **una sola** confirmación del
+///   compositor ([`CaptureHost::sync_compositor`]), no una por ventana. Si la
+///   espera falla, también se revierte: sin fotograma confirmado la
+///   instantánea podría incluir una ventana propia a medio ocultar.
 /// - Al restaurar se vuelve a muestrear el foco: solo se devuelve el primer
 ///   plano si sigue siendo el de antes de ocultar (o el que quedó al
 ///   ocultarlas). Si el usuario cambió de aplicación durante la selección,
@@ -187,6 +204,14 @@ impl<H: CaptureHost> CaptureVisibility<H> {
                     return Err(error);
                 }
             }
+        }
+        // Una sola espera para todo el lote: todas las ventanas ya están
+        // ocultas y el compositor confirma un único fotograma sin ellas.
+        if !visibility.hidden.is_empty()
+            && let Err(error) = visibility.host.sync_compositor()
+        {
+            visibility.roll_back();
+            return Err(error);
         }
         visibility.settled_foreground = visibility.host.foreground();
         Ok(visibility)

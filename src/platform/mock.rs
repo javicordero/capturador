@@ -268,6 +268,11 @@ impl super::api::CaptureHost for MockCaptureHost {
     fn show(&self, _window: &rune::WindowHandle, _focus: bool) -> bool {
         true
     }
+
+    fn sync_compositor(&self) -> Result<(), String> {
+        // No hay compositor que esperar en el mock.
+        Ok(())
+    }
 }
 
 /// Ventanas propias ocultadas antes de una captura en el mock.
@@ -300,6 +305,8 @@ pub enum FakeHide {
 pub enum FakeCall {
     Hide(u32),
     Show { window: u32, focus: bool },
+    /// Espera de composición (una por lote, tras la última ocultación).
+    Sync,
 }
 
 #[cfg(test)]
@@ -309,6 +316,7 @@ struct FakeState {
     settled: isize,
     pending: std::collections::VecDeque<FakeHide>,
     focus_granted: bool,
+    sync_fails: bool,
     calls: Vec<FakeCall>,
 }
 
@@ -348,6 +356,12 @@ impl FakeCaptureHost {
     /// Hace que el sistema rechace el foco al mostrar.
     pub fn refuse_focus(self) -> Self {
         self.state.borrow_mut().focus_granted = false;
+        self
+    }
+
+    /// Hace que falle la espera de composición.
+    pub fn fail_sync(self) -> Self {
+        self.state.borrow_mut().sync_fails = true;
         self
     }
 
@@ -396,6 +410,16 @@ impl super::api::CaptureHost for FakeCaptureHost {
             focus,
         });
         !focus || state.focus_granted
+    }
+
+    fn sync_compositor(&self) -> Result<(), String> {
+        let mut state = self.state.borrow_mut();
+        state.calls.push(FakeCall::Sync);
+        if state.sync_fails {
+            Err("fallo de sincronización simulado".into())
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -510,7 +534,12 @@ mod tests {
         let visibility = Visibility::hide_windows_with(host.clone(), [&a, &b, &c]).unwrap();
         assert_eq!(
             host.calls(),
-            vec![FakeCall::Hide(1), FakeCall::Hide(2), FakeCall::Hide(3)]
+            vec![
+                FakeCall::Hide(1),
+                FakeCall::Hide(2),
+                FakeCall::Hide(3),
+                FakeCall::Sync
+            ]
         );
         assert!(visibility.restore());
         assert_eq!(
@@ -519,6 +548,7 @@ mod tests {
                 FakeCall::Hide(1),
                 FakeCall::Hide(2),
                 FakeCall::Hide(3),
+                FakeCall::Sync,
                 FakeCall::Show {
                     window: 3,
                     focus: false
@@ -570,11 +600,149 @@ mod tests {
             vec![
                 FakeCall::Hide(1),
                 FakeCall::Hide(2),
+                FakeCall::Sync,
                 FakeCall::Show {
                     window: 2,
                     focus: false
                 },
             ]
+        );
+    }
+
+    /// El lote entero se oculta antes de la única espera de composición.
+    #[test]
+    fn capture_visibility_waits_exactly_once_after_hiding_every_window() {
+        let host = FakeCaptureHost::new(10, 20).plan([
+            FakeHide::Hidden { focused: false },
+            FakeHide::Hidden { focused: false },
+            FakeHide::Hidden { focused: false },
+        ]);
+        let (a, b, c) = (window(1), window(2), window(3));
+        let _visibility = Visibility::hide_windows_with(host.clone(), [&a, &b, &c]).unwrap();
+        let calls = host.calls();
+        assert_eq!(
+            calls,
+            vec![
+                FakeCall::Hide(1),
+                FakeCall::Hide(2),
+                FakeCall::Hide(3),
+                FakeCall::Sync
+            ],
+            "todas las ocultaciones van antes de la espera"
+        );
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|call| matches!(call, FakeCall::Sync))
+                .count(),
+            1,
+            "una sola espera para todo el lote"
+        );
+    }
+
+    /// Sin ventanas ocultas no hay nada que confirmar: cero esperas.
+    #[test]
+    fn capture_visibility_does_not_wait_when_nothing_was_hidden() {
+        let host = FakeCaptureHost::new(10, 10).plan([FakeHide::Closed, FakeHide::Closed]);
+        let (a, b) = (window(1), window(2));
+        let _visibility = Visibility::hide_windows_with(host.clone(), [&a, &b]).unwrap();
+        assert_eq!(host.calls(), vec![FakeCall::Hide(1), FakeCall::Hide(2)]);
+    }
+
+    /// Si el compositor no confirma el fotograma, las ventanas vuelven a su
+    /// sitio (con el foco que tenían) y la captura no sigue.
+    #[test]
+    fn capture_visibility_rolls_back_when_the_composition_wait_fails() {
+        let host = FakeCaptureHost::new(10, 20)
+            .plan([
+                FakeHide::Hidden { focused: true },
+                FakeHide::Hidden { focused: false },
+            ])
+            .fail_sync();
+        let (a, b) = (window(1), window(2));
+        let error = Visibility::hide_windows_with(host.clone(), [&a, &b])
+            .err()
+            .expect("la espera debía fallar");
+        assert_eq!(error, "fallo de sincronización simulado");
+        assert_eq!(
+            host.calls(),
+            vec![
+                FakeCall::Hide(1),
+                FakeCall::Hide(2),
+                FakeCall::Sync,
+                FakeCall::Show {
+                    window: 2,
+                    focus: false
+                },
+                FakeCall::Show {
+                    window: 1,
+                    focus: true
+                },
+            ]
+        );
+    }
+
+    /// Camino de error de la captura: capture_flow restaura en el mismo
+    /// handle.update que en éxito y cancelación.
+    #[test]
+    fn capture_visibility_restores_every_window_after_a_capture_error() {
+        let host = FakeCaptureHost::new(10, 20).plan([
+            FakeHide::Hidden { focused: false },
+            FakeHide::Hidden { focused: false },
+        ]);
+        let (a, b) = (window(1), window(2));
+        let visibility = Visibility::hide_windows_with(host.clone(), [&a, &b]).unwrap();
+        assert!(visibility.restore());
+        let shown: Vec<_> = host
+            .calls()
+            .into_iter()
+            .filter(|call| matches!(call, FakeCall::Show { .. }))
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                FakeCall::Show {
+                    window: 2,
+                    focus: false
+                },
+                FakeCall::Show {
+                    window: 1,
+                    focus: false
+                },
+            ]
+        );
+    }
+
+    /// Camino de cancelación: el usuario cambió de aplicación mientras
+    /// seleccionaba, así que las ventanas vuelven visibles sin robar foco.
+    #[test]
+    fn capture_visibility_restores_after_cancellation_without_stealing_focus() {
+        let host = FakeCaptureHost::new(10, 20).plan([
+            FakeHide::Hidden { focused: true },
+            FakeHide::Hidden { focused: false },
+        ]);
+        let (a, b) = (window(1), window(2));
+        let visibility = Visibility::hide_windows_with(host.clone(), [&a, &b]).unwrap();
+        host.set_foreground(99);
+        assert!(visibility.restore());
+        let shown: Vec<_> = host
+            .calls()
+            .into_iter()
+            .filter(|call| matches!(call, FakeCall::Show { .. }))
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                FakeCall::Show {
+                    window: 2,
+                    focus: false
+                },
+                FakeCall::Show {
+                    window: 1,
+                    focus: false
+                },
+            ],
+            "se muestran sin activarse"
         );
     }
 

@@ -5,7 +5,7 @@ use std::ptr::null_mut;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     Graphics::{
-        Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmFlush, DwmSetWindowAttribute},
+        Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute},
         Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow},
     },
     System::Threading::GetCurrentProcessId,
@@ -38,9 +38,10 @@ fn set_transitions_disabled(hwnd: HWND, disabled: bool) {
 ///
 /// `ShowWindow(SW_HIDE)` alone is not enough: DWM fades a captioned window out over several
 /// frames, and `IsWindowVisible` reports the hide before DWM has stopped composing it. Turning
-/// the window's transitions off first, then waiting for a composed frame with `DwmFlush`, keeps
-/// the old frame off the screen. This is not an absolute DWM guarantee (see
-/// [`set_transitions_disabled`]); `sync_compositor` before the grab adds another composed frame.
+/// the window's transitions off first drops it in one frame; the single `DwmFlush` for the whole
+/// batch happens afterwards in [`WindowsCaptureHost::sync_compositor`], not here, so hiding N
+/// windows costs one composition wait instead of N. This is not an absolute DWM guarantee (see
+/// [`set_transitions_disabled`]).
 ///
 /// `Ok(None)` means there was nothing on screen to hide: the window is already hidden, minimized
 /// or closed. A closed window is skipped instead of failing the whole capture; a live window that
@@ -59,9 +60,6 @@ fn hide(window: &WindowHandle) -> Result<Option<bool>, String> {
             let focused = GetForegroundWindow() == hwnd;
             set_transitions_disabled(hwnd, true);
             ShowWindow(hwnd, SW_HIDE);
-            // Returns once DWM has composed a frame without this window: it blocks for up to one
-            // refresh, and only while a window is actually being hidden.
-            DwmFlush();
             set_transitions_disabled(hwnd, false);
             if IsWindowVisible(hwnd) != 0 {
                 return Err("No se pudo excluir una ventana propia de la captura".into());
@@ -170,6 +168,19 @@ impl crate::platform::api::CaptureHost for WindowsCaptureHost {
 
     fn show(&self, window: &WindowHandle, focus: bool) -> bool {
         show(window, focus)
+    }
+
+    /// Única espera de composición de una captura: una por lote, no por
+    /// ventana.
+    ///
+    /// Emite marcas opt-in (`CAPTURADOR_DIAG=1`) alrededor del `DwmFlush`
+    /// para poder separar en ejecución real el coste de ocultar del de
+    /// esperar; con la sonda apagada son un test de un flag cacheado.
+    fn sync_compositor(&self) -> Result<(), String> {
+        crate::platform::capture::diag_mark_external("t_flush_start");
+        let result = super::frame::sync_compositor();
+        crate::platform::capture::diag_mark_external("t_flush_done");
+        result
     }
 }
 
