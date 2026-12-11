@@ -77,13 +77,33 @@ Once built, Capturador runs fully offline.
 
 ## Platform support
 
-The interface is built with Rune. Capture and desktop integration are implemented per platform. Windows is the only supported platform today; Linux and macOS support is in progress. On macOS and Linux the binary does not open an interface yet.
+The interface is built with Rune. Capture and desktop integration are implemented per platform. Windows is the only supported platform today; Linux and macOS support is in progress. On macOS the binary does not open an interface yet. On Linux the interface is wired to start, but screen capture is not available yet and nothing has been validated on real Linux hardware.
 
 | Platform | Status | Notes |
 | --- | --- | --- |
-| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (912 automated tests). Manual checks and Windows 10 remain pending. |
+| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (956 automated tests). Manual checks and Windows 10 remain pending. |
 | macOS | In progress | Design and early port work only; no capture, clipboard, tray or shortcut integration yet. The binary only reports that Windows is required; it opens no interface. |
-| Linux | In progress | Design and early port work only; no capture, clipboard, tray or shortcut integration yet. The binary only reports that Windows is required; it opens no interface. |
+| Linux | In progress | Early port: the app shell type-checks for Linux and is wired to start (X11 first); screen capture is not implemented yet. Not validated on real Linux hardware. |
+
+## Building and running on Linux
+
+Linux support is in progress and has not been validated yet; Windows remains the only supported platform. On Debian/Ubuntu:
+
+```bash
+sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev \
+  libdbus-1-dev libvulkan1 mesa-vulkan-drivers libfontconfig1-dev \
+  xdg-desktop-portal xdg-desktop-portal-gtk zenity xvfb dbus-x11
+```
+
+Then, preferably in an X11 session:
+
+```bash
+cargo build --locked
+cargo test --locked
+cargo run --locked
+```
+
+Linux screen capture is still being ported, and Print Screen is managed by the desktop. The full requirements, test expectations and manual checklist are in [docs/linux-validacion.md](docs/linux-validacion.md) (in Spanish).
 
 ## Shortcuts
 

@@ -1,0 +1,501 @@
+# Validación de Capturador en Linux
+
+- **Fecha:** 2026-12-11
+- **Alcance:** cómo compilar, probar y validar Capturador en un Linux real.
+- **Estado:** el port está en curso. **Windows sigue siendo la única plataforma
+  soportada**; Linux compila y está pendiente de validación. Esta guía no
+  promete soporte completo ni fechas.
+
+Nada de lo que describe esta guía se ha validado todavía en Linux: la primera
+pasada en un Linux real la haces tú. Si algo no coincide, es información útil:
+repórtalo con la plantilla de la sección 6.
+
+## 1. Qué está verificado y qué no
+
+| Área | Estado | Evidencia |
+|---|---|---|
+| Suite en Windows | Verificada | `cargo test --locked`: **956 passed, 0 failed, 3 ignored** (2026-12-11). |
+| Type-check en Linux | Verificado | `cargo check` para `x86_64-unknown-linux-gnu` pasa en el entorno de desarrollo con shims. Es una comprobación de **tipos**: no ejecuta la app ni las pruebas. |
+| Ejecución en Linux | **Sin verificar** | Nadie del proyecto la ha ejecutado todavía en Linux. |
+| Captura de pantalla en Linux | **No implementada en este árbol** | `platform::capture` usa el backend `mock` fuera de Windows: devuelve un `Err` explícito («La captura de pantalla todavía no está disponible en esta plataforma.»), nunca una captura falsa. |
+| Autoarranque XDG | **Pendiente de conectar** | `startup.rs` sigue hablando del registro `Run` de Windows; en Linux la fachada devuelve `Unsupported`. |
+| Rutas de datos (preferencias, lote, historial) | **Parcial** | `platform::paths` ya resuelve XDG, pero preferencias, lote e historial todavía calculan su ruta desde `%LOCALAPPDATA%`. Sin esa variable en Linux, no cargan ni guardan. Es un pendiente del port. |
+| Panel, Ajustes, bandeja, diálogos, atajos, portapapeles, instancia única | Implementados sobre Rune en el backend Linux | Compilan en el type-check; **sin validar en ejecución**. |
+
+Leyenda útil para el resto de la guía:
+
+- **Probable hoy:** la UI y los servicios que ya existen por Rune (sección 4.1).
+- **Depende de la captura Linux:** hoy se espera un error explícito; anótalo
+  como pendiente, no como fallo de esta guía (sección 4.2).
+- **Pendiente de conectar:** autoarranque XDG y rutas XDG completas.
+
+## 2. Requisitos
+
+### 2.1 Toolchain
+
+- **rustup con `stable`** y soporte de edición 2024. El repositorio fija
+  `stable` en `rust-toolchain.toml`; el target nativo
+  (`x86_64-unknown-linux-gnu` en un PC normal) ya es el de la máquina.
+- **Git**: Rune se consume como dependencia Git; la primera compilación lo
+  descarga del repositorio.
+- Un compilador C (`cc`) y `make`: varias dependencias (por ejemplo `psm` y
+  `blake3`) tienen build scripts en C. Sin él, el check cruzado se detiene en
+  `psm` antes de llegar al crate.
+
+```bash
+rustup toolchain install stable
+rustup default stable
+rustup target add x86_64-unknown-linux-gnu   # normalmente ya instalado
+rustc --version
+cargo --version
+git --version
+```
+
+### 2.2 Paquetes del sistema (Debian/Ubuntu)
+
+```bash
+sudo apt update
+sudo apt install -y \
+  build-essential pkg-config git \
+  libxkbcommon-dev libwayland-dev libdbus-1-dev \
+  libvulkan1 mesa-vulkan-drivers libfontconfig1-dev \
+  xdg-desktop-portal xdg-desktop-portal-gtk zenity \
+  xvfb dbus-x11
+```
+
+Qué es seguro y qué hay que ajustar:
+
+| Paquete | Para qué | Confianza |
+|---|---|---|
+| `build-essential` | Compilador C y `make` para `psm`/`blake3`. | **Confirmado**: sin `cc` el check cruzado falla en `psm`. |
+| `git` | Dependencia Git de Rune. | **Confirmado** (lo pide el README). |
+| `libxkbcommon-dev`, `libwayland-dev` | Cabeceras para compilar; en runtime Rune carga `libxkbcommon.so.0` y `libwayland-client.so.0` con `dlopen`. | **Confirmado por CI de Rune** (los instala para sus pruebas). |
+| `libvulkan1`, `mesa-vulkan-drivers` | Vulkan; lavapipe para render software/headless. | **Confirmado por CI de Rune**. |
+| `xdg-desktop-portal` + backend | FileChooser (guardado) y GlobalShortcuts (Wayland). | **Confirmado por el informe de Rune**. |
+| `zenity` (o `kdialog`) | `MessageDialog` del sistema (avisos, error de instancia única). | **Confirmado por el informe de Rune**. |
+| `libdbus-1-dev` | D-Bus de sesión para bandeja SNI, portal, tema. | **Probar y ajustar**: zbus es Rust puro; puede no ser necesaria para compilar, pero esta guía la instala por si un build script la pide. |
+| `libfontconfig1-dev` | Fuentes del sistema. | **Probar y ajustar**: instálala si el enlace o un build script la pide. |
+| `libxkbcommon-x11-0` | xkbcommon sobre X11 (útil con Xvfb). | **Probar y ajustar** (suele entrar como dependencia). |
+| `xvfb` | Servidor X virtual para pruebas de ventana X11. | **Solo pruebas**. |
+| `dbus-x11` | `dbus-launch` y utilidades X11 de D-Bus para pruebas aisladas (`dbus-run-session` viene con `dbus`). | **Solo pruebas**. |
+
+En runtime hacen falta además un servidor X11 (o XWayland), D-Bus de sesión,
+un host de bandeja StatusNotifier (KDE, waybar, XFCE, la mayoría de barras;
+GNOME necesita una extensión) y, para overlays Wayland de pleno derecho, un
+compositor con `zwlr_layer_shell_v1` (GNOME no lo trae).
+
+### 2.3 Equivalencia Fedora/Arch (orientativa)
+
+Los nombres cambian entre distribuciones y versiones; confírmalos con
+`dnf search` / `pacman -Ss` antes de instalarlos. No están verificados en esta
+máquina.
+
+```bash
+# Fedora (orientativo)
+sudo dnf install gcc gcc-c++ make pkgconf-pkg-config git \
+  libxkbcommon-devel wayland-devel dbus-devel vulkan-loader mesa-vulkan-drivers \
+  fontconfig-devel xdg-desktop-portal xdg-desktop-portal-gtk zenity \
+  xorg-x11-server-Xvfb dbus-x11
+
+# Arch (orientativo)
+sudo pacman -S --needed base-devel pkgconf git libxkbcommon wayland dbus \
+  vulkan-icd-loader mesa fontconfig xdg-desktop-portal xdg-desktop-portal-gtk \
+  zenity xorg-server-xvfb
+```
+
+Para Vulkan en Arch el driver depende de la GPU (`vulkan-radeon`,
+`vulkan-intel`, NVIDIA propietario…); lavapipe suele venir en un paquete
+aparte de Mesa. Instala el ICD que corresponda a tu equipo.
+
+### 2.4 Comprobar el entorno
+
+```bash
+echo "$XDG_SESSION_TYPE $XDG_CURRENT_DESKTOP $WAYLAND_DISPLAY $DISPLAY"
+xrandr --query
+xrandr --listmonitors        # si RandR está disponible
+```
+
+Si quieres comprobar Vulkan (opcional, paquete `vulkan-tools`):
+
+```bash
+vulkaninfo --summary
+```
+
+Sin Vulkan, Rune puede caer a su pintor de CPU para ventanas opacas, pero el
+render headless de las pruebas puede fallar: instala `mesa-vulkan-drivers`.
+
+## 3. Compilar y probar
+
+### 3.1 Compilar
+
+```bash
+git clone https://github.com/javicordero/capturador.git
+cd capturador
+cargo build --locked
+```
+
+`--locked` usa el `Cargo.lock` del repositorio. La primera compilación descarga
+Rune y sus dependencias; después funciona sin conexión. Para un binario
+optimizado:
+
+```bash
+cargo build --release --locked
+./target/release/capturador
+```
+
+### 3.2 Pruebas
+
+```bash
+cargo test --locked
+cargo check --locked --tests
+```
+
+En una máquina sin pantalla (CI o servidor) o para aislar la sesión D-Bus:
+
+```bash
+dbus-run-session -- xvfb-run -a cargo test --locked
+```
+
+Qué se espera en Linux:
+
+- **Corren las pruebas puras**: geometría de captura, píxeles, límites de
+  memoria, rutas XDG, detección de sesión X11/Wayland, idioma desde el locale,
+  nombres con hora local, capacidades declaradas de Linux y geometría de
+  ventana redondeada.
+- **Corren las pruebas de fachada con `mock`**: paridad del contrato de
+  plataforma, backend de captura mock (error explícito, nunca cancelación),
+  visibilidad de captura portable.
+- **No compilan los módulos Windows-only**: la captura Win32
+  (`capture/windows/*`, DIB, overlay, picker), la serialización Win32 del
+  portapapeles, `panel_click_diag`, `panel_frame` y `printscreen_setup`.
+- **El número de pruebas no será el de Windows** (956): no compares cifras. No
+  hay una cifra Linux verificada todavía. Las 3 pruebas `#[ignore]` de Windows
+  son sondas opt-in; en Linux la lista puede ser distinta.
+- **Si una prueba necesita un servidor X real** y no está marcada
+  `#[ignore]`, ejecútala bajo `xvfb-run` antes de darla por fallida.
+
+### 3.3 Cómo interpretar un fallo
+
+| Síntoma | Lectura probable |
+|---|---|
+| Falla al compilar en `psm`, `blake3` o similar, «failed to find tool cc» | Falta el compilador C (`build-essential`). |
+| Falla al enlazar o al cargar `libxkbcommon.so.0` / `libwayland-client.so.0` | Faltan las librerías de runtime (instala los `-dev` correspondientes). |
+| Falla una prueba pura (geometría, píxeles, rutas, sesión) | Es un fallo real del port: repórtalo. |
+| Falla una prueba que abre una ventana o usa X11 | Prueba primero con `xvfb-run -a` y `dbus-run-session`; si sigue, es un fallo de integración. |
+| Error de compilación en un módulo claramente Windows-only | Hueco del port de pruebas: repórtalo con el módulo y el `cfg` que falta. |
+| Pánico al arrancar Rune (superficie, GPU, DPI) | Anota el adaptador (X11/Wayland, Vulkan/Mesa) y la salida con `RUST_BACKTRACE=1`. |
+
+Para más detalle:
+
+```bash
+RUST_BACKTRACE=1 cargo test --locked <nombre_de_la_prueba> -- --nocapture
+```
+
+## 4. Ejecutar
+
+### 4.1 X11: lo que ya se puede probar
+
+```bash
+cargo run --locked
+```
+
+En una sesión X11 (o XWayland). También puedes abrir una sola ventana para
+aislar un problema:
+
+```bash
+CAPTURADOR_SHOT=panel cargo run --locked
+CAPTURADOR_SHOT=settings cargo run --locked
+CAPTURADOR_SHOT=gallery cargo run --locked
+CAPTURADOR_SHOT=toast cargo run --locked
+```
+
+Qué debe verse (o intentarse), con el backend Linux actual:
+
+- **Panel de Rune**: se abre el panel de Capturador, con sus tarjetas y textos.
+- **Bandeja del sistema**: icono SNI si hay host de bandeja; el menú debe abrir
+  panel, Ajustes, historial, iniciar/finalizar sesión y salir.
+- **Ajustes**: ventana con los 4 apartados; tema claro/oscuro/sistema, idioma,
+  atajos, retención e historial.
+- **Tema**: sigue el tema del escritorio por Rune (GSettings/portal).
+- **Portapapeles**: copiar el lote y pegar el PNG o los archivos en otra app.
+- **Atajos**: se registran con Rune (grabs X11). El atajo por defecto usa Impr
+  Pant y puede chocar con el escritorio; usa `Ctrl+Alt+C` o cámbialo en
+  Ajustes → Atajos de teclado.
+- **Instancia única**: una segunda ejecución debe mostrar «Capturador ya está
+  abierto.» (o escribirlo en stderr si no hay `zenity`/`kdialog`).
+- **Captura**: hoy debe aparecer un **error explícito** («La captura de
+  pantalla todavía no está disponible en esta plataforma.»). No debe abrir un
+  overlay vacío ni fingir una captura.
+- **Autoarranque XDG**: hoy no está conectado; si el ajuste falla o aparece no
+  disponible, es lo esperado. Cuando esté conectado, escribirá un `.desktop`
+  en `~/.config/autostart`.
+
+Nota sobre rutas: preferencias, lote e historial todavía esperan
+`%LOCALAPPDATA%`. Si no defines esa variable, la app arranca con valores por
+defecto y no persiste ajustes. Un apaño temporal (no el diseño final) es
+exportar una ruta XDG equivalente antes de ejecutar:
+
+```bash
+export LOCALAPPDATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+cargo run --locked
+```
+
+### 4.2 Captura: objetivo cuando el backend Linux esté conectado
+
+Hoy `platform::capture` es `mock` en Linux. Cuando la captura X11 (y el portal
+Wayland) estén conectados, esto es lo que habrá que validar; sirve también para
+saber qué anotar en un informe si ya ves algún modo funcionando:
+
+- **Región**: overlay a pantalla completa del monitor bajo el puntero sobre una
+  imagen congelada. Arrastra en cualquier dirección (se normaliza), mide
+  `WxH px`, cancela con `Esc`, y un clic sin arrastre cancela (no genera una
+  imagen 0×0). En X11 el root empieza en (0,0): a diferencia de Windows no hay
+  origen negativo; un monitor a la izquierda del primario se compone dentro del
+  root. Prueba monitores desplazados, huecos y DPI distintos.
+- **Ventana**: selector EWMH con las ventanas visibles (sin las propias,
+  ocultas, escritorio/dock/toolbar/menú/splash), nombre y rectángulo con
+  `_NET_FRAME_EXTENTS`. Ojo: en X11 se lee el root, así que una ventana tapada
+  por otra puede salir ocluida.
+- **Monitor bajo el puntero**, **monitor principal** y **escritorio completo**:
+  rectángulos de RandR; el escritorio es el root completo.
+- **DPI**: el overlay se coloca en puntos lógicos y la captura es en píxeles
+  físicos; la conversión usa `scale`. Prueba 100 %, 150 % y 175 %, y escala
+  fraccional si tu entorno la permite.
+- **Exclusión de ventanas propias**: no existe en Linux. El panel/HUD/aviso se
+  ocultan antes de capturar y esperan al compositor; no hay garantía de que el
+  overlay no salga. En Wayland no hay forma de filtrar ventanas.
+- **Portapapeles tras capturar**: la selección X11 exige un dueño vivo; si
+  cierras Capturador y no hay clipboard manager, el contenido se pierde.
+
+### 4.3 Wayland: límites que debes esperar
+
+En una sesión Wayland la app puede arrancar, pero el escritorio manda y varias
+cosas están degradadas o no existen:
+
+- **Sin captura**: no hay captura de pantalla nativa en este árbol. El plan es
+  usar el portal `org.freedesktop.portal.Screenshot`; sin portal no habrá
+  captura.
+- **Sin lista de ventanas**: no se puede hacer el selector de ventana; el modo
+  ventana debe dar un error honesto.
+- **Sin exclusión de captura**: ni ventana normal ni overlay.
+- **Sin observación global del puntero**: el modo «monitor bajo el puntero» usa
+  la última salida conocida o la ventana enfocada, no la posición real.
+- **Sin posicionamiento de toplevel**: el compositor coloca el panel y el HUD;
+  los hints de panel se ignoran. Los overlays solo funcionan de pleno derecho
+  con layer-shell (GNOME no lo trae; puede caer a XWayland o a un toplevel
+  degradado).
+- **Atajos globales**: solo por el portal `GlobalShortcuts`, que puede pedir
+  permiso y no garantiza tu combinación preferida. `PermissionDenied` no es lo
+  mismo que `Conflict`.
+- **Bandeja**: solo aparece si hay host SNI.
+
+### 4.4 Impr Pant en Linux
+
+Impr Pant **no está soportado** como mecanismo propio en Linux: la tecla la
+gestiona el escritorio. `--setup-printscreen` en Linux solo imprime un aviso;
+no toca ningún registro ni configuración. Para capturar, elige un atajo libre
+en Ajustes → Atajos de teclado (por ejemplo `Ctrl+Alt+C`) y comprueba si el
+escritorio ya tiene ocupada la combinación.
+
+## 5. Checklist manual (ordenado por riesgo)
+
+Marca cada punto como **pasa**, **falla** o **pendiente**. Un punto pendiente
+porque la captura Linux aún no está conectada no es un fallo.
+
+### 5.1 Arranque
+
+- [ ] `cargo run --locked` en X11: el proceso arranca y algo se dibuja en
+      menos de ~10 s. No debe quedarse colgado sin ventana.
+- [ ] stderr limpio salvo avisos explicables (bandeja no disponible, portal
+      ausente, etc.). Anota cualquier pánico.
+
+### 5.2 Panel y foco
+
+- [ ] El panel aparece en el área de trabajo del monitor activo.
+- [ ] Se puede hacer clic en los botones; el teclado funciona tras el primer
+      clic (los hints `WM_HINTS`/`_NET_WM_STATE` varían por WM).
+- [ ] El panel no se lleva el foco al mostrarse si el escritorio lo permite.
+- [ ] Ocultar con la X no cierra el proceso; «Salir» de la bandeja sí.
+
+### 5.3 Captura de región (overlay)
+
+- [ ] **Multi-monitor**: con 2+ monitores, arrastra en el monitor bajo el
+      puntero y comprueba que el overlay cubre el monitor correcto y que la
+      imagen devuelta corresponde a lo seleccionado.
+- [ ] **Disposición desplazada**: monitor principal a la derecha/abajo y otro a
+      la izquierda/arriba. En X11 no hay coordenadas negativas: verifica que la
+      selección no se desplaza respecto al cursor.
+- [ ] **DPI mixto**: monitores a 100 % y 150/175 %. La etiqueta `WxH px` y el
+      recorte deben coincidir con el píxel físico seleccionado.
+- [ ] Arrastre invertido (derecha→izquierda, abajo→arriba) y salida del borde:
+      se normaliza y se recorta al escritorio.
+- [ ] `Esc` cancela; clic sin arrastre cancela; no queda overlay huérfano.
+- [ ] Hoy: si se muestra el error explícito, anótalo como pendiente.
+
+### 5.4 Captura de ventana (EWMH)
+
+- [ ] Con terminal, navegador y una ventana maximizada: el selector lista las
+      ventanas visibles con nombre y resaltado.
+- [ ] No aparecen Capturador, el propio selector, ventanas ocultas,
+      escritorio/dock/toolbar/menús.
+- [ ] El recorte incluye el marco del WM (usa `_NET_FRAME_EXTENTS`) y no está
+      desplazado.
+- [ ] Ventana reparentada (marco del WM) y ventana tapada: anota la diferencia
+      (en X11 se captura lo compuesto en el root, puede haber oclusión).
+- [ ] `Esc` cancela sin capturar.
+
+### 5.5 Portapapeles y pegado
+
+- [ ] Captura una imagen, pégala en un editor (GIMP/Krita/Paint) y compara
+      dimensiones y colores.
+- [ ] Copia el lote y pégalo en un gestor de archivos: aparecen los PNG como
+      archivos.
+- [ ] Copia texto de otra app, pégalo en Capturador y viceversa.
+- [ ] Cierra Capturador y pega de nuevo: si no hay clipboard manager, es
+      esperable perder la selección X11. Anótalo.
+
+### 5.6 Guardado y diálogos
+
+- [ ] Guardar una captura abre el portal FileChooser (o el diálogo del
+      escritorio) y escribe el PNG.
+- [ ] Guardar el lote en una carpeta: un archivo por captura.
+- [ ] Cancelar el diálogo no cambia el lote ni el portapapeles.
+- [ ] Colisión de nombre: no se sobrescribe; se genera sufijo.
+- [ ] El selector de carpeta lista `/`, `$HOME` y las unidades montadas
+      existentes (`/mnt`, `/media`, `/run/media`).
+- [ ] No trates `add_to_recent`, `allow_directories` o `filter_label` como
+      fallos de Linux: el portal no implementa lo mismo que Windows/macOS.
+
+### 5.7 Bandeja
+
+- [ ] El icono aparece con un host SNI (KDE/waybar/XFCE; GNOME con extensión).
+- [ ] El menú abre panel, Ajustes, historial, sesión y salir.
+- [ ] Clic en el icono hace lo documentado (activar/abrir).
+- [ ] Si reinicias la barra del escritorio, el icono vuelve o se informa.
+
+### 5.8 Atajos
+
+- [ ] Ajustes → Atajos: registrar un atajo libre y verlo como aceptado.
+- [ ] Probar desde otra app: el atajo abre Capturador.
+- [ ] Elegir una combinación ocupada: error `Conflict` claro.
+- [ ] Probar `Ctrl+Alt+C` como alternativa; cuidado con AltGr (equivale a
+      Ctrl+Alt).
+- [ ] En Wayland: el portal puede pedir permiso; anota el diálogo y si el
+      atajo elegido no coincide con el pedido.
+- [ ] Impr Pant: el escritorio manda. Si no llega, usa otro atajo; no es un
+      fallo de Capturador en Linux.
+
+### 5.9 Ajustes
+
+- [ ] Abrir Ajustes desde panel y bandeja.
+- [ ] Recorrer los 4 apartados; cambiar tema, idioma, retención y atajos.
+- [ ] Los valores se guardan y sobreviven a un reinicio de la app (hoy depende
+      de la limitación de `LOCALAPPDATA` de la sección 4.1).
+- [ ] El desplegable de opciones abre y cierra con ratón y teclado, y Escape
+      cierra solo el popup.
+
+### 5.10 Autoarranque
+
+- [ ] Hoy: si el ajuste no está disponible o da error en Linux, es lo
+      esperado (XDG aún no conectado).
+- [ ] Cuando esté conectado: activar escribe un `.desktop` en
+      `~/.config/autostart`; desactivar lo borra; un inicio de sesión nuevo
+      abre Capturador.
+
+### 5.11 Sesión
+
+- [ ] Repetir el arranque en X11 y en Wayland: no debe haber pánico; en
+      Wayland deben verse los límites de la sección 4.3, no fallos silenciosos.
+- [ ] Segundo lanzamiento en la misma sesión: instancia única.
+- [ ] Cambiar de sesión (X11→Wayland) tras cerrar: no quedan sockets ni
+      bloqueos en `$XDG_RUNTIME_DIR`.
+
+### 5.12 Cierre limpio
+
+- [ ] «Salir» desde la bandeja termina el proceso (comprueba con `pgrep`).
+- [ ] Los atajos globales quedan libres: otra app puede registrarlos después.
+- [ ] El icono de bandeja desaparece.
+- [ ] Si hay capturas temporales o trabajos en curso, se informa y no se
+      corrompe nada.
+- [ ] Volver a arrancar tras salir funciona (sin instancia fantasma).
+
+## 6. Cómo reportar fallos
+
+Copia esta plantilla, rellénala y pégala **en una sección nueva de
+`docs/swarm/reports/LINUX-USER-VALIDATION.md`** o compártela en la
+conversación. No incluyas capturas con datos personales.
+
+```markdown
+## [Título corto del fallo]
+
+- Fecha:
+- Commit: `git rev-parse --short HEAD`
+- SO/distro: (`cat /etc/os-release`)
+- Kernel: `uname -r`
+- Sesión: X11 | Wayland
+- Variables: `XDG_SESSION_TYPE` / `XDG_CURRENT_DESKTOP` / `DISPLAY` / `WAYLAND_DISPLAY`
+- Compositor / WM y versión:
+- Escala DPI: (por monitor si es mixta)
+- `xrandr --query`:
+- `rustc --version` / `cargo --version`:
+
+### Qué hice
+Comando exacto:
+
+### Qué esperaba
+
+
+### Qué pasó
+(Salida completa. Adjunta el log.)
+
+### Reproducible
+Siempre / a veces / una vez.
+```
+
+Recoge el entorno y la salida con:
+
+```bash
+date
+uname -a
+cat /etc/os-release
+echo "$XDG_SESSION_TYPE $XDG_CURRENT_DESKTOP $DISPLAY $WAYLAND_DISPLAY"
+xrandr --query
+rustc --version && cargo --version
+git rev-parse --short HEAD
+RUST_BACKTRACE=1 CAPTURADOR_DIAG=1 CAPTURADOR_DIAG_FILE="$PWD/diag.txt" \
+  cargo run --locked 2>&1 | tee capturador.log
+```
+
+Sobre `CAPTURADOR_DIAG=1`: hoy la sonda de tiempos de captura es de Windows; en
+Linux es un no-op y no molesta. Úsala igualmente: cuando la captura Linux la
+implemente, el log ya estará listo. Si el fallo es de una prueba:
+
+```bash
+RUST_BACKTRACE=full cargo test --locked <nombre_de_la_prueba> -- --nocapture
+```
+
+Si el fallo es de bandeja o de foco, añade también:
+
+```bash
+# ¿Hay host StatusNotifier?
+busctl --user list | grep -i -E 'StatusNotifier|dbusmenu' || true
+# Ventanas visibles y WM
+xprop -root _NET_SUPPORTING_WM_CHECK _NET_ACTIVE_WINDOW 2>/dev/null || true
+```
+
+## 7. Límites honestos
+
+- **Verificado en Windows:** la suite completa (956 passed, 0 failed, 3
+  ignored), el build, el instalador y parte de la integración Win32. Las
+  comprobaciones manuales de Windows siguen pendientes en su propia guía.
+- **Verificado solo por type-check en Linux:** que el crate entero compila para
+  `x86_64-unknown-linux-gnu` con shims. No se ha ejecutado la app, ni las
+  pruebas, ni la captura en Linux.
+- **Nadie ha probado todavía:** la ejecución real en Linux, la captura X11 y
+  el portal Wayland, el overlay multi-monitor y DPI mixto, el selector de
+  ventanas, el pegado entre apps, el guardado por portal, la bandeja, los
+  atajos globales, el autoarranque XDG, la instalación/empaquetado Linux y
+  cualquier validación en hardware Linux real.
+
+Si algo de esto funciona en tu máquina, también es información valiosa:
+anota qué versión, qué escritorio y qué pasos seguiste.
