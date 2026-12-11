@@ -1,0 +1,11 @@
+# Toolchain del repositorio (documentación interna en español).
+#
+# En este equipo están instaladas `stable` (hoy 1.100.1) y `1.99.1`, pero la
+# versión exacta activa no existe como toolchain propia: fijar
+# `channel = "1.100.1"` haría que rustup intentara descargarla con otro nombre.
+# `stable` reutiliza la instalada sin descargas, y CI resuelve la misma cadena
+# en cada runner (rustup lee este archivo con `rustup toolchain install`).
+[toolchain]
+channel = "stable"
+components = ["rustfmt"]
+# clippy se añadirá aquí si el CI empieza a ejecutar lints.
