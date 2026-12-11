@@ -78,3 +78,27 @@ pub fn pointer_over_window(_window: &rune::WindowHandle) -> bool {
 pub fn local_time(utc: CivilTime) -> Result<CivilTime, String> {
     Ok(utc)
 }
+
+/// Host de atajos globales fuera de Windows.
+///
+/// No hay cola de mensajes Win32 ni `RegisterHotKey`: registrar devuelve el
+/// error explícito en vez de fingir éxito. Se conserva el nombre y la forma del
+/// backend real (`spawn`/`stop`) para que la fachada exporte la misma
+/// superficie cuando el host de atajos sea portable.
+#[derive(Debug)]
+pub struct ThreadHotkey;
+
+impl ThreadHotkey {
+    /// En este host no existe registro de atajos globales: siempre falla con
+    /// un motivo explícito.
+    pub fn spawn(
+        _modifiers: u32,
+        _vk: u16,
+        _on_trigger: Box<dyn Fn() + Send + 'static>,
+    ) -> Result<Self, String> {
+        Err("los atajos globales solo están soportados en Windows".to_string())
+    }
+
+    /// Sin hilo no hay nada que parar; idempotente como el host real.
+    pub fn stop(&mut self) {}
+}
