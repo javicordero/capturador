@@ -25,16 +25,21 @@ No accounts. No telemetry. No cloud. Everything stays on your computer.
 
 ## Features
 
-- Five capture modes: region, window, monitor under cursor, primary monitor, entire desktop.
-- Capture sessions.
-- Batch management: select, reorder, combine and save several screenshots at once.
-- Multi-image clipboard: copy a whole batch or drag screenshots into compatible apps.
-- Gallery & history.
-- Pin screenshots.
-- Customizable shortcuts.
-- Light and dark themes (light, dark, system).
+**Capture**
+- Five capture modes: region, window, monitor under the cursor, primary monitor and entire desktop (all monitors).
+- Capture sessions: captures accumulate in one batch until you end the session.
+
+**Batch**
+- Select and reorder captures, combine them into one image, and save several at once.
+- Batch clipboard: copy the whole batch as files (the latest capture as an image), or drag captures into compatible apps.
+- Pin captures in always-on-top windows.
+- Local history: retention, preview and cleanup in Settings.
+
+**Interface**
+- Customizable keyboard shortcuts.
+- Light, dark or system theme.
 - System tray.
-- Available in English and Spanish.
+- English and Spanish interface.
 
 ## Capture sessions
 

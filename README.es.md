@@ -25,16 +25,21 @@ Sin cuentas. Sin telemetría. Sin nube. Todo se queda en tu ordenador.
 
 ## Características
 
-- Cinco modos de captura: región, ventana, monitor bajo el cursor, monitor principal y escritorio completo.
-- Sesiones de captura.
-- Gestión por lotes: seleccionar, reordenar, combinar y guardar varias capturas a la vez.
-- Portapapeles multiimagen: copiar un lote completo o arrastrar capturas a aplicaciones compatibles.
-- Galería e historial.
-- Fijar capturas.
-- Atajos configurables.
-- Temas claro y oscuro (claro, oscuro, sistema).
+**Captura**
+- Cinco modos de captura: región, ventana, monitor bajo el puntero, monitor principal y escritorio completo (todos los monitores).
+- Sesiones de captura: las capturas se acumulan en un mismo lote hasta finalizar la sesión.
+
+**Lote**
+- Seleccionar y reordenar capturas, combinarlas en una sola imagen y guardar varias a la vez.
+- Portapapeles del lote: copiar todo el lote como archivos (la última captura también como imagen) o arrastrar capturas a aplicaciones compatibles.
+- Fijar capturas en ventanas siempre visibles.
+- Historial local: retención, vista previa y limpieza en Ajustes.
+
+**Interfaz**
+- Atajos de teclado configurables.
+- Tema claro, oscuro o del sistema.
 - Bandeja del sistema.
-- Disponible en inglés y español.
+- Interfaz en inglés y español.
 
 ## Sesiones de captura
 
