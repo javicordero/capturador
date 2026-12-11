@@ -103,7 +103,12 @@ pub const THUMB_MAX_HEIGHT_PT: f32 = 220.0;
 pub const THUMB_MIN_PT: f32 = 48.0;
 /// Aire interior de la tarjeta alrededor de la miniatura. Pequeño a propósito:
 /// la tarjeta es la miniatura, no una caja que la envuelva.
-pub const CARD_PADDING_PT: f32 = 6.0;
+///
+/// Token único del anillo de vidrio que rodea la captura: era `6.0` (12 px de
+/// dispositivo a 200 %) y el usuario seguía viendo un «borde gordo» después de
+/// retirar el contorno de la tarjeta; a la mitad el anillo mide 6 px a 200 % y
+/// 3 px a 100 % sin dejar de ser vidrio.
+pub const CARD_PADDING_PT: f32 = 3.0;
 /// Ancho máximo de una tarjeta: miniatura máxima + su aire.
 pub const MAX_CARD_WIDTH_PT: f32 = THUMB_MAX_WIDTH_PT + CARD_PADDING_PT * 2.0;
 /// Alto máximo de una tarjeta.
@@ -2432,20 +2437,20 @@ mod tests {
     }
 
     /// WIN-01: el cliente es exactamente la pila: una captura 640×400 mide
-    /// 364×232 (miniatura 352×220 + 12 de aire) y tres 364×712.
+    /// 358×226 (miniatura 352×220 + 6 de aire) y tres 358×694.
     #[test]
-    fn one_card_is_364_by_232_and_three_cards_are_364_by_712() {
+    fn one_card_is_358_by_226_and_three_cards_are_358_by_694() {
         let near = |a: f32, b: f32| (a - b).abs() < 0.01;
         let mut one = stack();
         push_sized(&mut one, 1, LANDSCAPE, true);
         let (width, height) = one.card_size_pt(0).unwrap();
         assert!(
-            near(width, 364.0) && near(height, 232.0),
+            near(width, 358.0) && near(height, 226.0),
             "{width}×{height}"
         );
         let (x, y, w, h) = one.card_rect(0).unwrap();
         assert!(near(x, 0.0) && near(y, 0.0) && near(w, width) && near(h, height));
-        assert!(near(one.window_height_pt(), 232.0));
+        assert!(near(one.window_height_pt(), 226.0));
 
         let mut three = stack();
         for id in 1..=3 {
@@ -2453,10 +2458,10 @@ mod tests {
         }
         assert!(near(
             three.window_height_pt(),
-            232.0 * 3.0 + CARD_GAP_PT * 2.0
+            226.0 * 3.0 + CARD_GAP_PT * 2.0
         ));
-        assert!(near(three.card_rect(1).unwrap().1, 240.0));
-        assert!(near(three.card_rect(2).unwrap().1, 480.0));
+        assert!(near(three.card_rect(1).unwrap().1, 234.0));
+        assert!(near(three.card_rect(2).unwrap().1, 468.0));
     }
 
     /// Cliente == superficie: la raíz llena el viewport exacto, sin relleno
@@ -2514,8 +2519,8 @@ mod tests {
     fn placement_constants_anchor_to_the_bottom_right() {
         assert_eq!(RIGHT_MARGIN_PT, 16.0);
         assert_eq!(BOTTOM_MARGIN_PT, 16.0);
-        assert_eq!(MAX_CARD_WIDTH_PT, 372.0);
-        assert_eq!(MAX_CARD_HEIGHT_PT, 232.0);
+        assert_eq!(MAX_CARD_WIDTH_PT, 366.0);
+        assert_eq!(MAX_CARD_HEIGHT_PT, 226.0);
         assert!(MIN_WINDOW_SIZE_PT.0 < MAX_CARD_WIDTH_PT);
         assert!(MIN_WINDOW_SIZE_PT.1 < MAX_CARD_HEIGHT_PT);
     }
@@ -2564,10 +2569,10 @@ mod tests {
     #[test]
     fn anchor_position_keeps_negative_origins_inside_the_work_area() {
         let work = ((-1920, -100), (1920, 1032));
-        let size = (364, 232);
+        let size = (358, 226);
         let (x, y) = anchor_position(work, size, 1.0);
-        assert_eq!(x, -1920 + 1920 - 364 - 16);
-        assert_eq!(y, -100 + 1032 - 232 - 16);
+        assert_eq!(x, -1920 + 1920 - 358 - 16);
+        assert_eq!(y, -100 + 1032 - 226 - 16);
         assert!(x >= work.0.0 && y >= work.0.1);
     }
 
@@ -2576,9 +2581,9 @@ mod tests {
     #[test]
     fn anchor_position_scales_with_dpi_and_clamps_oversized_windows() {
         let work = ((0, 0), (3840, 2080));
-        let (x, y) = anchor_position(work, (651, 406), 1.75);
-        assert_eq!(x, 3840 - 651 - 28);
-        assert_eq!(y, 2080 - 406 - 28);
+        let (x, y) = anchor_position(work, (641, 396), 1.75);
+        assert_eq!(x, 3840 - 641 - 28);
+        assert_eq!(y, 2080 - 396 - 28);
         let (x, y) = anchor_position(((0, 0), (100, 100)), (500, 500), 1.0);
         assert_eq!((x, y), (0, 0), "no se sale por arriba/izquierda");
     }
@@ -3017,6 +3022,33 @@ mod tests {
             assert!(card.radius > 0.0, "esquinas redondeadas dark={dark}");
         }
     }
+
+    /// El anillo de vidrio que rodea la captura sale de un único token fino.
+    /// Fija el valor final: era 6 pt y el usuario seguía viendo un «borde
+    /// gordo» tras retirar el contorno de la tarjeta; si alguien lo sube,
+    /// regresa el marco. Se mide en la vista, no solo en la constante.
+    #[test]
+    fn capture_glass_ring_uses_one_thin_documented_token() {
+        assert_eq!(CARD_PADDING_PT, 3.0, "valor final decidido: 3 pt");
+        let mut s = stack();
+        push_sized(&mut s, 1, LANDSCAPE, true);
+        let size = (s.window_width_pt(), s.window_height_pt());
+        let runtime = render(s, size, true);
+        let card = element(&runtime, "toast-card-1");
+        let thumb = element(&runtime, "toast-thumb-1");
+        for (name, card_side, thumb_side) in [
+            ("ancho", card.rect[2], thumb.rect[2]),
+            ("alto", card.rect[3], thumb.rect[3]),
+        ] {
+            let ring = (card_side - thumb_side) / 2.0;
+            assert!(
+                (ring - CARD_PADDING_PT).abs() < 0.01,
+                "{name}: el anillo por lado es el token: {ring} vs {CARD_PADDING_PT}"
+            );
+            assert!(ring <= 3.0, "{name}: anillo fino por lado: {ring} pt");
+        }
+    }
+
     /// El contorno que queda (el de la tarjeta de texto) sale de un único
     /// token fino y aún visible. Fija el valor final: si alguien lo sube, el
     /// marco grueso regresa; si lo borra, el contorno desaparece.

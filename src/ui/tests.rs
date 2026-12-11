@@ -601,8 +601,8 @@ fn only_the_toast_window_is_transparent() {
         Some(toast::MIN_WINDOW_SIZE_PT),
         "el aviso admite la tarjeta más pequeña del presupuesto"
     );
-    assert_eq!(toast::MAX_CARD_WIDTH_PT, 372.0);
-    assert_eq!(toast::MAX_CARD_HEIGHT_PT, 232.0);
+    assert_eq!(toast::MAX_CARD_WIDTH_PT, 366.0);
+    assert_eq!(toast::MAX_CARD_HEIGHT_PT, 226.0);
 }
 /// FRAME-ROUND-01: el recorte nativo nunca puede ser menor que la tarjeta
 /// redondeada que dibuja la vista; si lo fuera, la región cortaría el borde
@@ -948,8 +948,8 @@ fn own_windows_measure_the_expected_client_at_175_percent() {
     );
     assert_eq!(
         platform::client_pixels(toast::MAX_CARD_WIDTH_PT, toast::MAX_CARD_HEIGHT_PT, 168),
-        (651, 406),
-        "372×232 pt a 175 %"
+        (641, 396),
+        "366×226 pt a 175 %"
     );
 }
 
