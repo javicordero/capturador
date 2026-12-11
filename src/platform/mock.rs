@@ -13,6 +13,26 @@ use super::{
     CivilTime, ClipboardFormat, PlatformCapabilities, RegistryError, RegistryHive, SystemLanguage,
 };
 
+/// Instancia única del proceso fuera de Windows.
+///
+/// El mock no abre mutex ni handle: existe para que el arranque compile con la
+/// misma forma que en Windows y se descarta sin efecto.
+#[derive(Debug)]
+pub struct Instance;
+
+/// Arranque del proceso fuera de Windows.
+///
+/// Todavía no hay instancia única nativa en el mock: siempre se obtiene una
+/// instancia no-op válida. El bloqueo real llegará con el backend Linux/macOS.
+pub fn initialize() -> Result<Instance, String> {
+    Ok(Instance)
+}
+
+/// Reporte de error fuera de Windows: se escribe en stderr, sin abrir diálogo.
+pub fn report(message: &str) {
+    eprintln!("{message}");
+}
+
 /// Propietario del portapapeles fuera de Windows.
 ///
 /// No hay ventana oculta que crear: el tipo solo mantiene la misma superficie
@@ -191,6 +211,12 @@ pub fn active_layout_char(_vk: u16) -> Option<char> {
     None
 }
 
+/// Fuera de Windows no hay una página única de ajustes de teclado: se
+/// devuelve el error explícito en vez de abrir otra cosa.
+pub fn open_keyboard_settings_without_window() -> Result<(), String> {
+    Err("los ajustes de teclado no tienen una página única fuera de Windows".into())
+}
+
 /// Abrir archivos fuera de Windows no tiene implementación todavía: se
 /// devuelve el mismo error explícito de antes en vez de fingir éxito.
 pub fn open_in_default_app(_path: &std::path::Path) -> Result<(), String> {
@@ -219,6 +245,85 @@ pub fn local_time(utc: CivilTime) -> Result<CivilTime, String> {
 /// hora UTC) es una lectura degradada, no una capacidad declarada.
 pub fn capabilities() -> PlatformCapabilities {
     PlatformCapabilities::default()
+}
+
+/// Monitor activo fuera de Windows: no se duplica el mapeo de displays; Rune
+/// resuelve el puntero donde corresponda.
+pub fn active_display() -> rune::DisplayTarget {
+    rune::DisplayTarget::UnderPointer
+}
+
+/// Ventanas propias ocultadas antes de una captura.
+///
+/// En el mock no hay ventanas nativas ni compositor: se registra lo que el
+/// llamador habría ocultado y se descarta, sin tocar ninguna ventana real.
+#[derive(Clone, Default)]
+pub struct CaptureVisibility {
+    hidden: Vec<rune::WindowHandle>,
+}
+
+impl CaptureVisibility {
+    /// Registra las ventanas que se habrían ocultado antes de capturar.
+    pub fn hide_windows<'a>(
+        windows: impl IntoIterator<Item = &'a rune::WindowHandle>,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            hidden: windows.into_iter().cloned().collect(),
+        })
+    }
+
+    /// No hay foco nativo que devolver: `true` como en Windows cuando ninguna
+    /// ventana ocultada tenía el primer plano.
+    pub fn restore(self) -> bool {
+        self.restore_if(|_| true)
+    }
+
+    /// Consulta el permiso para cada ventana como el backend real, pero no
+    /// muestra nada: no hay ventana nativa ni foco que recuperar.
+    pub fn restore_if(self, permitted: impl Fn(&rune::WindowHandle) -> bool) -> bool {
+        for window in self.hidden {
+            let _ = permitted(&window);
+        }
+        true
+    }
+}
+
+/// No-op documentado: fuera de Windows el tamaño interior que pide Rune ya es
+/// el real; la corrección de `AdjustWindowRectExForDpi` es un defecto Win32.
+pub fn fit_client_size(
+    _window: &rune::WindowHandle,
+    _width_pt: f32,
+    _height_pt: f32,
+) -> Result<(), String> {
+    Ok(())
+}
+
+/// No-op documentado: el mock no tiene superficie nativa que recortar.
+pub fn round_window(_window: &rune::WindowHandle, _radius_pt: f32) -> Result<(), String> {
+    Ok(())
+}
+
+/// No-op documentado: solo DWM redondea el marco nativo.
+pub fn request_rounded_corners(_window: &rune::WindowHandle) -> Result<(), String> {
+    Ok(())
+}
+
+/// No-op documentado: no hay compositor que sincronizar en el mock.
+pub fn sync_compositor() -> Result<(), String> {
+    Ok(())
+}
+
+/// El mock no tiene panel nativo: no hay estilo que cambiar.
+pub fn set_panel_no_activate(
+    _window: &rune::WindowHandle,
+    _no_activate: bool,
+) -> Result<(), String> {
+    Err("la activación del panel no está disponible en esta plataforma".into())
+}
+
+/// El mock no tiene panel nativo al que dar el teclado.
+pub fn activate_for_keyboard(_window: &rune::WindowHandle) -> Result<(), String> {
+    Err("la activación del panel no está disponible en esta plataforma".into())
 }
 
 /// Host de atajos globales fuera de Windows.
