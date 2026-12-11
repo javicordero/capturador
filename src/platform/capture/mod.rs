@@ -175,8 +175,11 @@
 //!     └── modes.rs       modos de captura y snapshot de pantalla
 //! ```
 
+#[cfg(windows)]
 use std::ffi::c_void;
+#[cfg(windows)]
 use std::iter::once;
+#[cfg(windows)]
 use std::ptr::{null, null_mut};
 
 mod geometry;
@@ -199,14 +202,20 @@ pub(crate) use geometry::*;
 pub(crate) use limits::check_snapshot_size;
 pub(crate) use pixels::*;
 
+// La parte Win32 que aún vive en esta fachada se compila solo en Windows; en
+// otros hosts quedan el contrato portable y el backend `mock`.
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{COLORREF, LPARAM, POINT, RECT};
+#[cfg(windows)]
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, EnumDisplayMonitors, GdiFlush, HDC, HMONITOR, SRCCOPY,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::HiDpi::{
     AreDpiAwarenessContextsEqual, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
     GetThreadDpiAwarenessContext, SetProcessDpiAwarenessContext,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 /// Selected / output rectangle in physical pixels.
@@ -236,6 +245,7 @@ pub enum CaptureMode {
 
 /// Crop + convert only `rect` from an in-place top-down BGRX/BGRA `Dib` to
 /// opaque top-down RGBA. No full-frame RGBA/BGRA copy; output has just `w×h×4`.
+#[cfg(windows)]
 fn crop_dib_bgra_to_rgba(dib: &Dib, rect: RectI) -> Result<Vec<u8>, String> {
     if dib.bits().is_null() {
         return Err("crop: DIB bits null".to_string());
@@ -255,6 +265,7 @@ fn crop_dib_bgra_to_rgba(dib: &Dib, rect: RectI) -> Result<Vec<u8>, String> {
 /// In place; no full-frame allocation. `width*height*4` is computed with
 /// checked `usize` arithmetic; `Err` (rather than an undimmed frame) on
 /// overflow, null bits or zero extent.
+#[cfg(windows)]
 unsafe fn darken_dib_bits(bits: *mut c_void, width: u32, height: u32) -> Result<(), String> {
     if bits.is_null() {
         return Err("dim: DIB bits null".to_string());
@@ -287,18 +298,22 @@ fn os_error(context: &str) -> String {
     format!("{context}: {}", std::io::Error::last_os_error())
 }
 
+#[cfg(windows)]
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(once(0)).collect()
 }
 
+#[cfg(windows)]
 fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     u32::from(r) | (u32::from(g) << 8) | (u32::from(b) << 16)
 }
 
+#[cfg(windows)]
 fn point_win_to_i(p: POINT) -> PointI {
     PointI::new(p.x, p.y)
 }
 
+#[cfg(windows)]
 fn cursor_pos(fallback: PointI) -> PointI {
     let mut p = POINT::default();
     // SAFETY: `p` is a valid out-param; `GetCursorPos` needs no other invariants.
@@ -318,6 +333,7 @@ fn cursor_pos(fallback: PointI) -> PointI {
 /// `Err` when the process is aware in any other mode: the overlay and all
 /// coordinates here assume physical pixels, so continuing would silently mix
 /// logical and physical units on scaled monitors.
+#[cfg(windows)]
 fn ensure_per_monitor_v2() -> Result<(), String> {
     // SAFETY: documented DPI-context queries with no preconditions; the thread
     // context is what this thread's windows/messages use. Context handles are
@@ -355,6 +371,7 @@ fn ensure_per_monitor_v2() -> Result<(), String> {
 // Monitors
 // ---------------------------------------------------------------------------
 
+#[cfg(windows)]
 unsafe extern "system" fn collect_monitor(
     _hmonitor: HMONITOR,
     _hdc: HDC,
@@ -378,6 +395,7 @@ unsafe extern "system" fn collect_monitor(
 }
 
 /// Physical monitor rectangles in screen coords (virtual desktop). Empty on failure.
+#[cfg(windows)]
 fn monitor_rects() -> Vec<RectI> {
     let mut out: Vec<RectI> = Vec::new();
     let data = (&mut out) as *mut Vec<RectI>;
@@ -402,6 +420,7 @@ fn monitor_rects() -> Vec<RectI> {
 /// `origin` is the virtual-screen origin (may be negative). `monitors` are
 /// physical screen rects; pixels inside the virtual rect covered by no monitor
 /// are forced opaque black. Returns `Err` on any hard capture failure.
+#[cfg(windows)]
 fn capture_virtual_desktop(
     origin: PointI,
     width: u32,
@@ -467,6 +486,7 @@ fn capture_virtual_desktop(
 /// selected rectangle is cropped from the *original* (undimmed, unscaled,
 /// frozen) DIB through [`crop_dib_bgra_to_rgba`]. `Cancelled`/`Pending` never
 /// read pixels and never produce a partial image.
+#[cfg(windows)]
 fn region_from_outcome(outcome: Outcome, dib: &Dib) -> Result<Option<Region>, String> {
     match outcome {
         Outcome::Selected(rect) => {
@@ -485,7 +505,9 @@ fn region_from_outcome(outcome: Outcome, dib: &Dib) -> Result<Option<Region>, St
 // Unit tests: crop, channels, dim, DIB pipeline
 // ---------------------------------------------------------------------------
 
-#[cfg(test)]
+// Estas pruebas ejercitan el backend Win32 y sus DIB; las puras que ya no
+// dependen de Win32 viven en `geometry`, `pixels` y `limits`.
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

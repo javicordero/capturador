@@ -69,7 +69,9 @@ pub(crate) fn round_region(size: (i32, i32), radius_px: i32) -> (i32, i32, i32) 
     )
 }
 
-#[cfg(test)]
+// Estas pruebas fijan constantes de la UI, que sigue gateada a Windows; se
+// activarán en todos los hosts cuando `ui` deje de estarlo (F2/F7).
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
     use crate::ui::{PANEL_SIZE, PANEL_SIZE_EXPANDED};

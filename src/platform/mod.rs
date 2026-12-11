@@ -11,6 +11,11 @@
 //! La API conserva los mismos nombres que tenía `platform.rs` para que los
 //! llamadores no cambien en esta fase.
 
+// En un host no Windows la fachada todavía no tiene llamadores en el binario:
+// el backend `mock` se compila y se prueba, pero cada reexport quedaría sin
+// uso. El aviso se silencia aquí y se retirará al migrar los servicios en F2.
+#![cfg_attr(not(windows), allow(unused_imports))]
+
 mod api;
 mod geometry;
 

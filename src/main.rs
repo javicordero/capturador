@@ -48,7 +48,9 @@ mod panel_view;
 mod pin;
 #[cfg(windows)]
 mod pin_runtime;
-#[cfg(windows)]
+// La fachada se compila en todos los SO (etapa 0 de F2); fuera de Windows usa
+// el backend `mock`, que el binario todavía no consume.
+#[allow(dead_code)]
 #[allow(unsafe_code)]
 mod platform;
 #[cfg(windows)]
