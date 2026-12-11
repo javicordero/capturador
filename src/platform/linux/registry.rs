@@ -1,11 +1,12 @@
 //! Registro del backend Linux.
 //!
-//! XDG no es un registro: no hay claves equivalentes. Stub honesto de L1; L3
-//! decide si algo necesita un fichero de configuración propio (preferences.json
-//! ya cubre los ajustes de la app). Todas las operaciones responden
-//! Unsupported, nunca un éxito fingido.
+//! XDG no es un registro: no hay claves equivalentes. Los ajustes de la app
+//! viven en `preferences.json` y el arranque al inicio en XDG autostart (Rune),
+//! no aquí. Todas las operaciones responden `Unsupported`, nunca un éxito
+//! fingido; `read_hkcu_string` devuelve None para que el llamador use su
+//! valor por defecto.
 //!
-//! Pendiente de compilar en un Linux real.
+//! Este módulo solo se compila en Linux (y sus tests solo corren allí).
 
 use crate::platform::{RegistryError, RegistryHive};
 
@@ -82,4 +83,40 @@ pub fn delete_tree(_hive: RegistryHive, _subkey: &str) -> Result<(), RegistryErr
 /// No hay registro que consultar: el llamador usa su valor por defecto.
 pub fn read_hkcu_string(_subkey: &str, _value: &str) -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_registry_operation_is_unsupported() {
+        for hive in [RegistryHive::CurrentUser, RegistryHive::LocalMachine] {
+            assert_eq!(
+                RegistryKey::open_query(hive, "Software\\Capturador").unwrap_err(),
+                RegistryError::Unsupported
+            );
+            assert_eq!(
+                RegistryKey::open_write(hive, "Software\\Capturador").unwrap_err(),
+                RegistryError::Unsupported
+            );
+            assert_eq!(
+                RegistryKey::open_read_write(hive, "Software\\Capturador").unwrap_err(),
+                RegistryError::Unsupported
+            );
+            assert_eq!(
+                RegistryKey::create(hive, "Software\\Capturador").unwrap_err(),
+                RegistryError::Unsupported
+            );
+            assert_eq!(
+                delete_key(hive, "Software\\Capturador"),
+                Err(RegistryError::Unsupported)
+            );
+            assert_eq!(
+                delete_tree(hive, "Software\\Capturador"),
+                Err(RegistryError::Unsupported)
+            );
+        }
+        assert_eq!(read_hkcu_string("Software\\Capturador", "Language"), None);
+    }
 }
