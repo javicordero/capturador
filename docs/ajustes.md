@@ -20,7 +20,6 @@ abrir código.
 |---|---|---|
 | Ajustes | `%LOCALAPPDATA%\Capturador\preferences.json` | JSON versionado (`version` = 1), escrito de forma atómica. Un archivo ilegible o de una versión más nueva **no se sobrescribe**: la app avisa y conserva el original. |
 | Historial | Carpeta local de datos del usuario (por defecto bajo `%LOCALAPPDATA%\Capturador`) | Copias gestionadas, con metadatos e identificadores estables. Independiente del portapapeles. |
-| Capturas guardadas | La carpeta que elijas para el autoguardado | Por defecto no se guarda nada automáticamente. |
 | Inicio con Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, valor `Capturador` | Solo tu cuenta. Desactivarlo borra únicamente ese valor. |
 | Impr Pant | `HKCU\Control Panel\Keyboard`, DWORD `PrintScreenKeyForSnippingEnabled` | `1` o ausente: Impr Pant abre Recortes. `0`: la tecla queda disponible para Capturador. Solo cambia con tu aprobación (tarea del instalador o acción en Ajustes), nunca al arrancar por su cuenta. Para deshacerlo sin la app, usa Configuración de Windows (Accesibilidad → Teclado). |
 | Respaldo de Impr Pant | `HKCU\Software\Capturador\PrintScreen` (registro de propiedad) y espejo en `preferences.json` | Guarda el valor anterior, el valor que escribió Capturador y quién lo cambió. Es el respaldo canónico: sobrevive al borrado de `%LOCALAPPDATA%\Capturador`. Solo se restaura si el valor actual sigue siendo el escrito por Capturador. |
@@ -184,31 +183,6 @@ atajo principal no está disponible.
 `%LOCALAPPDATA%\Capturador`. Contiene `preferences.json`, el historial y las
 copias gestionadas. Es por usuario: no hay ajustes globales del sistema.
 
-### Autoguardado
-Apagado por defecto. Se activa solo cuando hay destino **y** nombre válidos;
-nunca sobrescribe en silencio (crea el archivo de forma exclusiva y añade
-sufijos si hace falta) y conserva la captura original del lote.
-
-### Carpeta de autoguardado
-Abre el selector de carpetas propio de la app (no un diálogo del sistema):
-permite navegar por las unidades y subcarpetas y elegir la carpeta mostrada.
-Cancelar no cambia nada; la app no inventa rutas ni crea carpetas fuera de la
-elegida. El destino se guarda en `preferences.json` (clave `autosave_folder`,
-texto o `null`) y se restaura al arrancar; quitarlo también desactiva el
-autoguardado y no borra los archivos ya guardados.
-
-### Plantilla de nombre
-Marcadores en español: `{id}`, `{fecha}` (segundos Unix), `{hora}`,
-`{fecha_hora}`, `{fecha_corta}`, `{ancho}`, `{alto}` y `{nombre}`. Alias en
-inglés con el mismo significado: `{time}`, `{datetime}`, `{date}`, `{width}`,
-`{height}` y `{name}`. La plantilla por defecto de un usuario nuevo es
-`Capture-{date}-{id}-{width}x{height}`; una plantilla ya guardada —también la
-antigua `Captura-{fecha}-{id}-{ancho}x{alto}`— se conserva tal cual y no se
-migra. Se admiten solo componentes de archivo: sin rutas ascendentes (`..`),
-sin separadores, sin nombres reservados de Windows y sin marcadores
-desconocidos. La vista previa usa una captura ficticia de 1920×1080 y no
-escribe en disco. Si la plantilla no es válida se conserva la anterior.
-
 ## Historial
 
 ### Edad máxima, máximo de entradas, tamaño máximo
@@ -249,7 +223,6 @@ instalador puede pedir permisos si eliges una carpeta protegida como destino.
 | Atajo vacío no válido | Se intentó guardar una combinación en blanco | Pulsa una combinación real |
 | Atajo en uso | Dos acciones comparten combinación | Cambia una de las dos |
 | Atajo no aplicado | Windows rechazó la combinación | Elige otra; se conserva la anterior |
-| Plantilla no válida | Rutas, nombres reservados o marcadores desconocidos | Corrige el campo; la anterior sigue activa |
 | Impr Pant bloqueado | Una política de equipo retiene la tecla | Usa Ctrl+Alt+C (o Ctrl+Alt+X si está ocupada) |
 | Impr Pant ocupado | Otra aplicación ya usa esa combinación | Elige otra; la anterior sigue activa |
 | Entrega sin verificar | Windows aceptó el registro, pero la tecla no llegó en 15 s | Pulsa Impr Pant para comprobar o elige otra combinación |
