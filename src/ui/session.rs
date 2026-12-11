@@ -1,0 +1,472 @@
+//! Indicador de sesión (`Hud`) y operaciones de sesión del panel.
+//!
+//! Movido desde `ui.rs` sin cambios de lógica.
+
+use super::*;
+use crate::i18n;
+use rune::{Cx, El, TextStyle, col, el, icon, row, text};
+
+pub struct Hud {
+    pub count: usize,
+    /// Atajo que anuncia el botón de fin; el panel lo sincroniza con el de
+    /// finalizar mientras la sesión está activa.
+    pub shortcut: String,
+    pub theme: Theme,
+    pub language: crate::preferences::Language,
+    pub(super) panel: Option<AppHandle<State>>,
+    /// Pulsaciones recibidas del botón «Finalizar sesión»: el panel no es
+    /// inspeccionable en headless, así que las pruebas cuentan la solicitud.
+    #[cfg(test)]
+    pub finish_presses: usize,
+}
+
+impl Default for Hud {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            shortcut: preferences::DEFAULT_HOTKEY_SESSION_FINISH.into(),
+            theme: Theme::Dark,
+            language: crate::preferences::Language::Es,
+            panel: None,
+            #[cfg(test)]
+            finish_presses: 0,
+        }
+    }
+}
+
+impl Hud {
+    #[cfg(test)]
+    pub fn with_theme(mut self, theme: Theme) -> Self {
+        self.theme = theme;
+        self
+    }
+
+    pub fn finish(&mut self) {
+        #[cfg(test)]
+        {
+            self.finish_presses += 1;
+        }
+        if let Some(panel) = &self.panel {
+            panel.update(|s, _| s.finish());
+        }
+    }
+}
+
+impl State {
+    pub(super) fn sync_hud(&self) {
+        // Marco y contenido salen de la misma decisión (settings::resolve_theme).
+        // Se aplica por ventana, nunca con AppHandle::set_color_scheme: si una
+        // ventana nace bajo un esquema global explícito, winit fija su
+        // preferred_theme y deja de recibir los cambios del SO para siempre.
+        let scheme = settings::theme_scheme(self.preferences.theme);
+        for window in [
+            &self.panel,
+            &self.hud_native,
+            &self.gallery_native,
+            &self.toast_native,
+            &self.settings_native,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            window.set_color_scheme(scheme);
+        }
+        if let Some(gallery) = &self.gallery {
+            let theme = self.preferences.theme;
+            gallery.update(move |g, _| g.set_theme(theme));
+        }
+        if let Some(toast) = &self.toast {
+            let theme = self.preferences.theme;
+            let language = self.preferences.language;
+            toast.update(move |t, _| {
+                t.set_theme(theme);
+                t.set_language(language);
+            });
+        }
+        if let Some(tray) = &self.tray {
+            tray.set_status(tray_runtime::TrayStatus {
+                session_active: self.batch.in_session(),
+                captures: self.batch.count(),
+            });
+        }
+        let Some(hud) = &self.hud else { return };
+        let count = self.batch.count();
+        let shortcut = self.session_shortcut_label();
+        let theme = self.preferences.theme;
+        let language = self.preferences.language;
+        hud.update(move |s, _| {
+            s.count = count;
+            s.shortcut = shortcut;
+            s.theme = theme;
+            s.language = language;
+        });
+    }
+    /// Atajo que se anuncia junto al indicador de sesión: con la sesión activa
+    /// es el de finalizarla (el que ya no alterna es el de inicio/captura).
+    pub fn session_shortcut_label(&self) -> String {
+        if self.batch.in_session() {
+            self.preferences.hotkeys.session_finish.clone()
+        } else {
+            self.preferences.hotkeys.session_toggle.clone()
+        }
+    }
+    /// Interruptor explícito de sesión (bandeja y botón del panel): inicia la
+    /// sesión o la finaliza. El atajo global de sesión ya no pasa por aquí:
+    /// usa [`Self::session_shortcut`], que nunca finaliza.
+    pub fn toggle_session(&mut self) {
+        if self.batch.in_session() {
+            self.finish();
+            return;
+        }
+        if self.busy {
+            self.message =
+                crate::i18n::tr(self.preferences.language, "message.capture_in_progress").into();
+            return;
+        }
+        self.batch.toggle_session();
+        self.sync_hud();
+        self.sync_gallery();
+        // A new session starts from an empty batch: old cards point at paths
+        // that are no longer in it, and the new ones stack.
+        self.clear_toasts();
+        self.sync_toast_session(true);
+        self.show_session_notice(true);
+        if let Some(hud) = &self.hud {
+            hud.place(
+                platform::active_display(),
+                OverlayPlacement::Edge {
+                    edge: ScreenEdge::Top,
+                    margin: 16.0,
+                    align: Align::End,
+                    inset: 16.0,
+                },
+            );
+            hud.open();
+        }
+        self.message = crate::i18n::tr(self.preferences.language, "message.session_started").into();
+        // Iniciar sesión captura de inmediato: el mismo flujo que el atajo de
+        // captura (región, reemplazar). No hay un modo activo guardado que
+        // respetar. El aviso de sesión ya se emitió una sola vez; la tarjeta
+        // de la captura solo lo sustituirá al completarse (AVI-01).
+        self.start_capture(CaptureMode::Region, false);
+    }
+    /// Atajo global de sesión: si no hay sesión la inicia (y hace la primera
+    /// captura); si ya está activa, captura y añade al lote. Nunca finaliza:
+    /// esa es la ranura [`ShortcutAction::Finish`]. La bandeja y el botón del
+    /// panel siguen usando [`Self::toggle_session`], que sí alterna.
+    pub fn session_shortcut(&mut self) {
+        if self.batch.in_session() {
+            self.start_capture(CaptureMode::Region, false);
+            return;
+        }
+        self.toggle_session();
+    }
+    /// Finaliza la sesión si existe; sin sesión no hace nada (sin aviso).
+    pub fn finish(&mut self) {
+        if self.batch.in_session() {
+            self.batch.finish_session();
+            if let Some(hud) = &self.hud {
+                hud.hide();
+            }
+            self.sync_hud();
+            self.sync_gallery();
+            // The finished cards point at the session's batch paths; the
+            // session-finished notice replaces them.
+            self.clear_toasts();
+            self.sync_toast_session(false);
+            self.show_session_notice(false);
+            self.message =
+                crate::i18n::tr(self.preferences.language, "message.session_finished").into();
+        }
+    }
+    pub fn clear(&mut self) {
+        if self.busy {
+            return;
+        }
+        self.batch.clear();
+        self.sync_hud();
+        self.sync_gallery();
+        self.clear_toasts();
+        self.message = crate::i18n::tr(self.preferences.language, "message.batch_cleared").into();
+    }
+}
+
+pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
+    let palette = crate::panel_theme::palette(
+        crate::settings::resolve_theme_for(s.theme, cx.system_dark()).dark(),
+    );
+    let count = i18n::capture_count(s.language, s.count as u32);
+    let finish = i18n::tr(s.language, "action.finish_session");
+    // El atajo deja de ser texto principal: solo queda en el tooltip accesible
+    // del botón que finaliza la sesión.
+    let finish_help = i18n::trf(
+        s.language,
+        "session.finish_help",
+        &[("shortcut", &s.shortcut)],
+    );
+    let dot = el().size(8.0, 8.0).radius(4.0).fill(palette.accent);
+    // Indicador pasivo (`no_activate`): ventana recta y opaca, sin margen
+    // exterior, sin halo ni arrastre. La tarjeta usa el mismo relleno que la
+    // raíz y conserva su padding interno, radio 14 y borde de 1.
+    col()
+        .key("hud-root")
+        .w_full()
+        .h_full()
+        .fill(palette.window_opaque)
+        .child(
+            col()
+                .key("hud-card")
+                .w_full()
+                .h_full()
+                .padding(10.0)
+                .gap(3.0)
+                .radius(14.0)
+                .fill(palette.window_opaque)
+                .border(1.0, palette.border)
+                .child(
+                    row()
+                        .w_full()
+                        .center_y()
+                        .gap(7.0)
+                        .child(dot)
+                        .child(
+                            text(i18n::tr(s.language, "session.active"))
+                                .key("session-active")
+                                .font(TextStyle::new(11.5, 600.0))
+                                .color(palette.text)
+                                .truncate(),
+                        )
+                        .child(
+                            el().h(20.0)
+                                .px(7.0)
+                                .center()
+                                .radius(10.0)
+                                .fill(palette.accent.alpha(0.16))
+                                .child(
+                                    text(count)
+                                        .key("session-count")
+                                        .font(TextStyle::new(10.0, 600.0))
+                                        .color(palette.accent),
+                                ),
+                        ),
+                )
+                .child(
+                    // Único control de fin: texto + icono, 24 pt de alto y
+                    // etiqueta accesible; Espacio/Return lo activan con foco.
+                    row()
+                        .key("session-finish")
+                        .role("button")
+                        .label(finish)
+                        .help(finish_help)
+                        .w_full()
+                        .h(24.0)
+                        .center()
+                        .gap(5.0)
+                        .radius(7.0)
+                        .fill(palette.accent)
+                        .hover_fill(palette.accent_hover)
+                        .focusable(true)
+                        .press_on_return()
+                        .on_press_tx(|s: &mut Hud, _| s.finish())
+                        .child(icon(&crate::icons::STOP, 11.0).color(palette.on_accent))
+                        .child(
+                            text(finish)
+                                .font(TextStyle::new(10.5, 600.0))
+                                .color(palette.on_accent),
+                        ),
+                ),
+        )
+}
+
+#[cfg(test)]
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    #[test]
+    fn hud_renders_in_both_themes_without_desktop_io() {
+        for system_dark in [false, true] {
+            let mut indicator = Runtime::new(
+                Hud::default(),
+                hud,
+                (350.0, 84.0),
+                Env {
+                    system_dark,
+                    scale: 1.5,
+                },
+            );
+            indicator.frame(0.0);
+            assert_eq!(indicator.state.count, 0);
+            assert_eq!(
+                indicator.state.shortcut,
+                crate::preferences::DEFAULT_HOTKEY_SESSION_FINISH
+            );
+            for key in ["session-active", "session-count", "session-finish"] {
+                assert!(
+                    indicator.find(key).is_some(),
+                    "el indicador no contiene {key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hud_uses_the_preferred_theme_instead_of_the_system_one() {
+        let light = Hud::default().with_theme(crate::preferences::Theme::Light);
+        // The system is dark, but an explicit light preference wins.
+        let mut indicator = Runtime::new(
+            light,
+            hud,
+            (350.0, 84.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        indicator.frame(0.0);
+        assert!(indicator.find("session-finish").is_some());
+
+        let system = Hud::default().with_theme(crate::preferences::Theme::System);
+        assert!(crate::settings::theme_is_dark(system.theme, true));
+        assert!(!crate::settings::theme_is_dark(system.theme, false));
+    }
+
+    /// El HUD en sesión ofrece un único control claro de fin: botón accesible
+    /// de ≥24 pt, sin la línea de texto del atajo (que pasa al tooltip), y
+    /// cada pulsación (ratón o teclado) finaliza exactamente una vez.
+    #[test]
+    fn hud_finish_button_is_the_only_finish_control_and_presses_once() {
+        let mut indicator = Runtime::new(
+            Hud::default(),
+            hud,
+            (334.0, 68.0),
+            Env {
+                system_dark: true,
+                scale: 1.0,
+            },
+        );
+        indicator.update(|s, _| {
+            s.count = 2;
+            s.shortcut = "Ctrl+Mayús+Impr Pant".into();
+        });
+        indicator.frame(0.0);
+
+        for removed in ["session-shortcut", "session-stop"] {
+            assert!(
+                indicator.find(removed).is_none(),
+                "el HUD conserva el control antiguo {removed}"
+            );
+        }
+        let finish = indicator
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("session-finish"))
+            .expect("el HUD en sesión no ofrece «Finalizar sesión»");
+        assert_eq!(finish.role, "button");
+        assert_eq!(finish.label.as_deref(), Some("Finalizar sesión"));
+        assert!(finish.focusable, "el botón de finalizar no es enfocable");
+        assert_eq!(
+            finish.help.as_deref(),
+            Some("Finalizar sesión (Ctrl+Mayús+Impr Pant)"),
+            "el atajo debe vivir en el tooltip, no en una línea de texto"
+        );
+        assert!(
+            finish.rect[3] >= 24.0,
+            "zona de pulsación insuficiente: {} pt",
+            finish.rect[3]
+        );
+
+        let (x, y) = indicator.find("session-finish").expect("sin botón");
+        indicator.pointer_down(x, y);
+        indicator.pointer_up(x, y);
+        indicator.frame(1.0 / 60.0);
+        assert_eq!(
+            indicator.state.finish_presses, 1,
+            "una pulsación de ratón debe finalizar una vez"
+        );
+
+        // Teclado: con foco, Espacio y Return activan el botón una vez cada uno.
+        indicator.update(|_, tx| tx.focus("session-finish", true));
+        indicator.frame(0.0);
+        for (key, expected) in [(Key::Text(" ".into()), 2), (Key::Enter, 3)] {
+            indicator.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+            indicator.frame(0.0);
+            assert_eq!(
+                indicator.state.finish_presses, expected,
+                "la tecla no finalizó exactamente una vez"
+            );
+        }
+    }
+
+    /// Cliente == superficie: raíz y tarjeta cubren el viewport, el primer hijo
+    /// empieza en (0, 0) y ambas usan el mismo relleno opaco (sin costura).
+    #[test]
+    fn hud_client_equals_surface_at_every_scale() {
+        let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        for system_dark in [false, true] {
+            for scale in [1.0_f32, 1.5, 1.75] {
+                let mut runtime = Runtime::new(
+                    Hud::default(),
+                    hud,
+                    (334.0, 68.0),
+                    Env { system_dark, scale },
+                );
+                runtime.frame(0.0);
+                let root_rect = runtime.presented("hud-root").expect("sin raíz").0;
+                assert!(
+                    near(root_rect[0], 0.0)
+                        && near(root_rect[1], 0.0)
+                        && near(root_rect[2], 334.0)
+                        && near(root_rect[3], 68.0),
+                    "la raíz del HUD no mide el cliente dark={system_dark} escala {scale}: {root_rect:?}"
+                );
+
+                let elements = runtime.elements();
+                let root_index = elements
+                    .iter()
+                    .position(|e| e.key.as_deref() == Some("hud-root"))
+                    .expect("sin elemento hud-root");
+                let root = &elements[root_index];
+                assert_eq!(
+                    root.inset, [0.0; 4],
+                    "el HUD lleva relleno exterior dark={system_dark} escala {scale}"
+                );
+                let first = elements
+                    .iter()
+                    .find(|e| e.parent == Some(root_index))
+                    .expect("la raíz del HUD no tiene hijos");
+                assert!(
+                    near(first.rect[0], 0.0) && near(first.rect[1], 0.0),
+                    "el primer hijo del HUD no empieza en (0, 0): {:?}",
+                    first.rect
+                );
+
+                let card = elements
+                    .iter()
+                    .find(|e| e.key.as_deref() == Some("hud-card"))
+                    .expect("sin elemento hud-card");
+                assert!(
+                    near(card.rect[0], 0.0)
+                        && near(card.rect[1], 0.0)
+                        && near(card.rect[2], 334.0)
+                        && near(card.rect[3], 68.0),
+                    "la tarjeta del HUD no cubre el cliente: {:?}",
+                    card.rect
+                );
+                assert_eq!(
+                    card.fill, root.fill,
+                    "costura de color en el HUD dark={system_dark} escala {scale}"
+                );
+                assert!(
+                    (card.radius - 14.0).abs() < 0.01,
+                    "la tarjeta del HUD perdió su radio 14: {}",
+                    card.radius
+                );
+            }
+        }
+    }
+}

@@ -1,0 +1,960 @@
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "API del lote ejercitada por las pruebas; el panel usa un subconjunto"
+    )
+)]
+use std::{
+    ffi::{OsStr, OsString},
+    fs::{self, OpenOptions},
+    io::{self, BufReader, BufWriter, Write},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+#[derive(Clone)]
+pub struct Capture {
+    pub id: u64,
+    pub created: SystemTime,
+    pub dimensions: (u32, u32),
+    pub path: PathBuf,
+}
+
+#[derive(Default)]
+pub struct Batch {
+    items: Vec<Capture>,
+    session: bool,
+}
+
+impl Batch {
+    pub fn count(&self) -> usize {
+        self.items.len()
+    }
+    pub fn in_session(&self) -> bool {
+        self.session
+    }
+    pub fn last(&self) -> Option<&Capture> {
+        self.items.iter().max_by_key(|item| item.id)
+    }
+    pub fn paths(&self) -> Vec<PathBuf> {
+        self.items.iter().map(|item| item.path.clone()).collect()
+    }
+
+    pub fn entries(&self) -> impl Iterator<Item = &Capture> {
+        self.items.iter()
+    }
+
+    pub fn selected_paths(&self, selected: &[u64]) -> Vec<PathBuf> {
+        let selected: std::collections::HashSet<_> = selected.iter().copied().collect();
+        self.items
+            .iter()
+            .filter(|item| selected.contains(&item.id))
+            .map(|item| item.path.clone())
+            .collect()
+    }
+
+    /// Move each selected block by one position, without changing selected or
+    /// unselected relative order. No capture is copied, removed or re-encoded.
+    pub fn move_selection(&mut self, selected: &[u64], earlier: bool) -> bool {
+        let selected: std::collections::HashSet<_> = selected.iter().copied().collect();
+        let mut moved = false;
+        if earlier {
+            for index in 1..self.items.len() {
+                if selected.contains(&self.items[index].id)
+                    && !selected.contains(&self.items[index - 1].id)
+                {
+                    self.items.swap(index - 1, index);
+                    moved = true;
+                }
+            }
+        } else {
+            for index in (1..self.items.len()).rev() {
+                if selected.contains(&self.items[index - 1].id)
+                    && !selected.contains(&self.items[index].id)
+                {
+                    self.items.swap(index - 1, index);
+                    moved = true;
+                }
+            }
+        }
+        moved
+    }
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+    pub fn finish_session(&mut self) {
+        self.session = false;
+    }
+    pub fn toggle_session(&mut self) {
+        if self.session {
+            self.finish_session();
+        } else {
+            self.clear();
+            self.session = true;
+        }
+    }
+    pub fn complete(&mut self, capture: Capture, append: bool) {
+        if !append && !self.session {
+            self.clear();
+        }
+        self.items.push(capture);
+    }
+
+    /// Incorpora al lote una captura ya existente (por ejemplo, una copia de
+    /// historial restaurada con [`Store::import_png`]) **sin** renombrarla,
+    /// moverla, recodificarla ni cambiar su id, fecha, dimensiones o ruta.
+    ///
+    /// `append` sigue exactamente la semántica de [`Self::complete`]:
+    /// `append == false` fuera de una sesión vacía primero el lote; dentro de
+    /// una sesión el lote se conserva. La captura se coloca al final, que es el
+    /// orden visible que gobierna [`Self::paths`] y
+    /// [`Self::selected_paths`]; la captura de adquisición más reciente sigue
+    /// siendo la de id mayor ([`Self::last`]), no la adoptada.
+    ///
+    /// Devuelve `false` sin tocar el lote si ya existe una entrada con el mismo
+    /// id (no se duplican ids estables), y `true` si se incorporó.
+    pub fn adopt(&mut self, capture: Capture, append: bool) -> bool {
+        if self.items.iter().any(|item| item.id == capture.id) {
+            return false;
+        }
+        if !append && !self.session {
+            self.clear();
+        }
+        self.items.push(capture);
+        true
+    }
+
+    /// Retira del lote solo las capturas con esos IDs. Conserva el orden
+    /// relativo de las demás, la sesión y todos los metadatos; los IDs
+    /// desconocidos se ignoran y una lista vacía no hace nada.
+    ///
+    /// No borra ni toca ningún PNG: la galería deja de listarlo, pero el
+    /// archivo sigue donde estaba. Devuelve cuántas entradas se retiraron.
+    pub fn remove_ids(&mut self, ids: &[u64]) -> usize {
+        if ids.is_empty() {
+            return 0;
+        }
+        let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
+        let before = self.items.len();
+        self.items.retain(|item| !ids.contains(&item.id));
+        before - self.items.len()
+    }
+}
+
+pub struct Store {
+    dir: PathBuf,
+    serial: u64,
+}
+
+impl Store {
+    pub fn new() -> Result<Self, String> {
+        let root = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA no está definido")?;
+        Self::under(&PathBuf::from(root).join("Capturador").join("Clipboard"))
+            .map_err(|e| format!("No se pudo crear el almacén: {e}"))
+    }
+
+    fn under(root: &Path) -> io::Result<Self> {
+        fs::create_dir_all(root)?;
+        let start = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let pid = std::process::id();
+        for n in 0..1000 {
+            let dir = root.join(format!("{start}-{pid}-{n}"));
+            match fs::create_dir(&dir) {
+                Ok(()) => return Ok(Self { dir, serial: 0 }),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(io::Error::other("no se pudo reservar un directorio único"))
+    }
+
+    pub fn record(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<Capture, String> {
+        let length = usize::try_from(u64::from(width) * u64::from(height))
+            .ok()
+            .and_then(|n| n.checked_mul(4));
+        if width == 0 || height == 0 || length != Some(rgba.len()) {
+            return Err("Dimensiones inválidas".into());
+        }
+        let created = SystemTime::now();
+        self.serial = self
+            .serial
+            .checked_add(1)
+            .ok_or("Se agotaron los IDs de captura")?;
+        let id = self.serial;
+        let group = self.dir.file_name().unwrap_or_default().to_string_lossy();
+        let path = self.dir.join(format!("Captura-{group}-{id:04}.png"));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&path)
+            .map_err(|e| e.to_string())?;
+        let mut writer = BufWriter::new(file);
+        // Codificador compartido con la captura: Level(3) + Adaptive y RGB8
+        // solo cuando todos los píxeles son opacos. El decodificado es
+        // idéntico píxel a píxel (el alfa omitido era 255 en todos).
+        let saved = crate::capture::encode_capture_png(&mut writer, rgba, width, height)
+            .and_then(|()| writer.flush().map_err(|e| e.to_string()))
+            // `flush` only empties the in-process buffer: the bytes may still
+            // sit in the OS cache. Without `sync_all` a power cut can leave a
+            // definitively named, truncated PNG behind.
+            .and_then(|()| writer.get_ref().sync_all().map_err(|e| e.to_string()));
+        drop(writer);
+        if let Err(e) = saved {
+            let _ = fs::remove_file(&path);
+            return Err(format!("No se pudo escribir el PNG: {e}"));
+        }
+        Ok(Capture {
+            id,
+            created,
+            dimensions: (width, height),
+            path,
+        })
+    }
+
+    /// Copia **verbatim** un PNG ya existente al almacén del lote y devuelve
+    /// una [`Capture`] nueva.
+    ///
+    /// Pensado para incorporar una copia del historial (o cualquier PNG
+    /// explícitamente elegido) sin reescribir el original: los bytes se
+    /// escriben tal cual, sin decodificar y re-codificar, en un archivo nuevo
+    /// `Captura-<grupo>-<id:04>.png` del almacén creado con `create_new`
+    /// (nunca sobrescribe; si el nombre estuviera ocupado —incluso por un
+    /// directorio o un archivo bloqueado— se prueba el siguiente id). El
+    /// archivo de origen, si existe, no se mueve, renombra, modifica ni borra:
+    /// el destino de historial permanece intacto y este método solo **copia**.
+    ///
+    /// El id devuelto pertenece a esta copia del lote, no al id de historial.
+    /// Se valida que `bytes` sea un PNG que decodifica (firma, estructura y
+    /// dimensiones no nulas) antes de escribir nada.
+    pub fn import_png(&mut self, bytes: &[u8]) -> Result<Capture, String> {
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err("El contenido no es un PNG (falta la firma)".into());
+        }
+        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+            .map_err(|error| format!("PNG inválido: {error}"))?;
+        let (width, height) = (decoded.width(), decoded.height());
+        if width == 0 || height == 0 {
+            return Err("El PNG no tiene dimensiones válidas".into());
+        }
+        let created = SystemTime::now();
+        let group = self.dir.file_name().unwrap_or_default().to_string_lossy();
+        let mut id = self
+            .serial
+            .checked_add(1)
+            .ok_or("Se agotaron los IDs de captura")?;
+        let path = loop {
+            let candidate = self.dir.join(format!("Captura-{group}-{id:04}.png"));
+            match OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&candidate)
+            {
+                Ok(mut file) => {
+                    let saved = file
+                        .write_all(bytes)
+                        .and_then(|()| file.flush())
+                        // Igual que `record`: los bytes deben estar en disco,
+                        // no solo en la caché del sistema, antes de publicar
+                        // la ruta.
+                        .and_then(|()| file.sync_all());
+                    drop(file);
+                    if let Err(error) = saved {
+                        // Solo se borra la copia parcial creada por esta llamada.
+                        let _ = fs::remove_file(&candidate);
+                        return Err(format!("No se pudo escribir el PNG: {error}"));
+                    }
+                    break candidate;
+                }
+                Err(error) if error_is_occupied(&error, &candidate) => {
+                    id = id.checked_add(1).ok_or("Se agotaron los IDs de captura")?;
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        };
+        self.serial = id;
+        Ok(Capture {
+            id,
+            created,
+            dimensions: (width, height),
+            path,
+        })
+    }
+}
+
+/// Only *adds* a `.png` extension when the chosen name does not already end in
+/// one (case-insensitively, so `Captura.PNG` is kept verbatim). The previous
+/// behaviour called `set_extension("png")`, which silently replaced whatever
+/// extension the caller had chosen (`foto.jpg` became `foto.png`).
+fn add_png_extension(target: &Path) -> Result<PathBuf, String> {
+    let has_png = target
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+    if has_png {
+        return Ok(target.to_owned());
+    }
+    let mut name = target
+        .file_name()
+        .ok_or("Nombre de archivo inválido")?
+        .to_os_string();
+    name.push(".png");
+    Ok(target.with_file_name(name))
+}
+
+/// `true` when *anything* already answers to this name: a regular file, a
+/// directory, a device name, a junction, or a dangling link. `create_new`
+/// alone only reports `AlreadyExists` for the regular-file case.
+fn is_occupied(path: &Path) -> bool {
+    // `symlink_metadata` also reports dangling reparse points, which
+    // `Path::exists` hides.
+    fs::symlink_metadata(path).is_ok() || path.exists()
+}
+
+/// `true` when a failed `create_new` means the name is taken (so the next
+/// ` (n)` candidate should be tried) rather than a genuine write failure.
+fn error_is_occupied(error: &io::Error, path: &Path) -> bool {
+    match error.kind() {
+        io::ErrorKind::AlreadyExists => true,
+        // Opening a directory or a device with `create_new` fails with access
+        // denied; an exclusively locked file may fail before we can even stat
+        // it (`ERROR_SHARING_VIOLATION` / `ERROR_LOCK_VIOLATION`).
+        io::ErrorKind::PermissionDenied => path.exists(),
+        _ => matches!(error.raw_os_error(), Some(32 | 33)) || path.exists(),
+    }
+}
+
+/// Name of the `attempt`-th candidate when the plain name is already taken.
+///
+/// `attempt == 0` returns `name` unchanged; later attempts return
+/// `stem (n).png` with the counter inserted before the final extension
+/// (`foto.jpg` → `foto.jpg (1).png`), so the first suffix is always ` (1)`.
+/// This is the single collision-numbering rule of the app: `save_flow`
+/// reuses it instead of keeping its own.
+pub(crate) fn collision_name(name: &OsStr, attempt: u32) -> OsString {
+    if attempt == 0 {
+        return name.to_os_string();
+    }
+    let stem = Path::new(name).file_stem().unwrap_or(name);
+    let mut candidate = stem.to_os_string();
+    candidate.push(format!(" ({attempt}).png"));
+    candidate
+}
+
+/// Copy `source` next to `target` without ever overwriting an existing entry.
+///
+/// Only a `.png` extension is *added* (case-insensitively) when the chosen name
+/// lacks one; an existing extension is never replaced. If the name is already
+/// taken — by a file, a directory, a device name or a busy/locked entry — the
+/// copy is written as `name (1).png`, `name (2).png`, ... The copy is flushed
+/// and `sync_all`-ed before the destination path is returned, so a returned
+/// path never names a file whose bytes are still only in the OS cache.
+pub fn save_one(source: &Path, target: &Path) -> Result<PathBuf, String> {
+    let target = add_png_extension(target)?;
+    let name = target.file_name().ok_or("Nombre de archivo inválido")?;
+    let mut input =
+        BufReader::new(fs::File::open(source).map_err(|e| format!("{}: {e}", source.display()))?);
+    for n in 0..10_000 {
+        let path = target.with_file_name(collision_name(name, n));
+        if is_occupied(&path) {
+            continue;
+        }
+        let mut output = match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => file,
+            Err(e) if error_is_occupied(&e, &path) => continue,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let result = io::copy(&mut input, &mut output)
+            .and_then(|_| output.flush())
+            // `flush` only pushes bytes to the OS cache. Persist them before
+            // reporting success so an interrupted write cannot leave a
+            // definitively named, truncated PNG that looks successful.
+            .and_then(|()| output.sync_all());
+        drop(output);
+        if let Err(e) = result {
+            let cleanup = fs::remove_file(&path).err();
+            return Err(format!(
+                "{}: {e}{}",
+                path.display(),
+                cleanup
+                    .map(|e| format!(" (no se pudo borrar el archivo parcial: {e})"))
+                    .unwrap_or_default()
+            ));
+        }
+        return Ok(path);
+    }
+    Err(format!("No hay nombre libre para {}", target.display()))
+}
+
+/// Exact outcome of a multi-file save: which copies exist and how many failed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SaveManyReport {
+    /// Destination paths actually written and synced, in source order.
+    pub saved: Vec<PathBuf>,
+    /// Number of sources that could not be copied.
+    pub failed: usize,
+    /// First failure message (it includes the failing destination path).
+    pub error: Option<String>,
+}
+
+impl SaveManyReport {
+    /// Total number of sources handled, saved plus failed.
+    pub fn attempted(&self) -> usize {
+        self.saved.len() + self.failed
+    }
+    /// `true` only when every source was copied.
+    pub fn is_complete(&self) -> bool {
+        self.failed == 0
+    }
+}
+
+/// Copy every source into `directory`, continuing after failures, and report
+/// exactly what exists on disk afterwards. Nothing is overwritten: collisions
+/// (including names occupied by a directory or a busy file) are suffixed.
+pub fn save_many_report(sources: &[PathBuf], directory: &Path) -> SaveManyReport {
+    let mut report = SaveManyReport::default();
+    for source in sources {
+        let Some(name) = source.file_name() else {
+            report.failed += 1;
+            report.error.get_or_insert_with(|| {
+                format!("{}: captura sin nombre de archivo", source.display())
+            });
+            continue;
+        };
+        match save_one(source, &directory.join(name)) {
+            Ok(saved) => report.saved.push(saved),
+            Err(e) => {
+                report.failed += 1;
+                report.error.get_or_insert(e);
+            }
+        }
+    }
+    report
+}
+
+/// Backwards-compatible wrapper over [`save_many_report`]. On failure the error
+/// message states how many copies were actually written, and never calls a
+/// zero-copy failure a "partial" save.
+pub fn save_many(sources: &[PathBuf], directory: &Path) -> Result<Vec<PathBuf>, String> {
+    let SaveManyReport {
+        saved,
+        failed,
+        error,
+    } = save_many_report(sources, directory);
+    let Some(error) = error else {
+        return Ok(saved);
+    };
+    let attempted = saved.len() + failed;
+    let message = if saved.is_empty() {
+        format!(
+            "No se guardó ningún PNG de {attempted} en {}. {error}",
+            directory.display()
+        )
+    } else {
+        format!(
+            "Guardado parcial: {}/{} PNG en {}. {error}",
+            saved.len(),
+            attempted,
+            directory.display()
+        )
+    };
+    Err(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(id: u64) -> Capture {
+        Capture {
+            id,
+            created: UNIX_EPOCH,
+            dimensions: (1, 1),
+            path: format!("{id}.png").into(),
+        }
+    }
+
+    /// PNG RGBA codificado en memoria, para no depender de archivos externos.
+    fn png_bytes(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+        use image::{ExtendedColorType, ImageEncoder};
+        let mut out = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut out)
+            .write_image(rgba, width, height, ExtendedColorType::Rgba8)
+            .unwrap();
+        out
+    }
+
+    /// Unique scratch directory under `%TEMP%\opencode` (or `%TEMP%`).
+    fn scratch(tag: &str) -> PathBuf {
+        let temp = std::env::temp_dir();
+        let preferred = temp.join("opencode");
+        let base = if preferred.is_dir() { preferred } else { temp };
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = base.join(format!(
+            "capturador-batch-test-{}-{unique}-{tag}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[test]
+    fn selection_is_ordered_and_reordering_preserves_both_relative_orders() {
+        let mut batch = Batch::default();
+        for id in 1..=6 {
+            batch.complete(item(id), true);
+        }
+        let selection = [5, 2, 3, 5, 900];
+        assert_eq!(
+            batch.selected_paths(&selection),
+            [2, 3, 5].map(|id| item(id).path)
+        );
+        assert!(batch.move_selection(&selection, true));
+        assert_eq!(
+            batch.entries().map(|item| item.id).collect::<Vec<_>>(),
+            [2, 3, 1, 5, 4, 6]
+        );
+        assert!(batch.move_selection(&selection, false));
+        assert_eq!(
+            batch.entries().map(|item| item.id).collect::<Vec<_>>(),
+            [1, 2, 3, 4, 5, 6]
+        );
+        assert!(!batch.move_selection(&[1, 2], true));
+        assert!(!batch.move_selection(&[6], false));
+        assert!(batch.move_selection(&[6], true));
+        assert_eq!(batch.last().unwrap().id, 6);
+    }
+
+    #[test]
+    fn replacement_append_and_session_are_explicit() {
+        let mut batch = Batch::default();
+        batch.complete(item(1), true);
+        batch.complete(item(2), true);
+        assert_eq!(
+            batch.paths(),
+            [PathBuf::from("1.png"), PathBuf::from("2.png")]
+        );
+        batch.complete(item(3), false);
+        assert_eq!(batch.count(), 1);
+        batch.toggle_session();
+        assert!(batch.in_session());
+        assert_eq!(batch.count(), 0);
+        for id in 4..7 {
+            batch.complete(item(id), false);
+        }
+        batch.finish_session();
+        assert_eq!(
+            batch.paths(),
+            [
+                PathBuf::from("4.png"),
+                PathBuf::from("5.png"),
+                PathBuf::from("6.png")
+            ]
+        );
+        assert_eq!(batch.last().unwrap().id, 6);
+        assert!(!batch.in_session());
+    }
+
+    #[test]
+    fn png_roundtrip_and_no_overwrite() {
+        let temp = std::env::temp_dir();
+        let preferred = temp.join("opencode");
+        let mut store = Store::under(if preferred.is_dir() {
+            &preferred
+        } else {
+            &temp
+        })
+        .unwrap();
+        let capture = store.record(2, 1, &[7, 0, 0, 255, 0, 7, 0, 255]).unwrap();
+        assert_eq!(
+            image::open(&capture.path).unwrap().to_rgba8().as_raw(),
+            &[7, 0, 0, 255, 0, 7, 0, 255]
+        );
+        let target = store.dir.join("destino.png");
+        fs::write(&target, b"previo").unwrap();
+        let actual = save_one(&capture.path, &target).unwrap();
+        assert_ne!(target, actual);
+        assert_eq!(fs::read(&target).unwrap(), b"previo");
+        assert_eq!(fs::read(&actual).unwrap(), fs::read(&capture.path).unwrap());
+        fs::remove_dir_all(&store.dir).unwrap();
+    }
+
+    /// El PNG de `record` (codificador compartido con la captura) decodifica
+    /// idéntico píxel a píxel, alfa incluido.
+    #[test]
+    fn record_png_decodes_pixel_identical() {
+        let root = scratch("record-identical");
+        let mut store = Store::under(&root).unwrap();
+        let rgba = [
+            10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255,
+        ];
+        let capture = store.record(2, 2, &rgba).unwrap();
+        assert_eq!(
+            image::open(&capture.path).unwrap().to_rgba8().as_raw(),
+            &rgba
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// La transparencia real conserva RGBA8 y sus valores exactos (0 y 128);
+    /// con todos los píxeles opacos se escribe RGB8, sin un alfa 255 inútil.
+    #[test]
+    fn record_keeps_rgba_when_translucent_and_drops_the_opaque_alpha() {
+        let root = scratch("record-alpha");
+        let mut store = Store::under(&root).unwrap();
+
+        let translucent = [1, 2, 3, 0, 4, 5, 6, 128];
+        let capture = store.record(2, 1, &translucent).unwrap();
+        let decoded = image::open(&capture.path).unwrap();
+        assert_eq!(decoded.color(), image::ColorType::Rgba8);
+        assert_eq!(decoded.to_rgba8().as_raw(), &translucent);
+
+        let opaque = [7, 8, 9, 255, 10, 11, 12, 255];
+        let capture = store.record(2, 1, &opaque).unwrap();
+        let decoded = image::open(&capture.path).unwrap();
+        assert_eq!(decoded.color(), image::ColorType::Rgb8);
+        assert_eq!(decoded.to_rgba8().as_raw(), &opaque);
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn save_batch_preserves_existing_file_and_reports_partial_result() {
+        let temp = std::env::temp_dir();
+        let preferred = temp.join("opencode");
+        let mut store = Store::under(if preferred.is_dir() {
+            &preferred
+        } else {
+            &temp
+        })
+        .unwrap();
+        let a = store.record(1, 1, &[1, 2, 3, 255]).unwrap();
+        let b = store.record(1, 1, &[4, 5, 6, 255]).unwrap();
+        let destination = store.dir.join("destino");
+        fs::create_dir(&destination).unwrap();
+        let conflict = destination.join(a.path.file_name().unwrap());
+        fs::write(&conflict, b"previo").unwrap();
+
+        let saved = save_many(&[a.path.clone(), b.path.clone()], &destination).unwrap();
+        assert_eq!(saved.len(), 2);
+        assert_ne!(saved[0], conflict);
+        assert_eq!(fs::read(conflict).unwrap(), b"previo");
+        assert_eq!(fs::read(&saved[0]).unwrap(), fs::read(&a.path).unwrap());
+
+        let missing = store.dir.join("inexistente.png");
+        assert!(
+            save_many(&[b.path, missing], &destination)
+                .unwrap_err()
+                .contains("1/2")
+        );
+        fs::remove_dir_all(&store.dir).unwrap();
+    }
+
+    #[test]
+    fn save_one_adds_the_png_extension_instead_of_replacing_it() {
+        let root = scratch("extension");
+        let source = root.join("origen.png");
+        fs::write(&source, b"datos").unwrap();
+
+        // No extension: `.png` is appended.
+        assert_eq!(
+            save_one(&source, &root.join("foto")).unwrap(),
+            root.join("foto.png")
+        );
+        // Existing `.png` in any case is kept verbatim, not rewritten.
+        assert_eq!(
+            save_one(&source, &root.join("Captura.PNG")).unwrap(),
+            root.join("Captura.PNG")
+        );
+        assert!(root.join("Captura.PNG").is_file());
+        // A different chosen extension is preserved and `.png` is appended.
+        assert_eq!(
+            save_one(&source, &root.join("foto.jpg")).unwrap(),
+            root.join("foto.jpg.png")
+        );
+        assert!(root.join("foto.jpg.png").is_file());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn occupied_names_are_suffixed_even_when_no_regular_file_exists() {
+        let root = scratch("occupied");
+        let source = root.join("origen.png");
+        fs::write(&source, b"datos").unwrap();
+        let destination = root.join("destino");
+        fs::create_dir(&destination).unwrap();
+        // The plain name is taken by a directory: `create_new` reports access
+        // denied, not `AlreadyExists`.
+        fs::create_dir(destination.join("Captura.PNG")).unwrap();
+        // The first suffix is taken by a regular file.
+        fs::write(destination.join("Captura (1).png"), b"previo").unwrap();
+
+        let saved = save_one(&source, &destination.join("Captura.PNG")).unwrap();
+        assert_eq!(saved.file_name().unwrap(), "Captura (2).png");
+        assert!(destination.join("Captura.PNG").is_dir());
+        assert_eq!(
+            fs::read(destination.join("Captura (1).png")).unwrap(),
+            b"previo"
+        );
+        assert_eq!(fs::read(&saved).unwrap(), b"datos");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// La numeración de colisiones es única en toda la app y empieza en
+    /// ` (1)`: repetir el guardado nunca pisa el archivo anterior.
+    #[test]
+    fn first_collision_suffix_is_one_and_the_original_is_never_overwritten() {
+        let root = scratch("first-suffix");
+        let source = root.join("origen.png");
+        fs::write(&source, b"nuevo").unwrap();
+        let target = root.join("Captura.png");
+        fs::write(&target, b"previo").unwrap();
+
+        let first = save_one(&source, &target).unwrap();
+        assert_eq!(first.file_name().unwrap(), "Captura (1).png");
+        assert_eq!(fs::read(&target).unwrap(), b"previo");
+        assert_eq!(fs::read(&first).unwrap(), b"nuevo");
+
+        let second = save_one(&source, &target).unwrap();
+        assert_eq!(second.file_name().unwrap(), "Captura (2).png");
+        assert_eq!(fs::read(&target).unwrap(), b"previo");
+        assert_eq!(fs::read(first).unwrap(), b"nuevo");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn save_many_report_reports_exact_progress_and_keeps_saved_paths() {
+        let root = scratch("report");
+        let source = root.join("uno.png");
+        fs::write(&source, b"uno").unwrap();
+        let destination = root.join("destino");
+        fs::create_dir(&destination).unwrap();
+        let missing = root.join("no-existe.png");
+
+        // A failure must not discard the copy that did succeed, and the report
+        // must keep it even when the failure comes first.
+        let report = save_many_report(&[missing.clone(), source.clone()], &destination);
+        assert_eq!(report.saved, vec![destination.join("uno.png")]);
+        assert_eq!(report.failed, 1);
+        assert_eq!(report.attempted(), 2);
+        assert!(!report.is_complete());
+        assert!(report.error.unwrap().contains("no-existe.png"));
+        assert!(!destination.join("no-existe.png").exists());
+
+        // Zero copies written: the wrapper must not claim a partial save.
+        let error = save_many(std::slice::from_ref(&missing), &destination).unwrap_err();
+        assert!(!error.contains("Guardado parcial"), "{error}");
+        assert!(error.contains("ningún PNG de 1"), "{error}");
+
+        // Exact counts when something did get written.
+        let error = save_many(&[missing, source], &destination).unwrap_err();
+        assert!(error.contains("Guardado parcial: 1/2"), "{error}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// `Store::import_png` copia bytes ya verificados (p. ej. una copia del
+    /// historial) sin reescribir el original, sin re-codificar y sin compartir
+    /// ruta ni id con la fuente.
+    #[test]
+    fn import_png_copies_bytes_verbatim_and_keeps_the_source_intact() {
+        let root = scratch("import");
+        let mut store = Store::under(&root).unwrap();
+        let source = store.record(2, 1, &[1, 2, 3, 255, 4, 5, 6, 255]).unwrap();
+        let source_bytes = fs::read(&source.path).unwrap();
+
+        let imported = store.import_png(&source_bytes).unwrap();
+        assert_ne!(imported.path, source.path);
+        assert_eq!(imported.id, source.id + 1);
+        assert_eq!(imported.dimensions, (2, 1));
+        assert_eq!(fs::read(&imported.path).unwrap(), source_bytes);
+        // El original del lote (o la copia de historial) no se toca.
+        assert_eq!(fs::read(&source.path).unwrap(), source_bytes);
+
+        // Un segundo import crea otra copia con otro id y otro archivo.
+        let second = store.import_png(&source_bytes).unwrap();
+        assert_eq!(second.id, imported.id + 1);
+        assert_ne!(second.path, imported.path);
+        assert_eq!(fs::read(&second.path).unwrap(), source_bytes);
+
+        // Bytes que no son un PNG se rechazan antes de escribir nada.
+        assert!(store.import_png(b"no soy un png").is_err());
+        assert!(store.import_png(b"\x89PNG\r\n\x1a\n").is_err());
+        let files = fs::read_dir(&store.dir).unwrap().count();
+        assert_eq!(files, 3); // source + dos importados, sin residuos
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// El nombre que tocaría por serial está ocupado: `create_new` obliga a
+    /// saltar de id y el archivo preexistente queda intacto.
+    #[test]
+    fn import_png_never_overwrites_an_occupied_store_name() {
+        let root = scratch("import-occupied");
+        let mut store = Store::under(&root).unwrap();
+        store.record(1, 1, &[9, 0, 0, 255]).unwrap();
+        let group = store
+            .dir
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let occupied = store.dir.join(format!("Captura-{group}-0002.png"));
+        fs::write(&occupied, b"ajeno").unwrap();
+
+        let imported = store.import_png(&png_bytes(1, 1, &[7, 7, 7, 255])).unwrap();
+        assert_eq!(imported.id, 3);
+        assert_eq!(
+            imported.path.file_name().unwrap().to_string_lossy(),
+            format!("Captura-{group}-0003.png")
+        );
+        assert_eq!(fs::read(&occupied).unwrap(), b"ajeno");
+        assert_eq!(
+            image::open(&imported.path).unwrap().to_rgba8().as_raw(),
+            &[7, 7, 7, 255]
+        );
+
+        // Un directorio con el nombre esperado tampoco se toca ni se usa.
+        let directory_name = store.dir.join(format!("Captura-{group}-0004.png"));
+        fs::create_dir(&directory_name).unwrap();
+        let next = store.import_png(&png_bytes(1, 1, &[8, 8, 8, 255])).unwrap();
+        assert_eq!(next.id, 5);
+        assert!(directory_name.is_dir());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// `adopt` conserva id, fecha, dimensiones y ruta, coloca al final (orden
+    /// visible) y respeta la semántica de append/sesión sin duplicar ids.
+    #[test]
+    fn adopt_preserves_capture_metadata_and_visible_order() {
+        let root = scratch("adopt");
+        let mut store = Store::under(&root).unwrap();
+        let a = store.import_png(&png_bytes(1, 1, &[1, 0, 0, 255])).unwrap();
+        let b = store.import_png(&png_bytes(1, 1, &[2, 0, 0, 255])).unwrap();
+        let c = store.import_png(&png_bytes(1, 1, &[3, 0, 0, 255])).unwrap();
+
+        let mut batch = Batch::default();
+        assert!(batch.adopt(a.clone(), true));
+        assert!(batch.adopt(b.clone(), true));
+        assert_eq!(batch.paths(), vec![a.path.clone(), b.path.clone()]);
+        // El id del lote se conserva tal cual; no se renumera ni duplica.
+        assert!(!batch.adopt(a.clone(), true));
+        assert_eq!(batch.count(), 2);
+        let adopted = batch.entries().next().unwrap();
+        assert_eq!(
+            (
+                adopted.id,
+                adopted.created,
+                adopted.dimensions,
+                &adopted.path
+            ),
+            (a.id, a.created, a.dimensions, &a.path)
+        );
+        // Sin sesión, append=false reemplaza; con sesión, acumula.
+        assert!(batch.adopt(c.clone(), false));
+        assert_eq!(batch.paths(), vec![c.path.clone()]);
+        batch.toggle_session(); // inicia sesión y vacía el lote
+        assert!(batch.adopt(a.clone(), false));
+        assert!(batch.adopt(b.clone(), false));
+        assert_eq!(batch.paths(), vec![a.path.clone(), b.path.clone()]);
+        // `last` sigue siendo la captura de id mayor, no la última adoptada.
+        assert_eq!(batch.last().map(|item| item.id), Some(b.id));
+        batch.finish_session();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn batch_with_ids(ids: &[u64]) -> Batch {
+        let mut batch = Batch::default();
+        batch.toggle_session();
+        for &id in ids {
+            batch.complete(
+                Capture {
+                    id,
+                    created: std::time::UNIX_EPOCH + std::time::Duration::from_secs(id),
+                    dimensions: (id as u32, id as u32 + 1),
+                    path: PathBuf::from(format!("Captura-{id}.png")),
+                },
+                true,
+            );
+        }
+        batch
+    }
+
+    #[test]
+    fn remove_ids_takes_only_requested_entries_and_keeps_visible_order() {
+        let mut batch = batch_with_ids(&[10, 20, 30, 40, 50]);
+        assert_eq!(batch.remove_ids(&[20, 40]), 2);
+        assert_eq!(
+            batch
+                .entries()
+                .map(|capture| capture.id)
+                .collect::<Vec<_>>(),
+            [10, 30, 50]
+        );
+        assert_eq!(batch.count(), 3);
+        // Los metadatos de las entradas conservadas no cambian.
+        let kept = batch.entries().next().unwrap();
+        assert_eq!(kept.path, PathBuf::from("Captura-10.png"));
+        assert_eq!(kept.dimensions, (10, 11));
+    }
+
+    #[test]
+    fn remove_ids_ignores_unknowns_without_duplicating_or_removing_others() {
+        let mut batch = batch_with_ids(&[1, 2, 3]);
+        assert_eq!(batch.remove_ids(&[99, 2, 99]), 1);
+        assert_eq!(
+            batch
+                .entries()
+                .map(|capture| capture.id)
+                .collect::<Vec<_>>(),
+            [1, 3]
+        );
+        assert_eq!(batch.remove_ids(&[99]), 0);
+        assert_eq!(batch.count(), 2);
+        // Un ID retirado no puede retirar dos veces ni resucitar duplicados.
+        assert_eq!(batch.remove_ids(&[2]), 0);
+        assert_eq!(batch.count(), 2);
+    }
+
+    #[test]
+    fn remove_ids_empty_is_a_noop_and_keeps_session_and_last() {
+        let mut batch = batch_with_ids(&[7, 8]);
+        batch.complete(
+            Capture {
+                id: 9,
+                created: std::time::UNIX_EPOCH,
+                dimensions: (1, 1),
+                path: PathBuf::from("Captura-9.png"),
+            },
+            true,
+        );
+        assert_eq!(batch.remove_ids(&[]), 0);
+        assert!(batch.in_session());
+        assert_eq!(batch.count(), 3);
+        assert_eq!(batch.last().map(|capture| capture.id), Some(9));
+    }
+
+    #[test]
+    fn remove_ids_can_empty_the_batch_without_ending_the_session() {
+        let mut batch = batch_with_ids(&[4, 5]);
+        assert_eq!(batch.remove_ids(&[5, 4]), 2);
+        assert!(batch.count() == 0);
+        assert!(batch.last().is_none());
+        assert!(batch.in_session());
+        // El lote sigue usable dentro de la misma sesión.
+        batch.complete(
+            Capture {
+                id: 6,
+                created: std::time::UNIX_EPOCH,
+                dimensions: (2, 2),
+                path: PathBuf::from("Captura-6.png"),
+            },
+            true,
+        );
+        assert_eq!(batch.count(), 1);
+    }
+}

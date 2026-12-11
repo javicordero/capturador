@@ -1,0 +1,180 @@
+//! Avisos flotantes (`toast`) y sus acciones desde el panel.
+//!
+//! Movido desde `ui.rs` sin cambios de lógica.
+
+use super::*;
+
+/// Finishing capture: push one card into the floating toast and show it
+/// (AVI-01). This replaces the automatic `show_gallery()` the panel used
+/// to call, so the workspace is not covered by a window after a capture.
+/// Pushes one capture into the floating toast and asks its window to show.
+///
+/// Pure state composition (no AppHandle): the caller in `run()` adds the
+/// window-creation request when the native window does not exist yet.
+pub(super) fn toast_capture(
+    stack: &mut toast::ToastStack,
+    id: u64,
+    path: PathBuf,
+    created: SystemTime,
+    dimensions: (u32, u32),
+    session: bool,
+) {
+    stack.push(id, path, created, dimensions, session);
+    stack.show();
+}
+
+/// Clave del aviso de texto de un cambio de sesión.
+pub(super) fn session_notice_key(started: bool) -> &'static str {
+    if started {
+        "toast.session_started"
+    } else {
+        "toast.session_finished"
+    }
+}
+
+/// Texto del aviso de sesión en el idioma activo.
+pub(super) fn session_notice_text(language: preferences::Language, started: bool) -> &'static str {
+    crate::i18n::tr(language, session_notice_key(started))
+}
+
+/// Empuja el aviso de sesión (una sola tarjeta de texto, efímera) y lo muestra.
+/// Devuelve el id de la tarjeta.
+pub(super) fn toast_session_notice(
+    stack: &mut toast::ToastStack,
+    language: preferences::Language,
+    started: bool,
+) -> u64 {
+    let id = stack.push_message(session_notice_text(language, started));
+    stack.show();
+    id
+}
+
+impl State {
+    pub(super) fn show_toast(
+        &self,
+        id: u64,
+        path: PathBuf,
+        created: SystemTime,
+        dimensions: (u32, u32),
+        session: bool,
+    ) {
+        let Some(toast) = &self.toast else { return };
+        // Primero la tarjeta (push + show recuerdan la intención dentro de la
+        // pila) y después la creación de la ventana diferida (App::windowless).
+        // En ese orden la intención no se pierde aunque el drenado de updates
+        // y de peticiones de ventana se reordene.
+        toast.update(move |t, _| {
+            toast_capture(t, id, path, created, dimensions, session);
+        });
+        if self.toast_native.is_none() {
+            toast.show();
+        }
+    }
+    /// Shows the session notice exactly once per change: a short text card in
+    /// the same toast window, in the active language. Every path (shortcut,
+    /// tray, panel) ends in `toggle_session`/`finish`, so they all get it.
+    pub(super) fn show_session_notice(&self, started: bool) {
+        let Some(toast) = &self.toast else { return };
+        let language = self.preferences.language;
+        toast.update(move |t, _| {
+            toast_session_notice(t, language, started);
+        });
+        if self.toast_native.is_none() {
+            toast.show();
+        }
+    }
+    /// Empties the toast stack and hides its window (batch cleared, session
+    /// started or finished). Cards carry paths that no longer belong to the
+    /// batch, so they must not outlive it.
+    pub(super) fn clear_toasts(&self) {
+        let Some(toast) = &self.toast else { return };
+        toast.update(|t, _| {
+            for id in t.ids() {
+                t.dismiss(id);
+            }
+            t.sync_window();
+        });
+    }
+    /// Keeps the toast stack's session metadata in sync: it only decides
+    /// whether the next capture stacks or replaces the previous one. Every
+    /// card auto-dismisses on its own, in session too.
+    pub(super) fn sync_toast_session(&self, session: bool) {
+        let Some(toast) = &self.toast else { return };
+        toast.update(move |t, _| t.set_session(session));
+    }
+    /// Demo only: `CAPTURADOR_DEMO_TOAST=1|3` seeds one or three real cards so
+    /// docs/capturas can photograph the actual window. Inert in normal use.
+    pub(super) fn seed_demo_toast(&self, count: u32) {
+        let Some(toast) = &self.toast else { return };
+        let directory = crate::screenshots::fixture_directory().join("aviso");
+        // Fuera de sesión solo hay una tarjeta: la demo de varias siembra una
+        // pila de sesión, que es el único modo en que el producto apila.
+        let stack_session = count > 1;
+        toast.update(move |t, _| {
+            t.set_session(false);
+            for index in 1..=count {
+                if let Ok(path) = crate::screenshots::sample_png(&directory, index) {
+                    t.push(
+                        u64::from(index),
+                        path,
+                        SystemTime::now(),
+                        (640, 400),
+                        stack_session,
+                    );
+                }
+            }
+            t.show();
+        });
+        if self.toast_native.is_none() {
+            toast.show();
+        }
+    }
+    /// A toast action: the toast only emits, so every side effect (clipboard,
+    /// file dialog) runs here through the helpers the panel already uses.
+    pub(super) fn apply_toast_action(&mut self, action: toast::Action, _tx: &mut Tx) {
+        if self.busy {
+            return;
+        }
+        match action {
+            toast::Action::Copy(id) => {
+                if let Some(path) = self.capture_path(id) {
+                    self.publish_paths(vec![path.clone()], path, crate::clipboard::sequence());
+                }
+            }
+            toast::Action::Open(id) => {
+                let Some(path) = self.resolve_open_path(id) else {
+                    self.message =
+                        crate::i18n::tr(self.preferences.language, "message.open_missing").into();
+                    return;
+                };
+                // Costura: en producción el visor real; las pruebas llaman a
+                // `open_capture` con un abridor falso y no lanzan nada.
+                self.open_capture(&path, toast::open_in_default_app);
+            }
+        }
+    }
+    /// PNG que abriría `Open(id)`: el del lote si sigue en disco o, si ya no
+    /// está, el que el aviso materializó desde su miniatura en `%TEMP%`.
+    pub(super) fn resolve_open_path(&self, id: u64) -> Option<PathBuf> {
+        self.capture_path(id)
+            .filter(|path| path.is_file())
+            .or_else(|| Some(toast::materialized_path(id)).filter(|path| path.is_file()))
+    }
+    /// Abre `path` con `open` y deja el fallo como mensaje breve del panel.
+    pub(super) fn open_capture(
+        &mut self,
+        path: &std::path::Path,
+        open: impl FnOnce(&std::path::Path) -> Result<(), String>,
+    ) {
+        let Err(error) = toast::open_capture_with(path, open) else {
+            return;
+        };
+        let language = self.preferences.language;
+        self.message = match error {
+            toast::OpenError::Missing => crate::i18n::tr(language, "message.open_missing").into(),
+            toast::OpenError::Failed(detail) => {
+                crate::i18n::trf(language, "message.open_failed", &[("error", &detail)])
+            }
+        };
+    }
+}

@@ -1,50 +1,126 @@
-#![forbid(unsafe_code)]
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+#![deny(unsafe_code)]
 
-mod view;
-
-use rune::AppSpec;
-
-#[derive(Default)]
-pub struct State {
-    pub on: bool,
-}
-
-fn main() {
-    rune::run(AppSpec::<State> {
-        scenes: &[("on", |s| s.on = true)],
-        ..AppSpec::new("Capturador", (360.0, 220.0), State::default, view::view)
-    });
-}
-
+#[cfg(any(windows, test))]
+mod batch;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod capture;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod clipboard;
+#[cfg(windows)]
+mod combine;
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::{Env, Runtime};
+#[allow(unsafe_code)]
+mod folder_picker;
+#[cfg(windows)]
+mod gallery;
+#[cfg(windows)]
+mod history;
+#[cfg(windows)]
+mod history_runtime;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod hotkey_host;
+#[cfg(any(windows, test))]
+mod hotkeys;
+#[cfg(windows)]
+mod i18n;
+#[cfg(windows)]
+mod icons;
+#[cfg(windows)]
+mod naming;
+#[cfg(windows)]
+mod panel_activation;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod panel_click_diag;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod panel_frame;
+#[cfg(windows)]
+mod panel_state;
+#[cfg(windows)]
+mod panel_theme;
+#[cfg(windows)]
+mod panel_thumbs;
+#[cfg(windows)]
+mod panel_view;
+#[cfg(windows)]
+mod pin;
+#[cfg(windows)]
+mod pin_runtime;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod platform;
+#[cfg(windows)]
+mod preferences;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod printscreen;
+#[cfg(windows)]
+mod printscreen_setup;
+#[cfg(test)]
+mod save_flow;
+#[cfg(windows)]
+mod screenshots;
+#[cfg(windows)]
+mod settings;
+#[cfg(windows)]
+mod settings_texts;
+#[cfg(windows)]
+mod settings_view;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod sound;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod startup;
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod toast;
+#[cfg(windows)]
+mod tray_runtime;
+#[cfg(windows)]
+mod ui;
 
-    #[test]
-    fn tapping_the_switch_springs_the_knob_across() {
-        let env = Env {
-            system_dark: true,
-            scale: 2.0,
-        };
-        let mut rt = Runtime::new(State::default(), view::view, (360.0, 220.0), env);
-        rt.frame(0.0);
-        let knob_x = |rt: &Runtime<State>| rt.presented("knob").unwrap().0[0];
-        let off = knob_x(&rt);
-
-        let (x, y) = rt.find("switch").unwrap();
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        for _ in 0..6 {
-            rt.frame(1.0 / 60.0);
-        }
-        assert!(rt.state.on);
-        let mid = knob_x(&rt);
-        for _ in 0..60 {
-            rt.frame(1.0 / 60.0);
-        }
-        let on = knob_x(&rt);
-        assert!(off < mid && mid < on, "knob travels: {off} -> {mid} -> {on}");
-        assert!((on - off - 16.0).abs() < 0.01);
+#[cfg(windows)]
+fn main() {
+    if std::env::args_os().any(|arg| arg == "--setup-printscreen") {
+        printscreen_setup::run();
+        return;
     }
+    if let Ok(shot) = std::env::var("CAPTURADOR_SHOT") {
+        match shot.as_str() {
+            "panel" => rune::run(ui::spec()),
+            "settings" => rune::run(settings::spec()),
+            "hud" => rune::run(ui::hud_spec()),
+            "gallery" => rune::run(gallery::spec()),
+            "pin" => rune::run(pin::spec()),
+            "toast" => rune::run(toast::spec()),
+            "printscreen" => printscreen_setup::run(),
+            other => eprintln!(
+                "CAPTURADOR_SHOT desconocido: {other}. Usa panel, settings, hud, gallery, pin, toast o printscreen."
+            ),
+        }
+        return;
+    }
+    if std::env::args_os().any(|arg| arg == "--snap" || arg == "--tree") {
+        rune::run(ui::spec());
+        return;
+    }
+    let _instance = match platform::initialize() {
+        Ok(instance) => instance,
+        Err(e) => {
+            platform::report(&e);
+            return;
+        }
+    };
+    ui::run();
+}
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("Fase 1 solo admite Windows.");
 }
