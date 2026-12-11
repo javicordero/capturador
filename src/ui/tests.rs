@@ -5,41 +5,53 @@ use super::*;
 /// No basta con el primer `#[cfg(test)]`: puede haber costuras de prueba
 /// antes (el contador de pulsaciones del HUD), y cortar ahí escondería
 /// medio archivo a las pruebas que inspeccionan el fuente.
-fn production_source(source: &str) -> &str {
-    &source[..source
+fn production_source(source: &str) -> String {
+    let source = source_lf(source);
+    let end = source
         .find("\n#[cfg(test)]\nmod tests")
-        .expect("sin módulo de pruebas")]
+        .expect("sin módulo de pruebas");
+    source[..end].to_string()
 }
+
+/// Texto fuente con finales de línea LF.
+///
+/// `include_str!` incrusta el archivo tal cual está en disco: un checkout con
+/// CRLF (Windows sin `.gitattributes`) haría fallar las búsquedas que comparan
+/// con `\n` exacto.
+fn source_lf(source: &str) -> String {
+    source.replace("\r\n", "\n")
+}
+
 /// Código de producción de un módulo de `ui` por nombre corto.
 ///
 /// La raíz se recorta en `mod tests`; los submódulos aún no tienen pruebas
 /// propias, así que se leen enteros.
-fn ui_source(module: &str) -> &'static str {
+fn ui_source(module: &str) -> String {
     match module {
         "root" => production_source(include_str!("../ui.rs")),
-        "session" => include_str!("session.rs"),
-        "shortcuts" => include_str!("shortcuts.rs"),
-        "notices" => include_str!("notices.rs"),
-        "capture_flow" => include_str!("capture_flow.rs"),
-        "demo" => include_str!("demo.rs"),
-        "window" => include_str!("window.rs"),
-        "run" => include_str!("run.rs"),
-        "history_panel" => include_str!("history_panel.rs"),
-        "settings_bridge" => include_str!("settings_bridge.rs"),
-        "printscreen_setting" => include_str!("printscreen_setting.rs"),
-        "panel" => include_str!("panel.rs"),
-        "batch_actions" => include_str!("batch_actions.rs"),
-        "gallery_actions" => include_str!("gallery_actions.rs"),
-        "clipboard_output" => include_str!("clipboard_output.rs"),
-        "save" => include_str!("save.rs"),
-        "hotkey_diag" => include_str!("hotkey_diag.rs"),
+        "session" => source_lf(include_str!("session.rs")),
+        "shortcuts" => source_lf(include_str!("shortcuts.rs")),
+        "notices" => source_lf(include_str!("notices.rs")),
+        "capture_flow" => source_lf(include_str!("capture_flow.rs")),
+        "demo" => source_lf(include_str!("demo.rs")),
+        "window" => source_lf(include_str!("window.rs")),
+        "run" => source_lf(include_str!("run.rs")),
+        "history_panel" => source_lf(include_str!("history_panel.rs")),
+        "settings_bridge" => source_lf(include_str!("settings_bridge.rs")),
+        "printscreen_setting" => source_lf(include_str!("printscreen_setting.rs")),
+        "panel" => source_lf(include_str!("panel.rs")),
+        "batch_actions" => source_lf(include_str!("batch_actions.rs")),
+        "gallery_actions" => source_lf(include_str!("gallery_actions.rs")),
+        "clipboard_output" => source_lf(include_str!("clipboard_output.rs")),
+        "save" => source_lf(include_str!("save.rs")),
+        "hotkey_diag" => source_lf(include_str!("hotkey_diag.rs")),
         other => panic!("módulo ui desconocido: {other}"),
     }
 }
 
 /// Todos los módulos de producción de `ui`, para las pruebas que buscan
 /// algo que no debe existir en ninguno.
-fn all_ui_sources() -> Vec<&'static str> {
+fn all_ui_sources() -> Vec<String> {
     [
         "root",
         "session",
@@ -62,6 +74,21 @@ fn all_ui_sources() -> Vec<&'static str> {
     .into_iter()
     .map(ui_source)
     .collect()
+}
+
+/// Regresión: `include_str!` incrusta el archivo tal cual está en disco.
+/// Un checkout con CRLF (Windows sin `.gitattributes`) rompía las búsquedas
+/// que comparan con `\n` exacto.
+#[test]
+fn source_scans_do_not_depend_on_line_endings() {
+    let crlf = "fn production() {}\r\n#[cfg(test)]\r\nmod tests {\r\n}\r\n";
+    assert_eq!(production_source(crlf), "fn production() {}");
+    let crlf = "pub fn one() {\r\n    start_capture();\r\n}\r\n    pub fn two() {}\r\n";
+    let one = production_function(crlf, "pub fn one() {\n    start_capture");
+    assert!(one.contains("start_capture();"));
+    assert!(!one.contains("pub fn two"));
+    assert!(!ui_source("session").contains('\r'));
+    assert!(!all_ui_sources().iter().any(|source| source.contains('\r')));
 }
 
 #[test]
@@ -240,10 +267,12 @@ fn toggling_during_the_first_capture_finishes_the_session_without_relaunching() 
 
 /// Una función de producción, desde su firma hasta la siguiente `pub fn`,
 /// para contar llamadas sin que la prueba se cuente a sí misma.
-fn production_function<'a>(source: &'a str, name: &str) -> &'a str {
-    let start = source.find(name).expect("sin función");
+fn production_function(source: &str, name: &str) -> String {
+    let source = source_lf(source);
+    let name = source_lf(name);
+    let start = source.find(&name).expect("sin función");
     let rest = &source[start..];
-    &rest[..rest.find("\n    pub fn ").unwrap_or(rest.len())]
+    rest[..rest.find("\n    pub fn ").unwrap_or(rest.len())].to_string()
 }
 
 /// Iniciar sesión dispara `start_capture` exactamente una vez y finalizar
@@ -253,7 +282,7 @@ fn production_function<'a>(source: &'a str, name: &str) -> &'a str {
 fn toggle_session_starts_exactly_one_capture_and_finish_none() {
     let production = ui_source("session");
     assert_eq!(
-        production_function(production, "pub fn toggle_session")
+        production_function(&production, "pub fn toggle_session")
             .matches("start_capture(")
             .count(),
         1,
@@ -262,7 +291,7 @@ fn toggle_session_starts_exactly_one_capture_and_finish_none() {
     // `Hud::finish` comparte firma: se ancla al cuerpo de `State::finish`.
     assert_eq!(
         production_function(
-            production,
+            &production,
             "pub fn finish(&mut self) {\n        if self.batch.in_session()"
         )
         .matches("start_capture(")
@@ -331,7 +360,7 @@ fn the_finish_shortcut_ends_the_session_and_is_a_no_op_without_one() {
 fn one_session_shortcut_press_captures_exactly_once() {
     let production = ui_source("session");
     assert_eq!(
-        production_function(production, "pub fn session_shortcut(&mut self)")
+        production_function(&production, "pub fn session_shortcut(&mut self)")
             .matches("start_capture(")
             .count(),
         1,
