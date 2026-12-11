@@ -5,22 +5,187 @@
 //! canónico de `printscreen.rs` (tomar/liberar solo con propiedad comprobada).
 
 use super::*;
+use std::cell::RefCell;
+
+/// Intervalo máximo entre lecturas reales del registro para la instantánea
+/// diferida. Espeja el de la caché de sondeo de `printscreen.rs` (5 s) sin
+/// depender de sus tipos, reservados a pruebas.
+const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Instantánea coherente de todo lo que la UI muestra de Impr Pant: valor
+/// crudo, estado clasificado, política de equipo y registro canónico.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PrintScreenSnapshot {
+    raw: Result<Option<u32>, String>,
+    state: printscreen::SnippingState,
+    policy: printscreen::Policy,
+    record: Result<Option<printscreen::Record>, String>,
+}
+
+/// Lectura diferida del registro con memoria y generación.
+///
+/// - `last`/`last_at`: última instantánea real; se reutiliza durante
+///   [`SNAPSHOT_INTERVAL`] para que mostrar el panel o abrir Ajustes no vuelva
+///   a leer el registro.
+/// - `generation`: última petición emitida. Una respuesta de worker con otra
+///   generación es vieja y se descarta: nunca pisa un valor más nuevo.
+/// - `in_flight`: evita lanzar dos lecturas para la misma generación.
+///
+/// Vive en el hilo de UI (todos los llamadores corren ahí: `on_created`,
+/// mostrar panel, abrir Ajustes y el aterrizaje de los workers vía
+/// `AppHandle::update`). Cada prueba corre en su propio hilo, así que no hay
+/// estado compartido entre ellas.
+#[derive(Default)]
+struct DeferredPrintScreen {
+    last_at: Option<Instant>,
+    last: Option<PrintScreenSnapshot>,
+    generation: u64,
+    in_flight: Option<u64>,
+}
+
+impl DeferredPrintScreen {
+    /// Instantánea reutilizable sin tocar el registro, si aún no caducó.
+    fn fresh(&self, now: Instant) -> Option<PrintScreenSnapshot> {
+        let last_at = self.last_at?;
+        if now.saturating_duration_since(last_at) >= SNAPSHOT_INTERVAL {
+            return None;
+        }
+        self.last.clone()
+    }
+
+    /// Reserva la generación de una lectura nueva; `None` si la última ya
+    /// está en vuelo (no se duplican lecturas).
+    fn begin(&mut self) -> Option<u64> {
+        if self.in_flight == Some(self.generation) {
+            return None;
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.in_flight = Some(self.generation);
+        Some(self.generation)
+    }
+
+    fn store(&mut self, now: Instant, snapshot: PrintScreenSnapshot) {
+        self.last = Some(snapshot);
+        self.last_at = Some(now);
+        self.in_flight = None;
+    }
+
+    /// Tras escribir el registro o hacer una lectura síncrona: la próxima
+    /// lectura vuelve a ser real y cualquier worker anterior deja de contar.
+    fn invalidate(&mut self) {
+        self.last_at = None;
+        self.generation = self.generation.wrapping_add(1);
+        self.in_flight = None;
+    }
+
+    /// Acepta la respuesta de un worker solo si sigue siendo la última pedida.
+    fn land(&mut self, generation: u64, now: Instant, snapshot: PrintScreenSnapshot) -> bool {
+        if generation != self.generation {
+            return false;
+        }
+        self.store(now, snapshot);
+        true
+    }
+}
+
+std::thread_local! {
+    static DEFERRED: RefCell<DeferredPrintScreen> = RefCell::new(DeferredPrintScreen::default());
+}
+
+/// Lee el registro una sola vez por instantánea (tres consultas: valor de
+/// usuario, política de equipo y registro canónico).
+fn read_printscreen_snapshot() -> PrintScreenSnapshot {
+    let raw = printscreen::read_user_raw();
+    let state = printscreen::classify(raw.clone());
+    let policy = printscreen::policy();
+    let record = printscreen::read_record();
+    PrintScreenSnapshot {
+        raw,
+        state,
+        policy,
+        record,
+    }
+}
 
 impl State {
-    /// Re-reads the per-user Print Screen setting, the machine policy and the
-    /// canonical ownership record. Never writes.
+    /// Refresca Impr Pant sin bloquear el hilo de UI.
+    ///
+    /// Reutiliza la última instantánea mientras no caduque; si caducó, lanza
+    /// un worker con generación y aplica la respuesta solo si sigue siendo la
+    /// actual. Sin ventana (estados headless y pruebas) lee en el acto.
     pub fn refresh_printscreen(&mut self) {
         // Solo Windows tiene el ajuste de registro que entrega Impr Pant a
         // Recortes; en otros hosts no se consulta ni se pinta la banda.
         if !crate::platform::capabilities().printscreen_setup {
             return;
         }
+        let Some(panel) = self.handle.clone() else {
+            // Sin ventana (estados headless y pruebas) no hay worker donde
+            // aterrizar: lectura síncrona, como siempre.
+            self.refresh_printscreen_now();
+            return;
+        };
+        let now = Instant::now();
+        if let Some(snapshot) = DEFERRED.with(|deferred| deferred.borrow().fresh(now)) {
+            self.apply_printscreen_snapshot(snapshot);
+            return;
+        }
+        let Some(generation) = DEFERRED.with(|deferred| deferred.borrow_mut().begin()) else {
+            return;
+        };
+        let worker = thread::Builder::new()
+            .name("capturador-printscreen-read".into())
+            .spawn(move || {
+                let snapshot = read_printscreen_snapshot();
+                panel.update(move |s, tx| {
+                    // Corrección tardía del arranque: el alto del panel cambia
+                    // sin animar, para que la banda de Impr Pant no se deslice.
+                    tx.instant();
+                    s.land_printscreen_read(generation, snapshot);
+                });
+            });
+        if let Err(error) = worker {
+            eprintln!("No se pudo leer Impr Pant en segundo plano: {error}");
+            DEFERRED.with(|deferred| deferred.borrow_mut().invalidate());
+            self.refresh_printscreen_now();
+        }
+    }
+
+    /// Lectura síncrona: solo para después de escribir el registro, para
+    /// acciones que necesitan el valor actual ya, o cuando no hay ventana.
+    fn refresh_printscreen_now(&mut self) {
+        if !crate::platform::capabilities().printscreen_setup {
+            return;
+        }
+        DEFERRED.with(|deferred| deferred.borrow_mut().invalidate());
+        let snapshot = read_printscreen_snapshot();
+        DEFERRED.with(|deferred| deferred.borrow_mut().store(Instant::now(), snapshot.clone()));
+        self.apply_printscreen_snapshot(snapshot);
+    }
+
+    /// Aterriza una lectura de worker; una respuesta vieja se descarta entera.
+    fn land_printscreen_read(&mut self, generation: u64, snapshot: PrintScreenSnapshot) {
+        let accepted = DEFERRED.with(|deferred| {
+            deferred
+                .borrow_mut()
+                .land(generation, Instant::now(), snapshot.clone())
+        });
+        if !accepted {
+            return;
+        }
+        self.apply_printscreen_snapshot(snapshot);
+        self.sync_settings_status();
+    }
+
+    /// Publica una instantánea en el estado visible y reajusta lo que dependa
+    /// de ella (alto del panel, ancla y atajo alternativo).
+    fn apply_printscreen_snapshot(&mut self, snapshot: PrintScreenSnapshot) {
         let previous = self.printscreen_needs_fix();
-        let current = printscreen::read_user_raw();
-        self.printscreen_current = current.as_ref().ok().copied().flatten();
-        self.printscreen = Some(printscreen::classify(current.clone()));
-        self.printscreen_policy = Some(printscreen::policy());
-        self.printscreen_record = printscreen::read_record().ok().flatten();
+        let previous_blocked = self.printscreen_policy_blocked();
+        self.printscreen_current = snapshot.raw.as_ref().ok().copied().flatten();
+        self.printscreen = Some(snapshot.state);
+        self.printscreen_policy = Some(snapshot.policy);
+        self.printscreen_record = snapshot.record.ok().flatten();
         // Desajuste = el valor actual no es ni el que escribió Capturador ni el
         // previo guardado. Se calcula aquí para no depender de la API pura
         // `ownership` (reservada a su contrato de pruebas hasta que la vista la
@@ -33,9 +198,13 @@ impl State {
                 self.printscreen_current != Some(record.written)
                     && !previous_matches(record.previous, self.printscreen_current)
             });
-        if previous != self.printscreen_needs_fix() {
+        let changed = previous != self.printscreen_needs_fix();
+        if changed {
             self.sync_panel_height();
             self.anchor_panel();
+        }
+        if changed || previous_blocked != self.printscreen_policy_blocked() {
+            self.sync_alternate_capture();
         }
     }
     pub fn printscreen_needs_fix(&self) -> bool {
@@ -149,7 +318,7 @@ impl State {
     /// Windows setting by itself.
     pub fn retry_printscreen(&mut self) {
         let retry_delivery = self.printscreen_delivery == settings::PrintScreenDelivery::Timeout;
-        self.refresh_printscreen();
+        self.refresh_printscreen_now();
         if let Some(printscreen::SnippingState::Unavailable(error)) = &self.printscreen {
             self.printscreen_notice = format!(
                 "No se pudo leer el ajuste de Impr Pant: {error}. No se escribió nada; \
@@ -199,7 +368,7 @@ impl State {
                 " No se pudo guardar el respaldo en preferencias: {error}."
             ));
         }
-        self.refresh_printscreen();
+        self.refresh_printscreen_now();
         let re_register = self.reregister_all_shortcuts();
         let re_register_ok = re_register.is_ok();
         if let Err(error) = re_register {
@@ -236,7 +405,7 @@ impl State {
                  se puede recuperar desde aquí.",
             );
         }
-        self.refresh_printscreen();
+        self.refresh_printscreen_now();
         self.printscreen_notice = notice;
         self.message = self.printscreen_notice.clone();
         self.sync_settings_status();
@@ -301,7 +470,7 @@ impl State {
             printscreen::ReconcileAction::Unreadable(_) => false,
             _ => mirror_record(&mut self.preferences, report.record.as_ref()),
         };
-        self.refresh_printscreen();
+        self.refresh_printscreen_now();
         match &report.action {
             printscreen::ReconcileAction::Released(_) => {
                 if let Err(error) = self.reregister_all_shortcuts() {
@@ -333,7 +502,7 @@ impl State {
     pub fn use_capturador_for_printscreen(&mut self) {
         self.printscreen_delivery_deadline = None;
         self.printscreen_delivery = settings::PrintScreenDelivery::Unknown;
-        self.refresh_printscreen();
+        self.refresh_printscreen_now();
         // Un fallo de lectura no es «valor sin definir» (PS-05): sin saber qué
         // hay escrito no se escribe nada, aunque el botón llegue habilitado.
         if let Some(printscreen::SnippingState::Unavailable(error)) = self.printscreen.clone() {
@@ -379,7 +548,7 @@ impl State {
                 " No se pudo guardar el respaldo en preferencias: {error}."
             ));
         }
-        self.refresh_printscreen();
+        self.refresh_printscreen_now();
         let re_register = self.reregister_all_shortcuts();
         let re_register_ok = re_register.is_ok();
         if let Err(error) = re_register {
@@ -445,7 +614,7 @@ impl State {
                 ));
             }
         }
-        self.refresh_printscreen();
+        self.refresh_printscreen_now();
         self.sync_alternate_capture();
         self.printscreen_notice = notice;
         if took {
@@ -470,7 +639,7 @@ impl State {
         } else {
             Ok(())
         };
-        self.refresh_printscreen();
+        self.refresh_printscreen_now();
         let re_register = self.reregister_all_shortcuts();
         let mut notice = match &outcome {
             printscreen::ReleaseOutcome::NoRecord => {
@@ -967,5 +1136,141 @@ pub(super) fn previous_from_backup(
         (false, _) => Some(printscreen::Previous::Missing),
         // Present but without its value: better refuse than restore a guess.
         (true, None) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot(
+        raw: Result<Option<u32>, String>,
+        policy: printscreen::Policy,
+        record: Result<Option<printscreen::Record>, String>,
+    ) -> PrintScreenSnapshot {
+        PrintScreenSnapshot {
+            state: printscreen::classify(raw.clone()),
+            raw,
+            policy,
+            record,
+        }
+    }
+
+    fn simple(raw: Result<Option<u32>, String>) -> PrintScreenSnapshot {
+        snapshot(raw, printscreen::Policy::Yieldable, Ok(None))
+    }
+
+    fn record() -> printscreen::Record {
+        printscreen::Record {
+            active: true,
+            previous: printscreen::Previous::Value(1),
+            written: 0,
+            origin: None,
+            changed_at: None,
+            last_change: None,
+        }
+    }
+
+    /// La instantánea se reutiliza mientras no caduca: mostrar el panel o
+    /// abrir Ajustes no repite las tres consultas al registro.
+    #[test]
+    fn a_fresh_snapshot_is_reused_until_it_expires() {
+        let mut deferred = DeferredPrintScreen::default();
+        let t0 = Instant::now();
+        assert_eq!(deferred.fresh(t0), None, "sin lectura previa no hay nada");
+
+        let stored = simple(Ok(Some(0)));
+        deferred.store(t0, stored.clone());
+        assert_eq!(deferred.fresh(t0 + Duration::from_secs(1)), Some(stored));
+        assert_eq!(
+            deferred.fresh(t0 + SNAPSHOT_INTERVAL),
+            None,
+            "pasado el intervalo toca releer"
+        );
+    }
+
+    /// Escribir el registro o leer en síncrono invalida: el siguiente refresco
+    /// vuelve a leer de verdad y no reutiliza el valor anterior.
+    #[test]
+    fn invalidation_forces_the_next_read() {
+        let mut deferred = DeferredPrintScreen::default();
+        let t0 = Instant::now();
+        deferred.store(t0, simple(Ok(Some(1))));
+        assert!(deferred.fresh(t0).is_some());
+
+        deferred.invalidate();
+        assert_eq!(deferred.fresh(t0), None);
+        assert!(deferred.begin().is_some(), "la lectura invalidada se relanza");
+    }
+
+    /// Una respuesta de worker vieja no pisa el valor actual: la generación
+    /// manda aunque el worker termine después.
+    #[test]
+    fn a_stale_worker_response_never_overwrites_the_current_value() {
+        let mut deferred = DeferredPrintScreen::default();
+        let t0 = Instant::now();
+        let stale_generation = deferred.begin().expect("primera lectura");
+
+        // Mientras el worker lee, una escritura invalida y pide otra lectura.
+        deferred.invalidate();
+        let current_generation = deferred.begin().expect("segunda lectura");
+        assert_ne!(stale_generation, current_generation);
+
+        let old = simple(Ok(Some(1)));
+        let new = simple(Ok(Some(0)));
+        assert!(
+            !deferred.land(stale_generation, t0, old),
+            "la respuesta vieja se descarta"
+        );
+        assert_eq!(deferred.fresh(t0), None, "la vieja no quedó guardada");
+
+        assert!(deferred.land(current_generation, t0, new.clone()));
+        assert_eq!(deferred.fresh(t0), Some(new), "la actual sí se publica");
+    }
+
+    #[test]
+    fn one_in_flight_read_per_generation() {
+        let mut deferred = DeferredPrintScreen::default();
+        let generation = deferred.begin().expect("primera");
+        assert_eq!(deferred.begin(), None, "no se duplica la lectura en vuelo");
+        let t0 = Instant::now();
+        assert!(deferred.land(generation, t0, simple(Ok(Some(0)))));
+        assert!(deferred.begin().is_some(), "al aterrizar se puede pedir otra");
+    }
+
+    /// Un fallo de lectura se muestra como Unavailable, nunca como el valor
+    /// anterior: la UI no afirma un estado que no midió.
+    #[test]
+    fn a_registry_read_error_is_unavailable_not_the_old_value() {
+        let mut state = State::default();
+        state.apply_printscreen_snapshot(snapshot(
+            Ok(Some(0)),
+            printscreen::Policy::Yieldable,
+            Ok(Some(record())),
+        ));
+        assert_eq!(state.printscreen, Some(printscreen::SnippingState::Disabled));
+        assert_eq!(state.printscreen_current, Some(0));
+        assert_eq!(state.printscreen_record, Some(record()));
+
+        state.apply_printscreen_snapshot(snapshot(
+            Err("acceso denegado".into()),
+            printscreen::Policy::Unavailable("sin acceso".into()),
+            Err("sin acceso al registro".into()),
+        ));
+        assert!(matches!(
+            state.printscreen,
+            Some(printscreen::SnippingState::Unavailable(_))
+        ));
+        assert_ne!(
+            state.printscreen,
+            Some(printscreen::SnippingState::Disabled),
+            "no se conserva el valor viejo como actual"
+        );
+        assert_eq!(state.printscreen_current, None);
+        assert_eq!(state.printscreen_record, None);
+        assert!(matches!(
+            state.printscreen_policy,
+            Some(printscreen::Policy::Unavailable(_))
+        ));
     }
 }

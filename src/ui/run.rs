@@ -10,6 +10,7 @@ pub fn run() {
         return;
     }
     rune::run_windows_with(RunOptions::default(), |_| {
+        let startup_started = Instant::now();
         // Screenshot-only hook (see docs/capturas): inert without CAPTURADOR_DEMO.
         let toggles_env = std::env::var("CAPTURADOR_DEMO_TOGGLES").ok();
         let choice_env = std::env::var("CAPTURADOR_DEMO_CHOICE").ok();
@@ -25,6 +26,22 @@ pub fn run() {
             .on_focus(auto_hide_on_blur)
             .on_window_geometry(panel_geometry);
         let main = panel.handle();
+        // El primer frame ya se envió: aquí se difiere lo que no hace falta
+        // para pintarlo correcto (registro de Impr Pant, reconciliación,
+        // atajos, estado de Ajustes y barrido de temporales huérfanos).
+        let ready_main = main.clone();
+        let panel = panel.on_ready(move |_window| {
+            startup_diag_mark("primer_frame", startup_started);
+            ready_main.update(move |s, _| {
+                s.refresh_printscreen();
+                s.reconcile_printscreen_startup();
+                s.retry_shortcuts();
+                s.sync_settings_status();
+                if let Some(path) = s.prefs_path.clone() {
+                    preferences::spawn_orphan_cleanup(path);
+                }
+            });
+        });
         let init_main = main.clone();
         let indicator = App::new(AppSpec::new(
             "Sesión de capturas activa",
@@ -78,10 +95,14 @@ pub fn run() {
             }))
         });
         let preferences_path = preferences::default_path().ok();
+        let preferences_started = Instant::now();
+        // Crítico para el primer frame (tema, idioma y preferencias visibles);
+        // el barrido de temporales huérfanos se difiere a `on_ready`.
         let loaded = preferences_path
             .as_ref()
-            .map(|path| preferences::load(path).preferences)
+            .map(|path| preferences::load_deferring_cleanup(path).preferences)
             .unwrap_or_default();
+        startup_diag_mark("preferences", preferences_started);
         // The settings window must show what the panel shows; both copies come
         // from the same demo derivation, never from a second theme rule.
         let demo_prefs = demo_preferences(loaded.clone(), demo);
@@ -186,6 +207,8 @@ pub fn run() {
         let windows = vec![
             WindowSpec::from_app("panel", panel)
                 .on_created(move |window| {
+                    let created_started = Instant::now();
+                    startup_diag_mark("ventana", startup_started);
                     // Explicit baseline: the window is born non-activatable.
                     let _ = platform::set_panel_no_activate(&window, true);
                     #[cfg(windows)]
@@ -197,11 +220,11 @@ pub fn run() {
                         // Rune creates the borderless panel with the frame of a captioned one
                         // (SIZE-01): correct the client before the first frame.
                         s.sync_panel_height();
-                        s.refresh_printscreen();
-                        s.sync_settings_status();
+                        // El tema del panel sí es primer frame; el registro de
+                        // Impr Pant, los atajos y la reconciliación se difieren
+                        // a `on_ready` (ver arriba).
                         s.sync_hud();
-                        s.retry_shortcuts();
-                        s.reconcile_printscreen_startup();
+                        startup_diag_mark("on_created", created_started);
                     });
                 })
                 .on_visibility(panel_visibility)
@@ -309,4 +332,36 @@ pub fn run() {
         }
         windows
     });
+}
+
+/// `true` solo con `CAPTURADOR_DIAG=1`: el mismo opt-in que usa el resto
+/// del árbol para sus diagnósticos.
+fn startup_diag_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| matches!(std::env::var("CAPTURADOR_DIAG").as_deref(), Ok("1")))
+}
+
+/// Marca de arranque opt-in: una línea por fase con los milisegundos desde
+/// el inicio de esa fase. Sin `CAPTURADOR_DIAG=1` no lee el reloj ni escribe.
+///
+/// Como el resto de diagnósticos del árbol, va a `CAPTURADOR_DIAG_FILE` si
+/// está definido (una app GUI sin consola no tendría dónde imprimir) y a
+/// stderr en caso contrario.
+fn startup_diag_mark(phase: &str, since: Instant) {
+    if !startup_diag_enabled() {
+        return;
+    }
+    let line = format!("[startup] {phase} {} ms\n", since.elapsed().as_millis());
+    if let Some(path) = std::env::var_os("CAPTURADOR_DIAG_FILE") {
+        use std::io::Write;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = file.write_all(line.as_bytes());
+            return;
+        }
+    }
+    eprint!("{line}");
 }

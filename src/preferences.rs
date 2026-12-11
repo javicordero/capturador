@@ -1077,8 +1077,49 @@ pub fn load(path: impl AsRef<Path>) -> LoadReport {
 /// idioma guardado, mande el de Windows. Las pruebas pasan valores fijos: esta
 /// función no lee el sistema por su cuenta.
 pub fn load_with_defaults(path: impl AsRef<Path>, defaults: Preferences) -> LoadReport {
+    load_with_defaults_and_cleanup(path, defaults, true)
+}
+
+/// Carga de arranque: como [`load`], pero sin el barrido de temporales
+/// huérfanos, que el anfitrión difiere a [`spawn_orphan_cleanup`] para no
+/// bloquear el primer frame con E/S de disco. El informe es idéntico al de
+/// [`load`]: el barrido nunca altera el resultado de la lectura.
+pub fn load_deferring_cleanup(path: impl AsRef<Path>) -> LoadReport {
+    if cfg!(test) {
+        load_with_defaults_and_cleanup(path, Preferences::default(), false)
+    } else {
+        load_with_languages_and_cleanup(
+            path,
+            system_ui_language(),
+            installer_ui_language(),
+            false,
+        )
+    }
+}
+
+/// Barre en un hilo propio los temporales huérfanos del motor junto a `path`.
+///
+/// Best-effort y sin estado: no toca el archivo de preferencias, no propaga
+/// errores y no retrasa el arranque. Se llama después del primer frame.
+pub fn spawn_orphan_cleanup(path: impl AsRef<Path>) {
+    let path = path.as_ref().to_owned();
+    let worker = std::thread::Builder::new()
+        .name("capturador-preferences-cleanup".into())
+        .spawn(move || cleanup_orphan_temporaries(&path, ORPHAN_TEMP_MIN_AGE));
+    if let Err(error) = worker {
+        eprintln!("No se pudieron limpiar temporales de preferencias: {error}");
+    }
+}
+
+fn load_with_defaults_and_cleanup(
+    path: impl AsRef<Path>,
+    defaults: Preferences,
+    cleanup: bool,
+) -> LoadReport {
     let path = path.as_ref();
-    cleanup_orphan_temporaries(path, ORPHAN_TEMP_MIN_AGE);
+    if cleanup {
+        cleanup_orphan_temporaries(path, ORPHAN_TEMP_MIN_AGE);
+    }
     match read_if_exists(path) {
         Ok(None) => LoadReport {
             preferences: defaults,
@@ -1120,12 +1161,22 @@ pub fn load_with_languages(
     system: Language,
     installer: Option<Language>,
 ) -> LoadReport {
-    load_with_defaults(
+    load_with_languages_and_cleanup(path, system, installer, true)
+}
+
+fn load_with_languages_and_cleanup(
+    path: impl AsRef<Path>,
+    system: Language,
+    installer: Option<Language>,
+    cleanup: bool,
+) -> LoadReport {
+    load_with_defaults_and_cleanup(
         path,
         Preferences {
             language: installer.unwrap_or(system),
             ..Preferences::default()
         },
+        cleanup,
     )
 }
 
@@ -4659,6 +4710,36 @@ mod tests {
         let absent = temp.path("no-existe").join(FILE_NAME);
         cleanup_orphan_temporaries(&absent, Duration::ZERO);
         assert!(!absent.parent().unwrap().exists());
+    }
+
+    /// La carga de arranque no espera al barrido: el temporal huérfano sigue
+    /// ahí al volver, y el worker diferido lo borra sin tocar el destino.
+    #[test]
+    fn deferred_load_leaves_orphans_to_the_background_cleanup() {
+        use std::{thread, time::Instant};
+
+        let temp = TempDir::new("orphan-deferred");
+        let path = temp.path(FILE_NAME);
+        save(&path, &Preferences::default()).unwrap();
+        let saved_bytes = fs::read(&path).unwrap();
+        let stale = temp.path(&temporary_name(9001, 1_700_000_000_000_000_002, 3));
+        write(&stale, b"{\"version\":1");
+        age_file(&stale, ORPHAN_TEMP_MIN_AGE + Duration::from_secs(60));
+
+        let report = load_deferring_cleanup(&path);
+        assert_eq!(report.status, LoadStatus::Loaded);
+        assert!(
+            stale.exists(),
+            "la carga de arranque no bloquea en el barrido de temporales"
+        );
+
+        spawn_orphan_cleanup(&path);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while stale.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!stale.exists(), "el worker borra el temporal huérfano");
+        assert_eq!(fs::read(&path).unwrap(), saved_bytes, "destino intacto");
     }
 
     // -- conflictos de atajos (sin prometer registro) --------------------------
