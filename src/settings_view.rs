@@ -2078,11 +2078,15 @@ fn describe_optional(value: Option<u32>) -> String {
 }
 
 fn shortcut_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card> {
-    vec![
-        capture_card(s, state),
-        combos_card(s, state),
-        printscreen_card(s, state),
-    ]
+    let mut cards = vec![capture_card(s, state), combos_card(s, state)];
+    // La tarjeta de Impr Pant configura el registro y la política de Win32: en
+    // hosts sin ese servicio (Linux hoy) no se ofrece, en vez de mostrar
+    // acciones que solo devolverían Unsupported. En Windows la capacidad es
+    // true y la vista no cambia.
+    if crate::platform::capabilities().printscreen_setup {
+        cards.push(printscreen_card(s, state));
+    }
+    cards
 }
 
 fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card> {

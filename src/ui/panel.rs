@@ -68,6 +68,7 @@ impl State {
                         self.run_panel_activation_effect(activation);
                     }
                 }
+                #[cfg(windows)]
                 crate::panel_click_diag::log_visibility(true, "effect:show");
             }
             crate::panel_state::Effect::Hide => {
@@ -82,10 +83,12 @@ impl State {
                 }
                 if let Some(handle) = &self.handle {
                     handle.hide();
+                    #[cfg(windows)]
                     if handle.is_visible() {
                         crate::panel_click_diag::note("still visible after hide");
                     }
                 }
+                #[cfg(windows)]
                 crate::panel_click_diag::log_visibility(false, "effect:hide");
             }
             crate::panel_state::Effect::Exit => {

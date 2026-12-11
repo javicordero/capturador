@@ -188,6 +188,7 @@ pub fn run() {
                 .on_created(move |window| {
                     // Explicit baseline: the window is born non-activatable.
                     let _ = platform::set_panel_no_activate(&window, true);
+                    #[cfg(windows)]
                     crate::panel_click_diag::start(&window);
                     main.update(move |s, _| {
                         s.panel = Some(window.clone());

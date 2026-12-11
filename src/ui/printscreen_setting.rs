@@ -10,6 +10,11 @@ impl State {
     /// Re-reads the per-user Print Screen setting, the machine policy and the
     /// canonical ownership record. Never writes.
     pub fn refresh_printscreen(&mut self) {
+        // Solo Windows tiene el ajuste de registro que entrega Impr Pant a
+        // Recortes; en otros hosts no se consulta ni se pinta la banda.
+        if !crate::platform::capabilities().printscreen_setup {
+            return;
+        }
         let previous = self.printscreen_needs_fix();
         let current = printscreen::read_user_raw();
         self.printscreen_current = current.as_ref().ok().copied().flatten();
@@ -247,6 +252,10 @@ impl State {
     /// runs in a worker and the report lands back through `panel.update`.
     pub(super) fn reconcile_printscreen_startup(&mut self) {
         if self.printscreen_reconciled {
+            return;
+        }
+        if !crate::platform::capabilities().printscreen_setup {
+            self.printscreen_reconciled = true;
             return;
         }
         // Screenshot/demo runs are synthetic states: they must not change the
