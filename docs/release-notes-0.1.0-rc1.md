@@ -1,113 +1,110 @@
 # Capturador 0.1.0-rc1 (pre-release)
 
-> **BORRADOR LOCAL.** Estas notas no se han publicado en ninguna release.
-> Tag propuesto: `v0.1.0-rc1` · Fecha: 2026-12-11 · Tipo: **pre-release**
-> (`gh release create --prerelease`).
+First preliminary release of the Capturador installer for Windows x64.
+It is a **release candidate**: meant for testing the installer and the app,
+not a stable version, and it is not signed.
 
-Primera entrega preliminar del instalador de Capturador para Windows x64.
-Es una **release candidata**: sirve para probar el instalador y la app, no es
-una versión estable ni está firmada.
-
-## Descarga
+## Download
 
 - `Capturador-0.1.0-x64-setup.exe` (11 618 873 bytes)
 - `Capturador-0.1.0-x64-setup.exe.sha256`
 
-SHA-256 del instalador publicado:
+SHA-256 of the published installer:
 
 ```text
 EF03C2DE0720D9FE161182089731B04E9F78274205DAAC939286962965ECD701
 ```
 
-## Requisitos
+## Requirements
 
-- Windows 10 u 11, 64 bits. El objetivo validado es Windows 11; Windows 10
-  todavía no se ha validado.
-- En ARM64 se ejecuta con emulación x64 (no hay binario nativo).
-- No hace falta administrador: la instalación es por usuario en
+- Windows 10 or 11, 64-bit. The validated target is Windows 11; Windows 10
+  has not been validated yet.
+- On ARM64 it runs under x64 emulation (there is no native binary).
+- No administrator needed: the install is per-user in
   `%LOCALAPPDATA%\Programs\Capturador`.
 
-## Instalación
+## Installation
 
-1. Descarga el `.exe` y el `.sha256` de la misma release.
-2. Verifica el checksum (ver abajo).
-3. Doble clic en el instalador.
-4. Si aparece el aviso de SmartScreen («Windows protegió su PC»), revisa el
-   origen y usa «Más información» → «Ejecutar de todas formas» solo si confías
-   en la descarga. **No desactives SmartScreen ni el antivirus.**
-5. El instalador es por usuario y no pide UAC. La casilla de Impr Pant viene
-   marcada por defecto; se puede desmarcar y hay una página que explica qué
-   hace antes de instalar.
+1. Download the `.exe` and the `.sha256` from the same release.
+2. Verify the checksum (see below).
+3. Double-click the installer.
+4. If SmartScreen warns ("Windows protected your PC"), check where the file
+   came from and use "More info" → "Run anyway" only if you trust the
+   download. **Do not disable SmartScreen or your antivirus.**
+5. The installer is per-user and does not ask for UAC. The Print Screen
+   checkbox is checked by default; you can uncheck it, and a page explains
+   what it does before installing.
 
-## Verificar el checksum
+## Verify the checksum
 
 ```powershell
 Get-FileHash .\Capturador-0.1.0-x64-setup.exe -Algorithm SHA256
 
-# Debe coincidir con:
+# Must match:
 # EF03C2DE0720D9FE161182089731B04E9F78274205DAAC939286962965ECD701
 ```
 
-También puedes comparar con el contenido del `.sha256`:
+You can also compare it with the contents of the `.sha256`:
 
 ```powershell
 Get-Content .\Capturador-0.1.0-x64-setup.exe.sha256
 ```
 
-## Qué incluye
+## What's included
 
-- Cinco modos de captura: región, ventana, monitor bajo el cursor, monitor
-  principal y escritorio virtual completo.
-- Sesiones de captura y gestión de lote: seleccionar, reordenar, combinar y
-  guardar varias capturas.
-- Portapapeles multi-imagen: copiar el lote o arrastrar capturas a otras apps.
-  El aviso al copiar una captura individual está traducido al idioma activo.
-- Galería e historial local, fijar capturas, atajos configurables, temas
-  claro/oscuro/sistema, bandeja del sistema e interfaz en español e inglés.
-- El idioma elegido en el instalador (English o Spanish) fija el idioma inicial
-  de la app; un idioma fijado en Ajustes → Idioma tiene prioridad y el de
-  Windows queda como alternativa.
-- Ajustes visuales en los avisos de captura: borde de cristal más fino y
-  esquinas menos redondeadas.
+- Five capture modes: region, window, monitor under the cursor, primary
+  monitor and full virtual desktop.
+- Capture sessions and batch management: select, reorder, combine and save
+  several screenshots.
+- Multi-image clipboard: copy the batch or drag screenshots to other apps.
+  The notice shown when copying a single screenshot is translated into the
+  active language.
+- Local gallery and history, pinned screenshots, customizable shortcuts,
+  light/dark/system themes, system tray and a Spanish and English interface.
+- The language chosen in the installer (English or Spanish) sets the app's
+  initial language; a language set in Settings → Language takes priority and
+  the Windows language remains as fallback.
+- Visual polish in capture notices: thinner glass border and less rounded
+  corners.
 
-## Limitaciones conocidas de esta pre-release
+## Known limitations of this pre-release
 
-- **Instalador sin firmar.** SmartScreen y algunos antivirus pueden avisar.
-  Es esperable; no es un fallo del instalador.
-- La instalación interactiva y la matriz de pruebas de Impr Pant (M-06) siguen
-  pendientes de validación manual. La instalación y desinstalación silenciosas
-  sí se verificaron en el equipo de desarrollo.
-- La tecla Impr Pant depende del interruptor de Windows, de que otra app no la
-  retenga y de que una directiva de equipo no la bloquee.
-- Windows 10 y ARM64 no están validados.
-- No hay autoactualización ni comprobación de versión.
-- Icono genérico: todavía no hay un `.ico` de marca.
-- Es una versión preliminar: puede tener fallos.
+- **Unsigned installer.** SmartScreen and some antivirus tools may warn.
+  That is expected; it is not an installer bug.
+- Interactive installation and the Print Screen test matrix (M-06) are still
+  pending manual validation. Silent install and uninstall were verified on
+  the development machine.
+- The Print Screen key depends on the Windows setting, on no other app
+  holding it, and on no machine policy blocking it.
+- Windows 10 and ARM64 are not validated.
+- There is no auto-update or version check.
+- Generic icon: there is no brand `.ico` yet.
+- This is a preliminary version: it may have bugs.
 
-## Desinstalación y datos
+## Uninstall and data
 
-Desinstala desde Configuración → Aplicaciones → Capturador, o desde el acceso
-del menú Inicio. No requiere administrador. Los datos de usuario
-(`%LOCALAPPDATA%\Capturador`: preferencias, historial y PNG temporales) **no se
-borran** al desinstalar.
+Uninstall from Settings → Apps → Capturador, or from the Start menu
+shortcut. It does not require administrator rights. User data
+(`%LOCALAPPDATA%\Capturador`: preferences, history and temporary PNGs) **is
+not deleted** on uninstall.
 
-Si activaste la integración de Impr Pant, el desinstalador restaura el valor
-anterior solo si el ajuste actual sigue siendo el que escribió Capturador; si
-lo cambiaste tú, no lo toca y avisa.
+If you enabled the Print Screen integration, the uninstaller restores the
+previous value only if the current setting is still the one Capturador
+wrote; if you changed it yourself, it leaves it alone and warns you.
 
-## Privacidad
+## Privacy
 
-Sin cuentas, sin telemetría y sin nube. Capturador funciona offline y no envía
-capturas ni texto a ningún servicio.
+No accounts, no telemetry and no cloud. Capturador works offline and does
+not send screenshots or text to any service.
 
-## Licencia
+## License
 
-El proyecto **todavía no declara una licencia**. Las licencias de terceros se
-documentan en `packaging/TERCEROS.txt` y `packaging/licenses/`. Esta release se
-publica como pre-release de prueba; la licencia debe decidirse antes de una
-distribución estable.
+The project **does not declare a license yet**. Third-party licenses are
+documented in `packaging/TERCEROS.txt` and `packaging/licenses/`. This release
+is published as a test pre-release; the license must be decided before a
+stable distribution.
 
-## Comentarios
+## Feedback
 
-Abre un issue en <https://github.com/javicordero/capturador/issues> indicando
-versión de Windows, arquitectura y pasos para reproducir el problema.
+Open an issue at <https://github.com/javicordero/capturador/issues> stating
+the Windows version, architecture and steps to reproduce the problem.
