@@ -27,6 +27,26 @@ pub enum SystemLanguage {
     Other,
 }
 
+/// Fecha y hora civil descompuesta en campos ya separados.
+///
+/// La produce el reloj del llamador y la consume el backend del SO para
+/// convertir UTC a hora local; también vuelve del backend ya convertida.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CivilTime {
+    /// Año civil.
+    pub year: i64,
+    /// Mes 1–12.
+    pub month: u32,
+    /// Día 1–31.
+    pub day: u32,
+    /// Hora 0–23.
+    pub hour: u32,
+    /// Minuto 0–59.
+    pub minute: u32,
+    /// Segundo 0–59.
+    pub second: u32,
+}
+
 /// Resultado de un servicio de plataforma.
 ///
 /// El backend devuelve el mensaje ya redactado para el usuario, de modo que el

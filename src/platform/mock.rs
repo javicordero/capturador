@@ -8,7 +8,7 @@
 
 #![allow(dead_code)] // En Windows solo se compila para pruebas y no se reexporta.
 
-use super::SystemLanguage;
+use super::{CivilTime, SystemLanguage};
 
 /// Real OS dark preference for `Theme::System`.
 ///
@@ -48,4 +48,11 @@ pub fn system_ui_language() -> SystemLanguage {
 /// Fuera de Windows no hay registro que leer.
 pub fn read_hkcu_string(_subkey: &str, _value: &str) -> Option<String> {
     None
+}
+
+/// Hora local fuera de Windows: `std` no trae una base de zonas horarias, así
+/// que se devuelve la hora UTC tal cual (el mismo respaldo que tenía la rama
+/// no Windows). No inventa un desplazamiento.
+pub fn local_time(utc: CivilTime) -> Result<CivilTime, String> {
+    Ok(utc)
 }
