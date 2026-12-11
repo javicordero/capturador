@@ -263,6 +263,8 @@ const
   PrintScreenKeySubKey = 'Control Panel\Keyboard';
   PrintScreenRecordSubKey = 'Software\Capturador\PrintScreen';
   PrintScreenLegacySubKey = 'Software\Capturador\Installer';
+  AppLanguageSubKey = 'Software\Capturador\Language';
+  AppLanguageValueName = 'Installer';
   ExplorerPolicySubKey = 'SOFTWARE\Policies\Microsoft\Windows\Explorer';
   PrintScreenPolicyName = 'MakePrintScreenKeyYieldable';
 
@@ -402,6 +404,48 @@ begin
   if not RegGetSubkeyNames(RootKey, SubKey, SubKeyNames) then
     Exit;
   Result := (GetArrayLength(ValueNames) = 0) and (GetArrayLength(SubKeyNames) = 0);
+end;
+
+// Código de idioma que se deja a la app: 'en'/'es' por prefijo del idioma
+// activo del instalador, o '' si no se reconoce.
+function InstallerLanguageCode: String;
+var
+  Active: String;
+begin
+  Active := ExpandConstant('{language}');
+  if CompareText(Copy(Active, 1, 7), 'english') = 0 then
+    Result := 'en'
+  else if CompareText(Copy(Active, 1, 7), 'spanish') = 0 then
+    Result := 'es'
+  else
+    Result := '';
+end;
+
+// Deja el idioma inicial de la app en HKCU\Software\Capturador\Language.
+// Solo es un valor por defecto: un language explícito en preferences.json
+// tiene prioridad y el desinstalador borra este marcador. Un idioma no
+// reconocido no escribe nada.
+procedure RecordInstallerLanguage;
+var
+  Code: String;
+begin
+  Code := InstallerLanguageCode;
+  if Code = '' then
+  begin
+    Log('Language: unrecognised installer language; no marker written');
+    Exit;
+  end;
+  if RegWriteStringValue(HKCU, AppLanguageSubKey, AppLanguageValueName, Code) then
+    Log('Language: app language marker = ' + Code)
+  else
+    Log('Language: could not write the app language marker');
+end;
+
+// Borra solo el marcador propio; nunca toca PrintScreen ni la clave legacy.
+procedure ClearInstallerLanguage;
+begin
+  RegDeleteValue(HKCU, AppLanguageSubKey, AppLanguageValueName);
+  RegDeleteKeyIfEmpty(HKCU, AppLanguageSubKey);
 end;
 
 procedure ClearPrintScreenRecord;
@@ -810,7 +854,10 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
-    TakePrintScreen
+  begin
+    RecordInstallerLanguage;
+    TakePrintScreen;
+  end
   else if CurStep = ssPostInstall then
     CheckPrintScreenAfterInstall;
 end;
@@ -829,6 +876,7 @@ begin
       if CompareText(RunValue, Expected) = 0 then
         RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Capturador');
     end;
+    ClearInstallerLanguage;
   end
   else if CurUninstallStep = usPostUninstall then
     // Después del desinstalador de Inno: restaura el valor previo aunque una

@@ -130,6 +130,11 @@ instalador si se publica.
 - Instalación silenciosa forzando idioma:
   `setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=english` (o
   `/LANG=spanish`).
+- El idioma elegido fija el idioma inicial de la app: se escribe
+  `HKCU\Software\Capturador\Language\Installer` (`en`/`es`) y Capturador
+  lo usa solo si `preferences.json` no guarda un `language` explícito. Un
+  cambio en Ajustes prevalece, Windows es el fallback y el desinstalador borra
+  el marcador.
 - La preselección no depende del idioma de Windows: `LanguageDetectionMethod=none`
   hace que Inno use el primer idioma de `[Languages]` (English). Con
   `uilanguage` (valor por defecto), un Windows en español preseleccionaría

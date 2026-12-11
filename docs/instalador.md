@@ -67,6 +67,14 @@ encaja con un binario sin firmar. Detalle comparativo en
   anterior cambie la preselección. Con el valor por defecto `uilanguage`, un
   Windows en español preseleccionaría Spanish.
 - En silencio: `/LANG=english` o `/LANG=spanish`.
+- **El idioma del instalador fija el idioma inicial de la app.** Al instalar se
+  escribe `HKCU\Software\Capturador\Language\Installer` (`REG_SZ`, `en` o
+  `es`; no se escribe nada si el idioma no se reconoce). Al arrancar,
+  Capturador resuelve: `language` explícito de `preferences.json` > marcador
+  del instalador > idioma de la interfaz de Windows > inglés. Un cambio del
+  usuario en Ajustes → Idioma prevalece y se guarda; al desinstalar se borra
+  solo ese valor (y la clave si queda vacía), sin tocar el respaldo de Impr
+  Pant.
 - Todo el texto propio se traduce en `[CustomMessages]`; la guía final se
   elige por idioma con `InfoAfterFile` en `[Languages]` y se instala la guía
   correspondiente (`impr-pant-guia.txt` / `impr-pant-guia-en.txt`).
@@ -116,7 +124,8 @@ cd C:\Users\Usuario\Desktop\capturador
   emulación x64; no hay binario nativo.
 - Salida: `packaging\out\Capturador-0.1.0-x64-setup.exe`.
 - Inno Setup **6.3+** por `x64compatible`; el instalador ofrece English
-  (preseleccionado) y Spanish (la app mantiene su propio idioma).
+  (preseleccionado) y Spanish. Ese idioma fija el de la app al instalarla; un
+  cambio explícito en Ajustes prevalece y Windows queda como fallback.
 - El instalador no descarga nada y no comprueba actualizaciones.
 
 ### Resultado en este entorno (2026-12-11)

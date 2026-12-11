@@ -1,15 +1,17 @@
 //! Preferencias locales persistentes y versionadas (Fase 5; aún sin integración).
 //!
 //! Motor puro sobre una ruta inyectada: no abre UI, no toca bandeja, no lee ni
-//! modifica preferencias de Windows, no usa registro, red, ajustes globales ni
-//! variables de entorno al leer o guardar. No hay estado global de preferencias;
-//! solo seriales atómicos internos para evitar colisiones de nombres temporales.
+//! modifica preferencias de Windows, no usa red, ajustes globales ni variables
+//! de entorno al leer o guardar. No hay estado global de preferencias; solo
+//! seriales atómicos internos para evitar colisiones de nombres temporales.
 //! Los únicos ayudantes que miran fuera del documento son [`default_path`], que
 //! **solo calcula** `%LOCALAPPDATA%\Capturador\preferences.json` (carpeta por
-//! usuario; `LOCALAPPDATA`, no ajustes globales del sistema), y
-//! [`system_ui_language`], que lee el idioma de interfaz de Windows solo en la
-//! ruta de carga de producción. Las pruebas usan
-//! directorios temporales; nada se escribe al perfil real.
+//! usuario; `LOCALAPPDATA`, no ajustes globales del sistema),
+//! [`system_ui_language`], que lee el idioma de interfaz de Windows, e
+//! [`installer_ui_language`], que lee el marcador que deja el instalador en
+//! `HKCU\Software\Capturador\Language`; ambos solo en la ruta de carga de
+//! producción. Las pruebas usan directorios temporales y valores inyectados;
+//! nada se escribe al perfil real.
 //!
 //! # Esquema versionado
 //!
@@ -57,7 +59,7 @@
 //! | Clave JSON        | Tipo              | Defecto                        | Notas |
 //! |-------------------|-------------------|--------------------------------|-------|
 //! | `version`         | entero            | `1`                            | Requerido en disco; escrito siempre. |
-//! | `language`        | `"es"` / `"en"`   | `"es"`                         | Idioma; `Language::Es` / `Language::En`. |
+//! | `language`        | `"es"` / `"en"`   | `"es"`                         | Idioma; `Language::Es` / `Language::En`. Sin valor guardado al cargar: marcador del instalador > idioma de Windows (es-* = es; resto = en). |
 //! | `theme`           | `"system"` / `"light"` / `"dark"` | `"system"` | Tema sistema/claro/oscuro; sigue a Windows por defecto. |
 //! | `hotkeys.capture` | string            | `"Impr Pant"`                  | Capturar (sustituir) sin recortar ni normalizar. |
 //! | `hotkeys.capture_fallback` | string     | `"Ctrl+Alt+C"`                | Alternativa que se registra solo mientras `capture` es Impr Pant y la tecla no está disponible; si también falla se prueba `Ctrl+Alt+X`. |
@@ -237,6 +239,20 @@ pub const FILE_NAME: &str = "preferences.json";
 /// Carpeta por usuario dentro de `%LOCALAPPDATA%`.
 pub const APP_DIR_NAME: &str = "Capturador";
 
+/// Subclave donde el instalador deja el idioma con el que se instaló.
+#[cfg_attr(
+    test,
+    expect(dead_code, reason = "la lectura del registro no se compila en pruebas")
+)]
+pub const INSTALLER_LANGUAGE_SUBKEY: &str = r"Software\Capturador\Language";
+
+/// Valor REG_SZ dentro de [`INSTALLER_LANGUAGE_SUBKEY`] (`en`/`es`).
+#[cfg_attr(
+    test,
+    expect(dead_code, reason = "la lectura del registro no se compila en pruebas")
+)]
+pub const INSTALLER_LANGUAGE_VALUE: &str = "Installer";
+
 /// Valor por defecto del atajo principal (`Impr Pant` en Windows español).
 pub const DEFAULT_HOTKEY_CAPTURE: &str = "Impr Pant";
 /// Alternativa si `Impr Pant` no está disponible (política o ajuste de
@@ -368,6 +384,30 @@ impl Language {
             Self::Es
         } else {
             Self::En
+        }
+    }
+
+    /// Idioma a partir del marcador que deja el instalador (`english`,
+    /// `spanish`, `en`, `es`, con prefijo o región tolerados: `en-US`).
+    ///
+    /// Puro: no lee el registro. Un marcador vacío o desconocido es `None`,
+    /// para que la carga siga con el idioma de Windows.
+    pub fn from_installer_marker(marker: &str) -> Option<Self> {
+        let normalized = marker.trim().to_ascii_lowercase();
+        if normalized.starts_with("english") {
+            return Some(Self::En);
+        }
+        if normalized.starts_with("spanish") {
+            return Some(Self::Es);
+        }
+        match normalized
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .next()
+            .unwrap_or("")
+        {
+            "en" => Some(Self::En),
+            "es" => Some(Self::Es),
+            _ => None,
         }
     }
 }
@@ -960,6 +1000,60 @@ pub fn system_ui_language() -> Language {
     Language::En
 }
 
+/// Idioma que dejó el instalador en HKCU\Software\Capturador\Language
+/// (valor `Installer` = `en`/`es`), si existe y se reconoce.
+///
+/// En compilaciones de prueba devuelve `None` y nunca abre el registro: la
+/// matriz de precedencia se prueba inyectando el valor en
+/// [`load_with_languages`]. En plataformas no Windows también es `None`.
+pub fn installer_ui_language() -> Option<Language> {
+    read_installer_language_marker().and_then(|marker| Language::from_installer_marker(&marker))
+}
+
+/// Lee el marcador del instalador. `None` si falta, no es texto o no se puede
+/// leer: el idioma es un valor informativo y la app sigue con Windows.
+#[cfg(all(windows, not(test)))]
+#[allow(unsafe_code)] // llamada Win32 documentada abajo
+fn read_installer_language_marker() -> Option<String> {
+    use windows_sys::Win32::{
+        Foundation::ERROR_SUCCESS,
+        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW},
+    };
+
+    let subkey: Vec<u16> = INSTALLER_LANGUAGE_SUBKEY
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let name: Vec<u16> = INSTALLER_LANGUAGE_VALUE.encode_utf16().chain([0]).collect();
+    let mut buffer = [0_u16; 64];
+    let mut size = std::mem::size_of_val(&buffer) as u32;
+    // SAFETY: both strings are live NUL-terminated UTF-16; buffer is a live
+    // array of 64 u16 and size says exactly how many bytes it holds.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    let len = (size as usize / 2).min(buffer.len());
+    let text = String::from_utf16_lossy(&buffer[..len]);
+    Some(text.trim_end_matches('\0').to_string())
+}
+
+/// En pruebas o fuera de Windows no se toca el registro real.
+#[cfg(any(not(windows), test))]
+fn read_installer_language_marker() -> Option<String> {
+    None
+}
+
 /// `%LOCALAPPDATA%\Capturador\preferences.json`, si `LOCALAPPDATA` existe.
 ///
 /// No crea la carpeta, no comprueba permisos, no escribe y no usa HKCU/HKLM ni
@@ -983,9 +1077,10 @@ pub fn default_path() -> Result<PathBuf, PreferencesError> {
 /// reparación. Antes de leer, intenta borrar temporales huérfanos del propio
 /// motor (ver la documentación del módulo); ese intento nunca altera el informe.
 pub fn load(path: impl AsRef<Path>) -> LoadReport {
-    // En producción, sin idioma guardado manda el de Windows. Bajo pruebas se
-    // usa la base pura: ningún test lee el idioma real del equipo, y quien
-    // quiera fijarlo llama a `load_with_defaults`.
+    // En producción, sin idioma guardado mandan el del instalador y luego el
+    // de Windows. Bajo pruebas se usa la base pura: ningún test lee el idioma
+    // real del equipo, y quien quiera fijarlo llama a `load_with_defaults` o
+    // `load_with_languages`.
     if cfg!(test) {
         load_with_defaults(path, Preferences::default())
     } else {
@@ -1032,19 +1127,34 @@ pub fn load_with_defaults(path: impl AsRef<Path>, defaults: Preferences) -> Load
     }
 }
 
-/// Carga de producción: si el archivo no guarda idioma, usa el de Windows.
+/// Como [`load`], con el idioma del sistema y el del instalador inyectados.
+///
+/// Precedencia del idioma cuando el archivo no guarda uno explícito:
+/// instalador válido > sistema. [`system_ui_language`] ya resuelve el
+/// fallback a inglés del sistema cuando el LANGID no es español. No lee el
+/// registro por su cuenta: el llamador decide de dónde sale `installer`.
+pub fn load_with_languages(
+    path: impl AsRef<Path>,
+    system: Language,
+    installer: Option<Language>,
+) -> LoadReport {
+    load_with_defaults(
+        path,
+        Preferences {
+            language: installer.unwrap_or(system),
+            ..Preferences::default()
+        },
+    )
+}
+
+/// Carga de producción: si el archivo no guarda idioma, usa el del instalador
+/// y, si no existe, el de Windows.
 ///
 /// Es la variante que debe llamar el anfitrión en lugar de [`load`]; el
 /// idioma leído nunca se escribe de vuelta hasta que el usuario confirme un
 /// cambio.
 pub fn load_with_system_language(path: impl AsRef<Path>) -> LoadReport {
-    load_with_defaults(
-        path,
-        Preferences {
-            language: system_ui_language(),
-            ..Preferences::default()
-        },
-    )
+    load_with_languages(path, system_ui_language(), installer_ui_language())
 }
 
 /// Variante `Result`: ausente → defectos; válido → preferencias; resto → error.
@@ -2555,6 +2665,32 @@ mod tests {
         assert_eq!(Theme::from_code("claro"), None);
     }
 
+    #[test]
+    fn installer_marker_normalizes_english_spanish_and_codes() {
+        for marker in ["english", "English", "english (United States)"] {
+            assert_eq!(
+                Language::from_installer_marker(marker),
+                Some(Language::En),
+                "{marker}"
+            );
+        }
+        for marker in ["spanish", "Spanish", "spanish (Mexico)"] {
+            assert_eq!(
+                Language::from_installer_marker(marker),
+                Some(Language::Es),
+                "{marker}"
+            );
+        }
+        assert_eq!(Language::from_installer_marker("en"), Some(Language::En));
+        assert_eq!(Language::from_installer_marker(" EN "), Some(Language::En));
+        assert_eq!(Language::from_installer_marker("en-US"), Some(Language::En));
+        assert_eq!(Language::from_installer_marker("es"), Some(Language::Es));
+        assert_eq!(Language::from_installer_marker("es-ES"), Some(Language::Es));
+        for marker in ["", "   ", "french", "estonian", "enigma"] {
+            assert_eq!(Language::from_installer_marker(marker), None, "{marker:?}");
+        }
+    }
+
     // -- serialización pura ----------------------------------------------------
 
     #[test]
@@ -2810,6 +2946,78 @@ mod tests {
         assert_eq!(report.preferences.language, Language::Es);
         // `load` puro no consulta el sistema: su base es Preferences::default().
         assert_eq!(load(&path).preferences.language, Language::Es);
+    }
+
+    #[test]
+    fn language_precedence_is_explicit_then_installer_then_system() {
+        let temp = TempDir::new("language-precedence");
+        let path = temp.path(FILE_NAME);
+
+        // Sin archivo: instalador > sistema.
+        assert_eq!(
+            load_with_languages(&path, Language::Es, Some(Language::En))
+                .preferences
+                .language,
+            Language::En
+        );
+        assert_eq!(
+            load_with_languages(&path, Language::En, Some(Language::Es))
+                .preferences
+                .language,
+            Language::Es
+        );
+        // Sin marcador: sistema.
+        assert_eq!(
+            load_with_languages(&path, Language::Es, None)
+                .preferences
+                .language,
+            Language::Es
+        );
+        assert_eq!(
+            load_with_languages(&path, Language::En, None)
+                .preferences
+                .language,
+            Language::En
+        );
+
+        // Un `language` explícito gana al instalador y al sistema.
+        for (saved, expected) in [("es", Language::Es), ("en", Language::En)] {
+            write(&path, &format!(r#"{{"version":1,"language":"{saved}"}}"#));
+            for (system, installer) in [
+                (Language::Es, Some(Language::En)),
+                (Language::En, Some(Language::Es)),
+                (Language::En, None),
+            ] {
+                let report = load_with_languages(&path, system, installer);
+                assert_eq!(report.status, LoadStatus::Loaded);
+                assert_eq!(report.preferences.language, expected);
+            }
+        }
+
+        // Archivo sin `language`: manda el instalador; sin instalador, sistema.
+        write(&path, r#"{"version":1,"theme":"light"}"#);
+        assert_eq!(
+            load_with_languages(&path, Language::Es, Some(Language::En))
+                .preferences
+                .language,
+            Language::En
+        );
+        assert_eq!(
+            load_with_languages(&path, Language::Es, None)
+                .preferences
+                .language,
+            Language::Es
+        );
+
+        // Marcador desconocido: se ignora y queda el sistema.
+        let unknown = Language::from_installer_marker("klingon");
+        assert_eq!(unknown, None);
+        assert_eq!(
+            load_with_languages(&path, Language::En, unknown)
+                .preferences
+                .language,
+            Language::En
+        );
     }
 
     #[test]
