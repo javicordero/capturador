@@ -2,7 +2,8 @@
 
 Estado a **2026-12-11 (ronda Impr Pant F1–F5, guías DOC-M01/DOC-AJUSTES,
 cierre documental DOC-FINAL, port multiplataforma XPLAT-00…06, backend Linux
-L0–L6 y empaquetado Linux integrados, F2 en curso)**. Este archivo
+L0–L6 y empaquetado Linux integrados, verificación en WSL2 real, F2 en
+curso)**. Este archivo
 es el estado compartido: los subagentes no tienen canal peer-to-peer, así que el
 hub asigna, consolida y reenvía *handoffs* aquí. Cada worker lee este tablero
 antes de trabajar y escribe su informe en `docs/swarm/reports/<task-id>.md`
@@ -106,7 +107,7 @@ de otro worker.
 | `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **compilado el 2026-12-11** con Inno 6.7.3 |
 | `packaging/build-installer.ps1` | INSTALLER-VERIFY (Fase 2/3) | script reproducible: build release opcional (`-SkipBuild`), localiza `ISCC.exe`, ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del artefacto |
 | `docs/capturas/**` | CAP-03 (tras CAP-01/01b/02) | reales + headless + toggles y desplegable |
-| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (970/0/3; 0 avisos; type-check Linux OK; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados, F2 en curso) |
+| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (971/0/3 en Windows y 907/0/0 en Linux WSL2; 0 avisos; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados y verificados en WSL2, F2 en curso) |
 | `README.md` | DOC-FINAL | guía corregida (tarjetas de Impr Pant, alternativa y respaldo, instalador) |
 
 La ronda REV también tocó `panel_theme.rs`, `hotkeys.rs`, `hotkey_host.rs`,
@@ -173,14 +174,15 @@ y `history_runtime.rs`; sus informes están en el registro de tareas.
 | DOC-AJUSTES | Guía de Ajustes alineada con el contrato | entregado | `reports/DOC-AJUSTES.md` |
 | DOC-FINAL | Cierre documental y corrección de restos | entregado | `reports/DOC-FINAL.md` |
 | XPLAT-00 | Reconocimiento multiplataforma: línea base, inventario de Win32 y qué ofrece Rune en Linux/macOS | entregado; línea base **887 passed, 0 failed, 3 ignored** en su pasada | `reports/XPLAT-00-baseline.md`, `reports/XPLAT-00-inventory.md`, `reports/XPLAT-00-rune.md` |
-| XPLAT-01 | Toolchain fijada (`rust-toolchain.toml`) y CI de GitHub Actions (Windows + cross-check Ubuntu/macOS) | entregado; **workflow sin ejecutar en GitHub** | `reports/XPLAT-01-ci.md` |
+| XPLAT-01 | Toolchain fijada (`rust-toolchain.toml`) y CI de GitHub Actions (Windows + cross-check Ubuntu/macOS) | entregado; workflow ejecutado y en verde | `reports/XPLAT-01-ci.md` |
 | XPLAT-02 | Captura dentro de `platform::capture` (fachada portable, backend Win32 y mock) y fusión de `xplat/diagnostics` | entregado en código; overlay/picker reales pendientes de validación manual; suite **896 passed, 0 failed, 3 ignored** | `reports/XPLAT-02-capture-plan.md` |
 | XPLAT-03 | Diseño de backends Linux (X11 primero, Wayland después) y macOS | entregado (diseño); sin implementación | `reports/XPLAT-03-linux-macos-design.md` |
-| XPLAT-F2 | Continuación de F2: contrato `mock` completo y paridad, `PlatformCapabilities`, `HotkeyError` unificado, fachada en todos los SO con `mock`, visibilidad portable, geometría pura y atajo de hilo solo Windows | integrado en `main`; suite **912 passed, 0 failed, 3 ignored** en su pasada; pendiente backend macOS, retirada del gate maestro (etapas 1–2), validación manual por SO y ejecución del workflow de CI | commits de F2 en `main` (sin informe propio) |
-| XPLAT-L0…L6 | Backend Linux completo en tres ramas: rutas XDG (preferencias, lote, historial, selector de carpeta, arranque), servicios de escritorio y portapapeles por SO, y captura X11 con límites de Wayland declarados | integrado en `main` con merge commits; type-check Linux OK (`cargo check` y `--tests`, 0 avisos); suite Windows **970 passed, 0 failed, 3 ignored**; **pendiente validación en Linux real** | ramas `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11` (sin informe propio) |
+| XPLAT-F2 | Continuación de F2: contrato `mock` completo y paridad, `PlatformCapabilities`, `HotkeyError` unificado, fachada en todos los SO con `mock`, visibilidad portable, geometría pura y atajo de hilo solo Windows | integrado en `main`; suite **912 passed, 0 failed, 3 ignored** en su pasada; pendiente backend macOS, retirada del gate maestro (etapas 1–2) y validación manual por SO (el workflow de CI ya se ejecuta en GitHub) | commits de F2 en `main` (sin informe propio) |
+| XPLAT-L0…L6 | Backend Linux completo en tres ramas: rutas XDG (preferencias, lote, historial, selector de carpeta, arranque), servicios de escritorio y portapapeles por SO, y captura X11 con límites de Wayland declarados | integrado en `main` con merge commits; type-check Linux OK (`cargo check` y `--tests`, 0 avisos); suite Windows **970 passed, 0 failed, 3 ignored** en su pasada; **validado en WSL2 real (2026-12-11)** | ramas `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11` (sin informe propio) |
 | XPLAT-06 | Investigación del empaquetado Linux: formatos (`.deb`, AppImage, tarball), metadata `.desktop`/AppStream/iconos, id de aplicación y bloqueos (licencia, icono, CI) | entregado (investigación); **sin paquete real** | `reports/XPLAT-06-linux-packaging-research.md` |
-| PKG | Empaquetado Linux: `build-deb.sh`/`build-deb.ps1`, `build-appimage.sh`, `build-tarball.sh`, metadata e iconos, `packaging/linux/README.md` | integrado en `main`; validación estructural en Windows; **build real en Linux pendiente** | commits `1fa829f`, `70de6cc`, `d905646`; `packaging/linux/README.md` |
+| PKG | Empaquetado Linux: `build-deb.sh`/`build-deb.ps1`, `build-appimage.sh`, `build-tarball.sh`, metadata e iconos, `packaging/linux/README.md` | integrado en `main`; validación estructural en Windows; **build real en Linux verificado en WSL2** | commits `1fa829f`, `70de6cc`, `d905646`; `packaging/linux/README.md` |
 | PKG-ID | Unificación del id de aplicación a `com.capturador.Capturador` (desktop, metainfo, `common.sh`, lifecycle y estructura del `.deb`) | integrado en `main` | commit `8c66571` |
+| WSL-LINUX-01 | Verificación en WSL2 real (Arch, WSLg): merge de `wsl/linux-fixes` (6 correcciones), suite Linux, `.deb` y arranque X11 | fusionado en `main`; Windows **971 passed, 0 failed, 3 ignored**; Linux **907 passed, 0 failed, 0 ignored**; `.deb` instalado/desinstalado y arranque X11 comprobado | rama `wsl/linux-fixes` (base 3054cad, HEAD 9402416); `docs/linux-validacion.md` |
 
 Tareas anteriores (revisiones R-*, enjambre W2, auditoría W4, X-01/X-02,
 PS-01/02, HK-01, INS-01/02) y las revisiones REV-01…REV-14 conservan sus
@@ -188,27 +190,29 @@ informes en `reports/`.
 
 ## Verificación vigente (suite, no validación manual)
 
-- `cargo test --locked`: **970 passed, 0 failed, 3 ignored** (973 ejecutadas;
-  última pasada tras integrar el backend Linux L0–L6, 2026-12-11). Las 3 ignoradas son
-  sondas opt-in: `reg01_t7_real_virtual_rect...`, `memory_probe_4k_dib` y
+- `cargo test --locked` en Windows: **971 passed, 0 failed, 3 ignored** (974
+  ejecutadas; 2026-12-11, tras fusionar los arreglos de Linux). Las 3 ignoradas
+  son sondas opt-in: `reg01_t7_real_virtual_rect...`, `memory_probe_4k_dib` y
   `manual_registry_roundtrip`.
+- `cargo test --locked` en Linux real (WSL2, Arch): **907 passed, 0 failed, 0
+  ignored**. La diferencia con Windows viene de los módulos Windows-only.
 - La suite cubre ya el contrato del backend `mock` con la paridad
   `platform_contract_parity`, `PlatformCapabilities`, `HotkeyError`
   unificado, `CaptureVisibility` sobre `CaptureHost`, geometría pura en
   cualquier host y `Chord::needs_thread_hotkey()` fuera de Windows.
 - `cargo check --locked --tests` y `cargo check --locked`: OK (0 errores;
   **0 avisos**).
-- Linux (type-check cruzado desde Windows con shims de `cc`/`ar`):
-  `cargo check --locked` y `cargo check --locked --tests --target
-  x86_64-unknown-linux-gnu`: OK (0 errores; **0 avisos**). No sustituye la
-  validación en Linux real.
-- Empaquetado Linux: scripts validados **estructuralmente** en Windows
-  (`build-deb.ps1` lee el `ar` generado; dry runs de `build-deb.sh`,
-  `build-appimage.sh --appdir-only` y `build-tarball.sh` con un ELF falso;
-  `sh -n`; el YAML de CI parsea). **No hay paquete real generado ni instalado
-  en Linux y el job `linux-package` nunca se ha ejecutado en GitHub.** Bloqueos:
-  sin licencia declarada (AppStream hoy `NOASSERTION`) y el icono es
-  provisional.
+- Linux real (WSL2, Arch, WSLg): compila, pasa la suite y el binario arranca
+  en X11. El type-check cruzado desde Windows con shims de `cc`/`ar`
+  (`cargo check --locked --target x86_64-unknown-linux-gnu`) sigue siendo una
+  comprobación rápida, pero ya no es la única evidencia.
+- Empaquetado Linux: el `.deb` real se construyó en WSL2
+  (`capturador_0.1.0-1_amd64.deb`, SHA-256
+  `639eaf78c1928a3f3ecd0e6e321c53c46dd04dfec65a939e1c377b8c7a02c4ae`), se
+  instaló con `dpkg -i --force-depends`, arrancó en X11 bajo WSLg y se
+  desinstaló. Los scripts siguen validados estructuralmente en Windows
+  (`build-deb.ps1`, dry runs, `sh -n`, YAML de CI). Bloqueos: sin licencia
+  declarada (AppStream hoy `NOASSERTION`) y el icono es provisional.
 - **Release e instalador compilados el 2026-12-11**: `capturador.exe` de
   36 185 088 bytes (SHA-256 `5503F0EA…`) y
   `Capturador-0.1.0-x64-setup.exe` de 11 609 218 bytes (SHA-256 `1FCDD617…`).
@@ -271,10 +275,10 @@ informes en `reports/`.
     tamaños del panel (628×198 con 241 de banda; 628×248 con 291), HUD
     (334×68), galería (560×266) y aviso (364 de ancho). Hoy son constantes de
     código y pruebas headless, no medidas de pantalla.
-12. **Linux real**: compilar, `cargo test`, ejecutar la app y probar captura
-    X11, atajos, bandeja y portapapeles; construir e instalar el `.deb` y
-    desinstalarlo. Guía: `docs/linux-validacion.md`. El job `linux-package`
-    del CI tampoco se ha ejecutado.
+12. **Linux real**: en WSL2 ya está verificado compilar, `cargo test`, el
+    arranque X11, y construir/instalar/desinstalar el `.deb`. Sigue siendo del
+    usuario probar en su escritorio: captura X11 interactiva, atajos, bandeja,
+    portapapeles, DPI y hardware. Guía: `docs/linux-validacion.md`.
 
 ## Cómo comunicarse
 

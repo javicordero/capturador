@@ -3,25 +3,42 @@
 - **Fecha:** 2026-12-11
 - **Alcance:** cómo compilar, probar y validar Capturador en un Linux real.
 - **Estado:** el backend Linux está integrado y el port sigue en validación.
-  **Windows sigue siendo la única plataforma soportada**; Linux compila, pero
-  nada se ha ejecutado en hardware Linux real. Esta guía no promete soporte
-  completo ni fechas.
+  **Windows sigue siendo la única plataforma soportada**; Linux ya compila,
+  pasa su suite y arranca en WSL2 real, pero falta la validación en un
+  escritorio Linux. Esta guía no promete soporte completo ni fechas.
 
-Nada de lo que describe esta guía se ha validado todavía en Linux: la primera
-pasada en un Linux real la haces tú. Si algo no coincide, es información útil:
+Parte de esta guía ya se validó en WSL2 real (Arch Linux, WSLg) el 2026-12-11:
+build, suite, `.deb` y arranque X11. Lo que sigue siendo tuyo es la interacción
+en un escritorio real (sección 7). Si algo no coincide, es información útil:
 repórtalo con la plantilla de la sección 6.
+
+## 0. Validación ya hecha en WSL2 (2026-12-11)
+
+En WSL2 real (Arch Linux, root, WSLg) sobre el `main` fusionado:
+
+| Comprobación | Resultado |
+|---|---|
+| `cargo test --locked` | **907 passed, 0 failed, 0 ignored** |
+| `bash packaging/linux/build-deb.sh` | `.deb` generado: `capturador_0.1.0-1_amd64.deb`, SHA-256 `639eaf78c1928a3f3ecd0e6e321c53c46dd04dfec65a939e1c377b8c7a02c4ae` |
+| `dpkg -i --force-depends` + desinstalación | instalado y retirado (Arch no tiene `apt`; los avisos de dependencias son esperables) |
+| Arranque X11 de WSLg (`WAYLAND_DISPLAY= capturador`) | el proceso arranca y se mantiene vivo; sin pánico |
+
+Esto demuestra que el código compila, pasa sus pruebas y arranca en Linux real.
+**No** demuestra la experiencia completa en un escritorio: bandeja, atajos,
+captura interactiva, DPI y hardware siguen pendientes de la validación del
+usuario (sección 7).
 
 ## 1. Qué está verificado y qué no
 
 | Área | Estado | Evidencia |
 |---|---|---|
-| Suite en Windows | Verificada | `cargo test --locked`: **970 passed, 0 failed, 3 ignored** (2026-12-11). |
-| Type-check en Linux | Verificado | `cargo check` para `x86_64-unknown-linux-gnu` pasa en el entorno de desarrollo con shims. Es una comprobación de **tipos**: no ejecuta la app ni las pruebas. |
-| Ejecución en Linux | **Sin verificar** | Nadie del proyecto la ha ejecutado todavía en Linux. |
+| Suite en Windows | Verificada | `cargo test --locked`: **971 passed, 0 failed, 3 ignored** (2026-12-11). |
+| Suite en Linux (WSL2) | Verificada | `cargo test --locked` en WSL2 real (Arch): **907 passed, 0 failed, 0 ignored** (2026-12-11). La diferencia con Windows viene de los módulos Windows-only. |
+| Arranque en Linux | Verificado en WSLg (X11) | El binario del `.deb` arranca y se mantiene vivo con `WAYLAND_DISPLAY=` en WSLg; la interacción real sigue pendiente. |
 | Captura de pantalla en Linux | **Implementada en X11; sin validar** | Captura X11 completa en `src/platform/linux/x11` (región con overlay propio, ventana EWMH, monitor RandR, principal y escritorio). En Wayland no hay captura aún: se declaran los límites y el portal queda pendiente. Ningún modo se ha probado en Linux real. |
 | Autoarranque XDG | **Implementado; sin validar** | El arranque Linux escribe/borra el `.desktop` en `~/.config/autostart` (XDG). Sin probar en una sesión real. |
 | Rutas de datos (preferencias, lote, historial) | **Integrado; sin validar** | Preferencias, lote, historial y selector de carpeta usan las rutas XDG (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`) en Linux. Sin probar en Linux real. |
-| Panel, Ajustes, bandeja, diálogos, atajos, portapapeles, instancia única | Implementados sobre Rune en el backend Linux | Compilan en el type-check; **sin validar en ejecución**. |
+| Panel, Ajustes, bandeja, diálogos, atajos, portapapeles, instancia única | Implementados sobre Rune en el backend Linux | Compilan y el binario arranca en WSLg (X11); la interacción (bandeja, atajos, portapapeles) **sigue sin validar**. |
 
 Leyenda útil para el resto de la guía:
 
@@ -170,9 +187,10 @@ Qué se espera en Linux:
 - **No compilan los módulos Windows-only**: la captura Win32
   (`capture/windows/*`, DIB, overlay, picker), la serialización Win32 del
   portapapeles, `panel_click_diag`, `panel_frame` y `printscreen_setup`.
-- **El número de pruebas no será el de Windows** (970): no compares cifras. No
-  hay una cifra Linux verificada todavía. Las 3 pruebas `#[ignore]` de Windows
-  son sondas opt-in; en Linux la lista puede ser distinta.
+- **El número de pruebas no será el de Windows** (971 passed, 3 ignored de
+  974): no compares cifras. En Linux real (WSL2, Arch) la referencia es **907
+  passed, 0 failed, 0 ignored** (2026-12-11). Las 3 pruebas `#[ignore]` de
+  Windows son sondas opt-in; en Linux la lista puede ser distinta.
 - **Si una prueba necesita un servidor X real** y no está marcada
   `#[ignore]`, ejecútala bajo `xvfb-run` antes de darla por fallida.
 
@@ -481,17 +499,19 @@ xprop -root _NET_SUPPORTING_WM_CHECK _NET_ACTIVE_WINDOW 2>/dev/null || true
 
 ## 7. Límites honestos
 
-- **Verificado en Windows:** la suite completa (970 passed, 0 failed, 3
-  ignored), el build, el instalador y parte de la integración Win32. Las
-  comprobaciones manuales de Windows siguen pendientes en su propia guía.
-- **Verificado solo por type-check en Linux:** que el crate entero compila para
-  `x86_64-unknown-linux-gnu` con shims. No se ha ejecutado la app, ni las
-  pruebas, ni la captura en Linux.
-- **Nadie ha probado todavía:** la ejecución real en Linux, la captura X11 y
-  el portal Wayland, el overlay multi-monitor y DPI mixto, el selector de
-  ventanas, el pegado entre apps, el guardado por portal, la bandeja, los
-  atajos globales, el autoarranque XDG, la instalación/empaquetado Linux y
-  cualquier validación en hardware Linux real.
+- **Verificado en Windows:** la suite completa (971 passed, 0 failed, 3
+  ignored de 974), el build, el instalador y parte de la integración Win32.
+  Las comprobaciones manuales de Windows siguen pendientes en su propia guía.
+- **Verificado en Linux real (WSL2, Arch, WSLg):** compila, la suite pasa
+  (**907 passed, 0 failed, 0 ignored**), el `.deb` se genera, se instala y se
+  desinstala, y el binario arranca en X11 sin pánico. El type-check cruzado ya
+  no es la única evidencia.
+- **Sigue siendo tuyo (no verificado):** la interacción en un escritorio real:
+  captura X11 (región, ventana, monitor, escritorio), overlay multi-monitor y
+  DPI mixto, selector de ventanas, pegado entre apps, guardado por portal,
+  bandeja, atajos globales, autoarranque XDG, tema del escritorio y cualquier
+  validación en hardware Linux real. WSLg no es un escritorio normal: no hay
+  host de bandeja ni sesión de escritorio completa.
 
 Si algo de esto funciona en tu máquina, también es información valiosa:
 anota qué versión, qué escritorio y qué pasos seguiste.
@@ -499,9 +519,10 @@ anota qué versión, qué escritorio y qué pasos seguiste.
 ## 8. Empaquetado e instalación
 
 Los scripts de `packaging/linux/` generan artefactos para probar en tu máquina.
-**No hay paquetes publicados** y el paquete real no se ha generado ni instalado
-en Linux: solo se ha validado la estructura en Windows. Detalle de cada
-formato: [packaging/linux/README.md](../../packaging/linux/README.md).
+**No hay paquetes publicados**, pero el `.deb` real ya se generó, instaló y
+desinstaló en WSL2 (Arch), y su binario arrancó en X11 bajo WSLg. La estructura
+también se valida en Windows. Detalle de cada formato:
+[packaging/linux/README.md](../../packaging/linux/README.md).
 
 ### 8.1 Descargar el paquete Linux
 
@@ -570,8 +591,10 @@ siguientes.
   distros con una glibc más antigua el binario puede no arrancar.
 - **No están firmados**: solo hay hashes `.sha256` junto a cada archivo, y un
   hash no prueba autoría.
-- **Nadie los ha probado en Linux real todavía**: que el CI compile no es una
-  validación de ejecución. Si algo falla, usa la plantilla de la sección 6.
+- **Validación parcial en Linux real**: el `.deb` de este árbol se instaló y
+  arrancó en WSL2 (WSLg). El AppImage y el tarball no se han probado, y falta
+  la interacción en un escritorio real. Si algo falla, usa la plantilla de la
+  sección 6.
 
 ### 8.2 Paquete Debian (.deb)
 

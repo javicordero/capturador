@@ -8,17 +8,19 @@ Port a Linux y macOS sin cambiar el comportamiento en Windows. La fachada
 `platform` tiene backend real en Windows y Linux, y `mock` en el resto:
 `src/main.rs` arranca el shell de Rune en Linux y conserva el stub en macOS.
 **Windows sigue siendo la única plataforma soportada**: Linux está implementado
-y pendiente de validación en hardware real, y macOS no está soportado.
+y ya verificado en WSL2 real (build, suite, `.deb` y arranque X11), pendiente
+de validación en el escritorio Linux del usuario, y macOS no está soportado.
 
 | Fase | Estado | Detalle |
 |---|---|---|
 | F0 · Fachada `platform` | **Completada** | `src/platform.rs` pasó a `src/platform/` (`mod.rs`, `api.rs`, `geometry.rs`, `mock.rs`, `windows/*`, `capture/`). Grep verificado: **ningún uso de `windows_sys` fuera de `src/platform/`**. |
-| F1 · Toolchain y CI | **Completada; workflow sin ejecutar** | `rust-toolchain.toml` con el canal `stable` documentado y `.github/workflows/ci.yml`: job Windows (suite + checks) y cross-check Ubuntu/macOS con `cargo check`. **No se ha ejecutado todavía en GitHub: no está verde.** |
-| F2 · Backends Linux/macOS | **En curso (Linux integrado; macOS pendiente)** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Backend Linux (L0–L6) integrado desde `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11`: fachada `src/platform/linux/*` (ciclo de vida, ventana, DPI, marco, panel, tema, sonido, shell, locale, hora local, unidades, input, registro XDG/Unsupported, atajos Rune, portapapeles arboard, diagnóstico), rutas XDG en preferencias/lote/historial/selector, autostart XDG, captura X11 completa (región con overlay propio, ventana EWMH, monitor RandR, principal, escritorio) y Wayland con mensaje honesto de límites (portal pendiente); `main.rs` compila y arranca el shell en Linux. Type-check Linux OK (`cargo check` y `--tests`, 0 avisos). macOS sigue en stub y la validación en Linux real no se ha hecho. |
-| Empaquetado Linux | **Integrado; sin paquete real** | `packaging/linux/`: `.deb` (`build-deb.sh`; `build-deb.ps1` prueba la estructura en Windows), AppImage (`build-appimage.sh`), tarball (`build-tarball.sh`), metadata `.desktop`/AppStream e iconos con id `com.capturador.Capturador`. Flatpak no es razonable aún, Snap está descartado y RPM aplazado. Job `linux-package` en CI. **El paquete real no se ha generado ni instalado en Linux**: solo hay scripts y validación estructural en Windows; el job de CI nunca se ha ejecutado. |
+| F1 · Toolchain y CI | **Completada; workflow ejecutado y en verde** | `rust-toolchain.toml` con el canal `stable` documentado y `.github/workflows/ci.yml`: job Windows (suite + checks) y cross-check Ubuntu/macOS con `cargo check`. **Ejecutado en GitHub y en verde para 0831bfa.** |
+| F2 · Backends Linux/macOS | **En curso (Linux integrado; macOS pendiente)** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Backend Linux (L0–L6) integrado desde `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11`: fachada `src/platform/linux/*` (ciclo de vida, ventana, DPI, marco, panel, tema, sonido, shell, locale, hora local, unidades, input, registro XDG/Unsupported, atajos Rune, portapapeles arboard, diagnóstico), rutas XDG en preferencias/lote/historial/selector, autostart XDG, captura X11 completa (región con overlay propio, ventana EWMH, monitor RandR, principal, escritorio) y Wayland con mensaje honesto de límites (portal pendiente); `main.rs` compila y arranca el shell en Linux. Type-check Linux OK (`cargo check` y `--tests`, 0 avisos). macOS sigue en stub. La suite y el `.deb` ya se verificaron en WSL2 real (Arch, WSLg), incluido el arranque X11; la validación en el escritorio del usuario sigue pendiente. |
+| Empaquetado Linux | **Integrado; `.deb` verificado en WSL2** | `packaging/linux/`: `.deb` (`build-deb.sh`; `build-deb.ps1` prueba la estructura en Windows), AppImage (`build-appimage.sh`), tarball (`build-tarball.sh`), metadata `.desktop`/AppStream e iconos con id `com.capturador.Capturador`. Flatpak no es razonable aún, Snap está descartado y RPM aplazado. Job `linux-package` en CI. El `.deb` real sí se generó, instaló y desinstaló en WSL2 (Arch), y el binario arrancó en X11 bajo WSLg; el job `linux-package` de CI existe y se ejecuta en GitHub. La validación del escritorio real sigue pendiente. |
 
 **Cifra vigente de la suite** (sustituye a las históricas de este documento):
-`cargo test --locked` → **970 passed, 0 failed, 3 ignored** (973 ejecutadas).
+`cargo test --locked` en Windows → **971 passed, 0 failed, 3 ignored** (974
+ejecutadas). En Linux real (WSL2, Arch) → **907 passed, 0 failed, 0 ignored**.
 `cargo check --locked` y `cargo check --locked --tests` → 0 errores, **0 avisos**.
 La suite respalda que el comportamiento en Windows no cambió.
 
@@ -40,13 +42,12 @@ La suite respalda que el comportamiento en Windows no cambió.
 - Empaquetado Linux: scripts de `.deb`, AppImage y tarball, metadata e iconos
   con id `com.capturador.Capturador`, y job `linux-package` en CI.
 
-**Pendiente (no marcar como hecho):** validación en Linux real (compilar,
-`cargo test`, ejecutar la app y probar captura X11, atajos, bandeja,
-portapapeles e instalación del `.deb`); ejecutar el workflow de CI en GitHub
-(no hay ninguna ejecución); backend macOS; retirada del gate maestro
-(etapas 1–2); licencia declarada e icono definitivo antes de distribuir; y
-validación manual de la captura en Windows (overlay, picker y GDI) fuera de la
-suite.
+**Pendiente (no marcar como hecho):** validación en el escritorio Linux del
+usuario (captura X11 interactiva, atajos, bandeja, portapapeles, DPI mixto y
+hardware), aunque compilar, `cargo test`, el `.deb` y el arranque X11 ya se
+verificaron en WSL2; backend macOS; retirada del gate maestro (etapas 1–2);
+licencia declarada e icono definitivo antes de distribuir; y validación manual
+de la captura en Windows (overlay, picker y GDI) fuera de la suite.
 
 ## Estado de la última ejecución (2026-12-11, ronda Impr Pant F1–F5 y cierre documental)
 
@@ -59,9 +60,9 @@ validación física de Impr Pant y la firma siguen pendientes.
 
 | Comprobación | Resultado | Origen |
 |---|---|---|
-| `cargo test --locked` | **970 passed, 0 failed, 3 ignored** | suite |
+| `cargo test --locked` | **971 passed, 0 failed, 3 ignored** | suite |
 | `cargo check --locked --tests` y `cargo check --locked` | OK (0 errores; **0 avisos**) | compilación |
-| Linux (type-check cruzado) | `cargo check --locked` y `cargo check --locked --tests --target x86_64-unknown-linux-gnu`: OK (0 errores; **0 avisos**) | shims de `cc`/`ar`; **pendiente validación en Linux real** |
+| Linux real (WSL2, Arch, WSLg) | `cargo test --locked`: **907 passed, 0 failed, 0 ignored**; `.deb` 0.1.0-1 amd64 instalado/desinstalado y arranque X11 comprobado | WSL2 real (2026-12-11) |
 | `cargo build --release` e instalador | **release e instalador compilados** (2026-12-11); instalación/desinstalación silenciosas verificadas sin la tarea de Impr Pant; la matriz M-06 no se ejecutó | F5, DOC-M01 |
 
 Impr Pant F1–F5 está implementado en el working tree (sin commit): preferencias
