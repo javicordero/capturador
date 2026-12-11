@@ -240,17 +240,9 @@ pub const FILE_NAME: &str = "preferences.json";
 pub const APP_DIR_NAME: &str = "Capturador";
 
 /// Subclave donde el instalador deja el idioma con el que se instaló.
-#[cfg_attr(
-    test,
-    expect(dead_code, reason = "la lectura del registro no se compila en pruebas")
-)]
 pub const INSTALLER_LANGUAGE_SUBKEY: &str = r"Software\Capturador\Language";
 
 /// Valor REG_SZ dentro de [`INSTALLER_LANGUAGE_SUBKEY`] (`en`/`es`).
-#[cfg_attr(
-    test,
-    expect(dead_code, reason = "la lectura del registro no se compila en pruebas")
-)]
 pub const INSTALLER_LANGUAGE_VALUE: &str = "Installer";
 
 /// Valor por defecto del atajo principal (`Impr Pant` en Windows español).
@@ -979,25 +971,19 @@ pub fn app_data_dir(local_app_data: impl AsRef<Path>) -> PathBuf {
     local_app_data.as_ref().join(APP_DIR_NAME)
 }
 
-/// Idioma de interfaz configurado en Windows (LANGID del usuario).
+/// Idioma de interfaz configurado en el sistema.
 ///
 /// Es el único ayudante del módulo que consulta el SO además de
 /// [`default_path`], y solo lo usa la ruta de carga de producción
 /// ([`load_with_system_language`]): las pruebas inyectan el locale con
 /// [`Language::from_locale`]/[`Language::from_langid`] y nunca leen el
-/// sistema real. En plataformas no Windows devuelve inglés.
-#[cfg(windows)]
-#[allow(unsafe_code)] // única llamada Win32 del módulo, documentada abajo
+/// sistema real. La fachada de plataforma decide cómo se consulta (LANGID en
+/// Windows, variables de entorno fuera de él).
 pub fn system_ui_language() -> Language {
-    // SAFETY: GetUserDefaultUILanguage no recibe punteros ni requiere limpieza.
-    let langid = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
-    Language::from_langid(langid)
-}
-
-/// En plataformas no Windows no hay idioma de interfaz que consultar: inglés.
-#[cfg(not(windows))]
-pub fn system_ui_language() -> Language {
-    Language::En
+    match crate::platform::system_ui_language() {
+        crate::platform::SystemLanguage::Spanish => Language::Es,
+        crate::platform::SystemLanguage::Other => Language::En,
+    }
 }
 
 /// Idioma que dejó el instalador en HKCU\Software\Capturador\Language
@@ -1007,51 +993,8 @@ pub fn system_ui_language() -> Language {
 /// matriz de precedencia se prueba inyectando el valor en
 /// [`load_with_languages`]. En plataformas no Windows también es `None`.
 pub fn installer_ui_language() -> Option<Language> {
-    read_installer_language_marker().and_then(|marker| Language::from_installer_marker(&marker))
-}
-
-/// Lee el marcador del instalador. `None` si falta, no es texto o no se puede
-/// leer: el idioma es un valor informativo y la app sigue con Windows.
-#[cfg(all(windows, not(test)))]
-#[allow(unsafe_code)] // llamada Win32 documentada abajo
-fn read_installer_language_marker() -> Option<String> {
-    use windows_sys::Win32::{
-        Foundation::ERROR_SUCCESS,
-        System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW},
-    };
-
-    let subkey: Vec<u16> = INSTALLER_LANGUAGE_SUBKEY
-        .encode_utf16()
-        .chain([0])
-        .collect();
-    let name: Vec<u16> = INSTALLER_LANGUAGE_VALUE.encode_utf16().chain([0]).collect();
-    let mut buffer = [0_u16; 64];
-    let mut size = std::mem::size_of_val(&buffer) as u32;
-    // SAFETY: both strings are live NUL-terminated UTF-16; buffer is a live
-    // array of 64 u16 and size says exactly how many bytes it holds.
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            subkey.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            buffer.as_mut_ptr().cast(),
-            &mut size,
-        )
-    };
-    if status != ERROR_SUCCESS {
-        return None;
-    }
-    let len = (size as usize / 2).min(buffer.len());
-    let text = String::from_utf16_lossy(&buffer[..len]);
-    Some(text.trim_end_matches('\0').to_string())
-}
-
-/// En pruebas o fuera de Windows no se toca el registro real.
-#[cfg(any(not(windows), test))]
-fn read_installer_language_marker() -> Option<String> {
-    None
+    crate::platform::read_hkcu_string(INSTALLER_LANGUAGE_SUBKEY, INSTALLER_LANGUAGE_VALUE)
+        .and_then(|marker| Language::from_installer_marker(&marker))
 }
 
 /// `%LOCALAPPDATA%\Capturador\preferences.json`, si `LOCALAPPDATA` existe.

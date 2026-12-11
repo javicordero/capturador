@@ -1,10 +1,14 @@
 //! Backend mínimo para pruebas y hosts no Windows.
 //!
-//! Solo implementa lo que la fachada ya tiene abstraído hoy: el tema del
-//! sistema. El resto de servicios sigue siendo Win32 y llegará aquí a medida
-//! que se migren (ver `docs/swarm/reports/XPLAT-00-inventory.md`).
+//! Implementa lo que la fachada ya tiene abstraído, con la alternativa
+//! portable más pequeña y honesta: no-op cuando no hay servicio equivalente o
+//! una lectura del entorno documentada. El resto de servicios sigue siendo
+//! Win32 y llegará aquí a medida que se migren (ver
+//! `docs/swarm/reports/XPLAT-00-inventory.md`).
 
 #![allow(dead_code)] // En Windows solo se compila para pruebas y no se reexporta.
+
+use super::SystemLanguage;
 
 /// Real OS dark preference for `Theme::System`.
 ///
@@ -22,4 +26,26 @@ pub fn play_sound(_wav: &'static [u8]) {}
 /// única unidad lógica que existe en POSIX (el código del llamador ya la usaba).
 pub fn logical_drives() -> Vec<std::path::PathBuf> {
     vec![std::path::PathBuf::from("/")]
+}
+
+/// Idioma de interfaz fuera de Windows.
+///
+/// No hay LANGID que consultar: se mira `LC_ALL` y luego `LANG` (por ejemplo
+/// `es_ES.UTF-8`) y se usa el idioma primario. Sin variable se asume inglés,
+/// el respaldo que ya tenía la rama no Windows.
+pub fn system_ui_language() -> SystemLanguage {
+    let locale = std::env::var("LC_ALL")
+        .or_else(|_| std::env::var("LANG"))
+        .unwrap_or_default();
+    let primary = locale.split(['_', '-', '.']).next().unwrap_or_default();
+    if primary.eq_ignore_ascii_case("es") {
+        SystemLanguage::Spanish
+    } else {
+        SystemLanguage::Other
+    }
+}
+
+/// Fuera de Windows no hay registro que leer.
+pub fn read_hkcu_string(_subkey: &str, _value: &str) -> Option<String> {
+    None
 }

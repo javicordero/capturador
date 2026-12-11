@@ -8,7 +8,9 @@ mod dpi;
 mod folder;
 mod frame;
 mod lifecycle;
+mod locale;
 mod panel;
+mod registry;
 mod shell;
 mod sound;
 mod theme;
@@ -16,10 +18,15 @@ mod window;
 
 pub use clipboard::*;
 pub use dpi::*;
+// El selector de carpetas todavía solo se compila en pruebas; la unidad
+// lógica se expone igual para el futuro binario multiplataforma.
+#[cfg_attr(not(test), allow(unused_imports))]
 pub use folder::*;
 pub use frame::*;
 pub use lifecycle::*;
+pub use locale::*;
 pub use panel::*;
+pub use registry::*;
 pub use shell::*;
 pub use sound::*;
 pub use theme::*;

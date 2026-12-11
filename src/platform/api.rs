@@ -13,6 +13,20 @@
 
 pub(crate) use super::geometry::*;
 
+/// Idioma de interfaz que anuncia el sistema, reducido a lo que la app
+/// distingue hoy.
+///
+/// `preferences::Language` (el tipo con el código en disco) no se importa aquí:
+/// la fachada solo describe lo que ofrece el SO y el llamador decide cómo
+/// representarlo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemLanguage {
+    /// Español en cualquier región.
+    Spanish,
+    /// Cualquier otro idioma; la app usa inglés.
+    Other,
+}
+
 /// Resultado de un servicio de plataforma.
 ///
 /// El backend devuelve el mensaje ya redactado para el usuario, de modo que el
