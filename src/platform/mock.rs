@@ -118,12 +118,7 @@ pub fn system_ui_language() -> SystemLanguage {
     let locale = std::env::var("LC_ALL")
         .or_else(|_| std::env::var("LANG"))
         .unwrap_or_default();
-    let primary = locale.split(['_', '-', '.']).next().unwrap_or_default();
-    if primary.eq_ignore_ascii_case("es") {
-        SystemLanguage::Spanish
-    } else {
-        SystemLanguage::Other
-    }
+    super::api::language_from_locale(&locale)
 }
 
 /// Fuera de Windows no hay registro que leer.

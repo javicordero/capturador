@@ -18,6 +18,8 @@
 
 mod api;
 mod geometry;
+mod paths;
+mod session;
 
 pub(crate) mod capture;
 

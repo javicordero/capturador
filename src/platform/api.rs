@@ -29,6 +29,22 @@ pub enum SystemLanguage {
     Other,
 }
 
+/// Reduce un locale POSIX (LC_ALL, LANG o LC_MESSAGES) al idioma que la app
+/// distingue.
+///
+/// Solo cuenta la lengua primaria (lo anterior al primer guion bajo, guion o
+/// punto), sin distinguir mayúsculas: "es", "es_ES.UTF-8" y "ES-419" son
+/// español; "C", "POSIX", una cadena vacía o un locale desconocido caen en
+/// SystemLanguage::Other (la app usa inglés).
+pub(crate) fn language_from_locale(locale: &str) -> SystemLanguage {
+    let primary = locale.split(['_', '-', '.']).next().unwrap_or_default();
+    if primary.eq_ignore_ascii_case("es") {
+        SystemLanguage::Spanish
+    } else {
+        SystemLanguage::Other
+    }
+}
+
 /// Formato de portapapeles que la app puede publicar.
 ///
 /// Es el contrato portable entre `clipboard` y el backend: cada variante se
@@ -344,6 +360,42 @@ impl RegistryError {
             Self::AccessDenied => Some(5),
             Self::Code(code) => Some(code),
             Self::WrongType | Self::Changed | Self::TooLong | Self::Unsupported => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spanish_locales_are_recognized_by_their_primary_language() {
+        for locale in ["es", "es_ES.UTF-8", "es-419", "ES"] {
+            assert_eq!(
+                language_from_locale(locale),
+                SystemLanguage::Spanish,
+                "{locale}"
+            );
+        }
+    }
+
+    #[test]
+    fn other_and_malformed_locales_fall_back_to_other() {
+        for locale in [
+            "",
+            "C",
+            "POSIX",
+            "en_US.UTF-8",
+            "e",
+            "espanol",
+            ".UTF-8",
+            "_-",
+        ] {
+            assert_eq!(
+                language_from_locale(locale),
+                SystemLanguage::Other,
+                "{locale}"
+            );
         }
     }
 }
