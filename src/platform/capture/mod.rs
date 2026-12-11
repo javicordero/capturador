@@ -167,7 +167,7 @@ use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-#[path = "capture_modes.rs"]
+#[path = "modes.rs"]
 pub mod capture_modes;
 
 use windows_sys::Win32::Foundation::{

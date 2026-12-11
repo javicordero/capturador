@@ -14,6 +14,8 @@
 mod api;
 mod geometry;
 
+pub(crate) mod capture;
+
 pub use api::*;
 
 #[cfg(windows)]

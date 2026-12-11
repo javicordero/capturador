@@ -2476,8 +2476,8 @@ mod tests {
     // D-01 regression instead of executing Win32 awareness.
     #[test]
     fn t4_dpi_awareness_check_is_fail_closed_in_all_five_modes() {
-        let capture_src = production_source(include_str!("capture.rs"));
-        let modes_src = production_source(include_str!("capture_modes.rs"));
+        let capture_src = production_source(include_str!("mod.rs"));
+        let modes_src = production_source(include_str!("modes.rs"));
 
         assert_eq!(capture_src.matches("fn ensure_per_monitor_v2(").count(), 1);
         // Both the current context and the context after the best-effort
@@ -2721,8 +2721,8 @@ mod tests {
             concat!("as ", "f64"),
         ];
         for source in [
-            production_source(include_str!("capture.rs")),
-            production_source(include_str!("capture_modes.rs")),
+            production_source(include_str!("mod.rs")),
+            production_source(include_str!("modes.rs")),
         ] {
             for needle in needles {
                 assert!(
@@ -2774,8 +2774,8 @@ mod tests {
     // `crop_bgra_to_rgba`, and the resulting PNG decodes to the same pixels.
     #[test]
     fn t12_single_production_crop_route_and_png_file_roundtrip() {
-        let capture_src = production_source(include_str!("capture.rs"));
-        let modes_src = production_source(include_str!("capture_modes.rs"));
+        let capture_src = production_source(include_str!("mod.rs"));
+        let modes_src = production_source(include_str!("modes.rs"));
         // Exactly one crop+conversion implementation in the capture code; this
         // module defines none and calls the parent's for its five modes.
         assert_eq!(capture_src.matches("fn crop_bgra_to_rgba(").count(), 1);
