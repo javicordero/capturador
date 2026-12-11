@@ -1484,9 +1484,20 @@ fn the_hotkey_probe_reports_failure_and_skips_print_screen() {
     let error = probe_hotkey("Ctrl+Alt+F9", |_| Err("ocupado (1409)".into()));
     assert_eq!(error, Err("ocupado (1409)".into()));
 
-    // Impr Pant sin modificadores se prueba con su registro real de hilo.
+    // En Windows Impr Pant sin modificadores se prueba con su registro real
+    // de hilo; en Linux no hay host de hilo y la sonda lo registra como un
+    // atajo de ventana normal.
+    #[cfg(windows)]
     assert_eq!(
         probe_hotkey("Impr Pant", |_| panic!("no debe sondear Impr Pant")),
+        Ok(())
+    );
+    #[cfg(not(windows))]
+    assert_eq!(
+        probe_hotkey("Impr Pant", |value| {
+            assert_eq!(value, "Impr Pant");
+            Ok(())
+        }),
         Ok(())
     );
 }
@@ -1708,14 +1719,24 @@ fn shortcut_status_separates_registration_from_delivery() {
 /// ventana sí retiene la tecla).
 #[test]
 fn hotkey_route_sends_only_plain_printscreen_to_the_thread_host() {
-    assert!(matches!(
-        hotkey_route("Impr Pant"),
-        Ok(HotkeyRoute::Thread(chord)) if chord.needs_thread_hotkey()
-    ));
-    assert!(matches!(
-        hotkey_route("printscreen"),
-        Ok(HotkeyRoute::Thread(_))
-    ));
+    // En Windows Impr Pant desnudo va al host de hilo (RC-02); en Linux no
+    // existe ese host y Rune lo registra como atajo de ventana.
+    #[cfg(windows)]
+    {
+        assert!(matches!(
+            hotkey_route("Impr Pant"),
+            Ok(HotkeyRoute::Thread(chord)) if chord.needs_thread_hotkey()
+        ));
+        assert!(matches!(
+            hotkey_route("printscreen"),
+            Ok(HotkeyRoute::Thread(_))
+        ));
+    }
+    #[cfg(not(windows))]
+    {
+        assert_eq!(hotkey_route("Impr Pant"), Ok(HotkeyRoute::Window));
+        assert_eq!(hotkey_route("printscreen"), Ok(HotkeyRoute::Window));
+    }
     for value in [
         "Ctrl+Impr Pant",
         "Ctrl+Alt+Impr Pant",

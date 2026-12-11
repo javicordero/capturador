@@ -2276,6 +2276,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn the_printscreen_card_returns_with_its_new_scope() {
         let mut settings = Settings::default();
