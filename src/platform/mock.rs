@@ -13,3 +13,7 @@
 pub fn system_theme_dark(fallback: bool) -> bool {
     fallback
 }
+
+/// En un host sin audio Win32 no se reproduce nada: el sonido solo confirma una
+/// captura ya completada y nunca cambia su resultado.
+pub fn play_sound(_wav: &'static [u8]) {}

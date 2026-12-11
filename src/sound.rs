@@ -87,27 +87,10 @@ pub fn request_capture(enabled: bool, play: &mut dyn FnMut()) -> bool {
 }
 
 /// Reproduce el obturador sin bloquear. El WAV se sintetiza la primera vez y
-/// queda estático; el hilo solo hace la llamada Win32 y muere.
-#[cfg(windows)]
+/// queda estático; la fachada de plataforma decide cómo suena (no-op donde no
+/// hay audio Win32).
 pub fn play_capture() {
-    let wav = capture_wav();
-    // Quedarse sin sonido (o sin hilo) nunca puede romper una captura.
-    let _ = std::thread::Builder::new()
-        .name("capturador-sound".into())
-        .spawn(move || {
-            // SAFETY: `wav` es PCM válido y vive en un `OnceLock` estático todo
-            // el proceso, como exige SND_MEMORY con SND_ASYNC; con SND_MEMORY,
-            // `hmod` debe ser NULL.
-            unsafe {
-                windows_sys::Win32::Media::Audio::PlaySoundW(
-                    wav.as_ptr().cast(),
-                    std::ptr::null_mut(),
-                    windows_sys::Win32::Media::Audio::SND_MEMORY
-                        | windows_sys::Win32::Media::Audio::SND_ASYNC
-                        | windows_sys::Win32::Media::Audio::SND_NODEFAULT,
-                );
-            }
-        });
+    crate::platform::play_sound(capture_wav());
 }
 
 /// WAV del obturador, sintetizado una sola vez para todo el proceso.

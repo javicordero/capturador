@@ -9,6 +9,7 @@ mod frame;
 mod lifecycle;
 mod panel;
 mod shell;
+mod sound;
 mod theme;
 mod window;
 
@@ -18,5 +19,6 @@ pub use frame::*;
 pub use lifecycle::*;
 pub use panel::*;
 pub use shell::*;
+pub use sound::*;
 pub use theme::*;
 pub use window::*;
