@@ -85,10 +85,7 @@ impl State {
                 handle.update(move |s, _| {
                     s.busy = false;
                     s.message = match result {
-                        Ok(()) if paths.len() > 1 => {
-                            crate::i18n::tr(s.preferences.language, "message.batch_copied").into()
-                        }
-                        Ok(()) => "Captura copiada como imagen y como archivo.".into(),
+                        Ok(()) => copied_message(s.preferences.language, paths.len()),
                         Err(e) => crate::i18n::trf(
                             s.preferences.language,
                             "message.batch_kept",
@@ -105,5 +102,52 @@ impl State {
                 &[("error", &e.to_string())],
             );
         }
+    }
+}
+
+/// Mensaje de éxito al publicar el portapapeles, en el idioma activo.
+///
+/// Una sola captura se publica como imagen y como archivo; varias se anuncian
+/// como lote. Es puro: no toca el portapapeles y se puede probar sin UI.
+fn copied_message(language: crate::preferences::Language, captures: usize) -> String {
+    let key = if captures > 1 {
+        "message.batch_copied"
+    } else {
+        "message.copied"
+    };
+    crate::i18n::tr(language, key).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preferences::Language;
+
+    #[test]
+    fn copied_message_translates_single_and_batch_notices() {
+        for language in Language::ALL {
+            assert_eq!(
+                copied_message(language, 1),
+                crate::i18n::tr(language, "message.copied"),
+                "{language:?}"
+            );
+            assert_eq!(
+                copied_message(language, 2),
+                crate::i18n::tr(language, "message.batch_copied"),
+                "{language:?}"
+            );
+        }
+        assert_eq!(
+            copied_message(Language::Es, 1),
+            "Captura copiada como imagen y como archivo."
+        );
+        assert_eq!(
+            copied_message(Language::En, 1),
+            "Capture copied as image and as file."
+        );
+        assert_ne!(
+            copied_message(Language::Es, 1),
+            copied_message(Language::En, 1)
+        );
     }
 }

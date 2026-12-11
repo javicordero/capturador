@@ -473,6 +473,11 @@ pub const LABELS: &[Label] = &[
         en: "{count} captures combined into one.",
     },
     Label {
+        key: "message.copied",
+        es: "Captura copiada como imagen y como archivo.",
+        en: "Capture copied as image and as file.",
+    },
+    Label {
         key: "message.copy_failed",
         es: "No se pudo copiar; el lote sigue disponible: {error}",
         en: "Could not copy; the batch is still available: {error}",
