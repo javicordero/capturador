@@ -206,6 +206,9 @@ fn classify(stored: Option<String>, expected: &str) -> StartupStatus {
 
 /// `true` si el sistema arrancaría Capturador con esta sesión apuntando a
 /// este ejecutable. Nunca escribe.
+// La UI consulta `status()`; esta variante booleana solo la ejercita la
+// prueba manual del registro en Windows.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn is_enabled() -> Result<bool, String> {
     let expected = expected_command()?;
     Ok(classify(read_run_value()?, &expected).is_enabled())
