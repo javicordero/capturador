@@ -1,0 +1,5 @@
+# AGENTS.md — Capturador
+
+Reglas de trabajo del repositorio. El plan, la especificación y el estado viven
+en `docs/plan.md`, `docs/fase-1.md`, `docs/pruebas.md` y
+`docs/swarm-status.md`.

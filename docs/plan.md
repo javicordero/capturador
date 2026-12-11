@@ -1,0 +1,331 @@
+# Plan de implementación y aceptación
+
+El usuario autorizó avanzar de Fase 2 a Fase 5 sin pedir confirmación entre fases. Una fase se marca integrada cuando existe un binario reproducible y pasan sus pruebas automatizables; «integrada» no equivale a «validada físicamente». Registrar fallos no bloqueantes y continuar el trabajo independiente. La aplicación es local, sin telemetría ni privilegios de administrador para su uso normal; Rune es la interfaz principal y Win32 se limita a integración con el escritorio.
+
+## Estado de la última ejecución (2026-12-11, ronda Impr Pant F1–F5 y cierre documental)
+
+Regla de lectura de esta sección: **verificado** significa suite o medición
+registrada; **pendiente manual** significa que solo lo puede confirmar el
+usuario en su escritorio. Nada de lo pendiente se marca como hecho y el
+producto **no se considera terminado**: release e instalador están bloqueados
+por decisión del usuario hasta que todo funcione.
+
+| Comprobación | Resultado | Origen |
+|---|---|---|
+| `cargo test --locked` | **882 passed, 0 failed, 3 ignored** | suite |
+| `cargo check --locked --tests` y `cargo check --locked` | OK (0 errores; **0 avisos**) | compilación |
+| `cargo build --release` e instalador | **sin recompilar**: el instalador no se compiló con ISCC y la matriz M-06 no se ejecutó | F5, DOC-M01 |
+
+Impr Pant F1–F5 está implementado en el working tree (sin commit): preferencias
+con alternativa persistida y espejo del respaldo, registro canónico
+`HKCU\Software\Capturador\PrintScreen`, arranque conciliador **sin toma
+silenciosa**, tarjetas de Ajustes con toma explícita y restauración
+condicionada, e instalador/desinstalador con la misma regla de propiedad. La
+verificación final independiente sigue pendiente. Las 3 ignoradas son sondas
+opt-in (`reg01_t7_real_virtual_rect...`, `memory_probe_4k_dib`,
+`manual_registry_roundtrip`).
+
+Pendiente manual de Impr Pant (no marcar como hecho): matriz **M-06** del
+instalador, entrega física de la tecla, AltGr real, política bloqueante en una
+VM y capturas visuales de las tarjetas.
+
+### Ajustes (Fase 5)
+
+- `settings::spec()` monta la vista declarativa nueva (`settings_view::view`)
+  y los textos ES/EN vienen de `settings_texts`; el estado sigue siendo
+  `settings::Settings` y el callback `OnAction` no cambió, así que la
+  integración no altera el contrato existente.
+- Los textos que decían que el panel «no consulta / no lee» el registro ya son
+  ciertos (COPY-01/COPY-02): lectura solo para informar y escritura solo con
+  confirmación del usuario. Paridad ES/EN y longitudes intactas; las claves no
+  cambiaron.
+- Las aserciones frágiles que comparaban punteros a función se sustituyeron por
+  comportamiento: se llama a `init`, se monta la vista con el idioma EN y se
+  ejecutan las escenas (informe `SET-03`).
+- El valor estático dispone de 340 pt de presupuesto frente a los 240 pt de los
+  controles y el tooltip muestra el texto íntegro: el truncado «3/3 at…» ya no
+  ocurre a 800 px (informe `SET-04`). Queda pendiente la validación visual del
+  usuario, no la medición.
+- **Atajos (2026-12-10, SESSION-FINISH-KEY-01):** cuatro ranuras con el orden
+  `Replace, Session, Finish, Save`. `Ctrl+Impr Pant` inicia la sesión si no la
+  hay (con su primera captura) y, con sesión activa, captura y añade al lote:
+  **ya no la finaliza**. La decisión del usuario es que `Ctrl+Mayús+Impr Pant`
+  vuelva como atajo separado para **finalizar** (en vez de `Ctrl+Enter`, que
+  como atajo global robaría la combinación a otras apps): es
+  `hotkeys.session_finish`, con su propia ranura y fila en Ajustes → Atajos.
+  Finalizar sin sesión no hace nada y no avisa. La bandeja y el botón del panel
+  siguen alternando iniciar/finalizar; el atajo global no. La acción «Capturar y
+  añadir» sigue retirada junto con `hotkeys.capture_append` (se tolera al
+  cargar y se borra al guardar). El antiguo valor de sesión se migra y, si
+  choca con otro atajo, pasa a `Ctrl+Alt+Impr Pant` conservando el del usuario.
+  Capturar durante una sesión sigue añadiendo al lote automáticamente.
+- **Cambios del 2026-12-09**: el interruptor pinta el knob a la derecha cuando
+  está activo (TGL-01); la fila «Empezar en sesión» (`start_on_login`) se
+  retiró con migración tolerante (REMOVE-01) —«Iniciar con Windows»
+  (`HKCU\...\Run`) es **otro** ajuste y sigue vigente—; los desplegables
+  (`Control::Choice`) ya no ciclan valores: abren un popup con scrim,
+  `anchored_fit`, Escape con precedencia y teclado (DROP-01). Todo ello está
+  verificado en suite y en captura en reposo (`CAP-03`); la interacción real
+  sigue pendiente del usuario.
+
+### Panel
+
+- `PANEL_SIZE` es **628×198** y `PANEL_SIZE_EXPANDED` **628×248**; con la banda de
+  Impr Pant la altura es **241** (**291** expandido), es decir +43 pt.
+- El aire muerto bajo la línea de estado era el sobrante de una base inflada
+  (31 pt). Hoy la ventana deja 1 pt de holgura; las pruebas de `panel_view` y
+  `panel_click_diag` están alineadas y una prueba demuestra que sin
+  `panel_height` la banda recortaría 12 pt (informes `PNL-02` a `PNL-04`).
+
+### SIZE-01 — tamaño de cliente en ventanas sin marco
+
+- **Causa:** Rune sumaba el marco teórico de un estilo con `WS_CAPTION` a
+  ventanas borderless (upstream `anomalyco/rune`: `placement.rs` / `frame.rs`).
+- **Arreglo propio:** `platform::fit_client_size` mide el delta real
+  exterior−cliente de cada ventana, es idempotente, no-op cuando el marco es
+  real y se convierte en no-op si Rune se corrige por su cuenta.
+- **Medición antigua (histórica):** la pasada a 175 % se hizo con el panel de
+  660×273 y dio **1155×478 px = 660×273,14 pt** (cliente exacto, 15,1 pt de
+  vacío tras el estado). Con los tamaños actuales (628×198; 241 con banda) no se
+  ha repetido la medición en vivo: **sin medir**.
+- Ajustes con marco sigue en 800×640 exacto (medido).
+- HUD (**334×68**) y pin (**440×310**, `pin_runtime::PIN_SIZE`) usan el mismo
+  helper pero **no se han verificado en vivo** (HUD oculto; el pin exige acción
+  del usuario).
+- El arreglo de raíz sigue **pendiente de subir a Rune**.
+
+### Capturas
+
+- Reales en [`docs/capturas/real/`](capturas/README.md): panel
+  vacío/una/lote/selección/modos/claro y Ajustes oscuro/claro, a la escala real
+  del equipo (**175 %**, no 200 %). Tomadas con `CAPTURADOR_DEMO` + `PrintWindow`,
+  sin inyección de entrada, `LOCALAPPDATA` aislado y `preferences.json` real
+  ausente antes y después. **Son de un build anterior** (panel de 660×230,
+  1155×478 px): no reflejan los 628×198/241 actuales y están pendientes de
+  regenerar. Muestran la banda de Recortes porque es el estado real de este
+  Windows.
+- Headless en [`docs/capturas/headless/`](capturas/README.md): también de
+  tamaños anteriores (panel 1320×460/560, Ajustes 1600×1280, HUD 1050×252);
+  pendientes de regenerar con panel 628×198 y HUD 334×68.
+- HUD y pin reales no son capturables con el gancho actual: solo hay evidencia
+  headless.
+
+### Pendiente de validación manual (no marcar como hecho)
+
+1. Impr Pant frente a Recortes de extremo a extremo: detección, toma con
+   confirmación, entrega física, restauración condicionada, re-registro sin
+   reiniciar y alternativa Ctrl+Alt+C con reserva Ctrl+Alt+X (más la matriz
+   M-06 del instalador).
+2. X del panel: oculta y sigue oculta, proceso y atajos vivos; «Salir» real.
+3. `Ctrl+S` local frente a `Ctrl+Mayús+S` global: 1 captura frente a lote,
+   cancelación y colisiones.
+4. Recuadro → PNG → portapapeles y DPI mixto (R-01b).
+5. Bandeja, incluida la supervivencia tras reiniciar Explorer.
+6. Instalador: validado como script, **no compilado**.
+7. Desplegable de Ajustes: abrir/cerrar con ratón y teclado, que el clic fuera
+   cierre sin cambiar el valor, que Escape cierre solo el popup y la apertura
+   hacia arriba en ventana pequeña (solo verificado headless y en reposo).
+8. Auto-ocultado: si el panel nunca recibió foco (`WS_EX_NOACTIVATE`), ¿llega
+    la pérdida de foco? Hipótesis sin verificar.
+9. Repetir en vivo las mediciones de tamaño (175 %, DPI mixto, multi-monitor):
+    panel 628×198 (241 con banda) y 628×248 (291 con banda), HUD 334×68,
+    galería 560×266 y aviso 364 de ancho. Hoy son constantes de
+    código y pruebas headless, no medidas de pantalla.
+10. **Pendiente futuro, sin código: botón «Buscar actualización».**
+    Cuando el usuario publique el instalador en su portfolio y en GitHub:
+    consulta **bajo demanda** de la última release pública de GitHub (nunca
+    al arrancar; sin telemetría ni identificadores), URL del repositorio
+    configurable y versión actual visible; si hay versión nueva, abre la
+    página de descarga en el navegador.
+
+**R-01b sigue abierto**: hay pruebas puras, pero ninguna validación visual.
+**F1-01 (parpadeo) queda validado manualmente por el usuario (2026-12-08)**:
+no hay matriz visual automatizada ni medición reproducible en CI; el
+diagnóstico opt-in y las pruebas puras se conservan como herramientas.
+
+## Ronda de correcciones REV (2026-12-09)
+
+Los 14 informes REV revisaron el árbol completo. Los arreglos viven en
+`docs/swarm/reports/`; aquí solo el estado consolidado. «Cerrado en código»
+significa con pruebas de suite o render headless, **no** validación manual en
+pantalla.
+
+| Área | Arreglo | Informe | Estado |
+|---|---|---|---|
+| Captura | Ajustes se excluye de las capturas (`WDA_EXCLUDEFROMCAPTURE`) | `UI-FIX-01` | cerrado en código + prueba |
+| Captura | `capturing` no queda atascado si la captura no llega al worker | `UI-FIX-01` | cerrado + pruebas |
+| Ventanas | panel dentro del área de trabajo al crecer (fila/banda) | `UI-FIX-01` (REV-09 H2) | cerrado + prueba a 175 % |
+| Ventanas | galería derivada del contenido: 560×266, sin recorte del pie | `GAL-FIT-01` | cerrado + prueba a 100/150/175 % |
+| Ventanas | aviso de 364 pt de ancho (`TOAST_WIDTH_PT`) | REV-09 | constante de código |
+| Guardado | retención aplicada al previsualizar el historial, con guarda conservadora si hay fijadas o lote | `HIST-RETENTION-01` + `UI-FIX-01` | cerrado en código + pruebas; leases completos pendientes |
+| Guardado | sufijo de colisión unificado en producción: `batch::collision_name` (` (1)`, ` (2)`…); `save_flow` delega | `SAVE-SUFFIX-01` | cerrado; el helper muerto de `hotkeys` conserva `(2)` |
+| Guardado | codificador PNG de captura: Level(3) + Adaptive, RGB8 si es opaco | `CAP-PNG-01` (medición `REV-14`) | integrado en `batch.rs`; PNG idéntico píxel a píxel; −71-74 % texto, −32-44 % UI real, −12-24 % foto |
+| Atajos | `Ctrl+S` reservado en cualquier campo y re-registro atómico con reversión | `HK-ATOMIC-01` | cerrado + pruebas |
+| Atajos | Impr Pant en host de hilo (`RegisterHotKey(NULL)`), ranuras sin duplicados | `HK-02` | verificado por REV-10 + pruebas |
+| Panel | textos ES/EN de banda Impr Pant y miniaturas | `PANEL-I18N-01` | cerrado + pruebas |
+| Panel | contraste WCAG corregido; los pares que no pueden llegar a 4.5 se resuelven por contrato | `THEME-CONTRAST-01` | cerrado; medición en pantalla pendiente |
+| Ajustes | interruptores con estado accesible (`checked`) y botones deshabilitados con rol/etiqueta | `SET-TEMPLATE-01` | cerrado + pruebas |
+
+Tamaños vigentes (constantes del árbol): panel **628×198**, expandido
+**628×248**, banda Impr Pant +43 → **241/291**; HUD **334×68**; galería
+**560×266**; aviso **364** de ancho.
+
+## Estado de ejecución (2026-12-08, tras el enjambre W2; cifras históricas)
+
+Esta sección conserva el diagnóstico del enjambre W2. **Sus recuentos de
+pruebas son historia** (648/685 en su momento); la cifra vigente está en
+«Estado verificado» arriba. Las capturas de interfaz
+están en [`docs/capturas/`](capturas/README.md) con la distinción entre
+ventanas nativas reales y render headless.
+
+| Área | Hecho y comprobado | Sigue pendiente (manual) |
+|---|---|---|
+| F1-01 parpadeo | Diagnóstico opt-in `CAPTURADOR_DIAG=1`/`CAPTURADOR_DIAG_FILE` con marcas QPC (`t_hide`, `t_flush`, `t_snapshot`, `t_dim`, `t_create`, `t_show`, `t_activate`, primer `WM_PAINT`), marcas externas, contador de mensajes y repintados por `WM_MOUSEMOVE`; corregido un repintado redundante demostrado con prueba. | Matriz visual (grabación 120/240 fps, DPI/refresco/huecos, `dev`/`release`, modo Ventana). Validado manualmente por el usuario (2026-12-08); sin matriz visual automatizada. |
+| R-01b recuadro | Prueba de flujo completo DIB sintético → selección (origen negativo, arrastre inverso, huecos, clamp) → recorte → RGBA → PNG, píxel a píxel; el recorte de producción es la única ruta. | Validación manual con ratón y DPI mixto. **No resuelto.** |
+| Fase 2 | Auto-ocultado opt-in del panel al perder foco (nunca con captura/diálogo en curso), ocultar con `Esc`/botón sin limpiar lote ni cerrar sesión, cierre de ventana = ocultar (la app sigue en bandeja), «Salir» explícito; `Esc` conserva lote y portapapeles; arrastre real de miniaturas con `El::drag_out`/OLE ya existente y probado. | Prueba manual de arrastre a Explorer, bandeja y foco real. |
+| Fase 3 | Fijar con opacidad 100/75/50/25 %, zoom Ajustar/100/200 %, flechas para mover y exclusión de captura; combinar vertical/horizontal/cuadrícula. | Transparencia y DPI del pin. |
+| Fase 4 | Historial con búsqueda (nombre/id/dimensiones), filtros 24 h y ≥1000 px, selección por id, vista previa y borrado conservador con leases; recuperación al lote con copia verificada `Store::import_png` + `Batch::adopt`; retención por días/entradas/tamaño conservando las N más recientes. | Persistencia entre reinicios reales, corrupción parcial y limpieza sobre historial real de prueba. |
+| Fase 5 | Ajustes por secciones (General/Apariencia/Atajos/Capturas/Archivos/Historial/Privacidad) con tema del sistema por defecto, retención editable, auto-ocultado y detección de conflictos internos de atajos; inicio con Windows real y reversible (`HKCU\...\Run\Capturador`, sin admin, verificado tras escribir); bandeja completa (panel, sesión, capturar región, ajustes, historial, salir); panel/HUD/controles principales en ES/EN con fallback y catálogo ampliable. | Registro físico de atajos, conflicto con otra app, bandeja tras reiniciar Explorer y ES/EN completo de las descripciones de Ajustes. |
+| Distribución | `packaging/capturador.iss` (Inno Setup, `PrivilegesRequired=lowest`), casilla «Usar Capturador para Impr Pant» marcada por defecto solo en el instalador, guía y reversión; `--setup-printscreen` implementado (abre la página documentada, explica, pide verificación física y no cambia ningún ajuste). | Compilar el instalador con ISCC, instalar/desinstalar, firma Authenticode e icono. |
+
+> **Actualización de Fase 5 (2026-12-09):** Ajustes usa la vista declarativa
+> (`settings_view`) con textos de `settings_texts`, sin truncado en el valor de
+> estado y desplegable real; el panel mide 628×198/248 con
+> la banda de Impr Pant a +43 pt (241/291). Varias afirmaciones de la fila Fase 5
+> estaban adelantadas (textos ES/EN completos, retención aplicada): REV-04 y
+> REV-12 las revisaron y los arreglos de arriba las
+> corrigen; los pendientes manuales de la fila siguen abiertos (ver «Estado
+> verificado»).
+
+## Rediseño visual del panel (2026-12-08)
+
+El panel anterior (filas de botones de texto) se sustituyó por una tarjeta
+flotante compacta al estilo CleanShot X, con evidencia en
+[`docs/capturas/`](capturas/README.md).
+
+- **Ventana**: sin marco (`borderless`), translúcida, esquinas redondeadas,
+  sombra, tamaño 628×198 lógicos (628×248 con fila secundaria; 241/291 con la
+  banda de Impr Pant), colocada abajo a la derecha del **área de trabajo** del
+  monitor y creciendo hacia arriba dentro de ella. `WS_EX_NOACTIVATE` (no roba foco), fuera de
+  Alt+Tab/taskbar, exclusión de captura en uso normal y redondeo DWM best-effort
+  (`DWMWA_WINDOW_CORNER_PREFERENCE`).
+- **Contenido**: cabecera con marca, contador y acciones de ventana; tira de
+  miniaturas reales (máx. 5 + resto) con selección, check y hover; botón
+  primario «Capturar»; acciones por icono con tooltip (recopiar, guardar,
+  fijar, historial, sesión, limpiar); línea de estado con estados
+  vacío/ocupado/error.
+- **Jerarquía**: los modos Ventana/Monitor/Principal/Escritorio y las variantes
+  de combinación viven en filas secundarias plegables, no en la fila principal.
+- **Temas**: paletas oscura y clara propias (`src/panel_theme.rs`) con contraste
+  WCAG comprobado; HUD rediseñado con la misma paleta; `set_color_scheme`
+  propaga el tema a la galería. Ajustes ya era oscuro/claro.
+- **Módulos nuevos**: `panel_view.rs`, `panel_theme.rs`, `panel_thumbs.rs`,
+  `icons.rs` (28 SVG), `panel_frame.rs`.
+- **Reparto de `ui.rs` (UIREF-01, Fase B)**: `ui.rs` queda como raíz
+  (`State`, `PanelSecondary`, declaraciones y re-exports) y el resto vive en
+  `src/ui/*.rs`: `window`, `shortcuts`, `capture_flow`, `panel`, `session`,
+  `notices`, `gallery_actions`, `history_panel`, `settings_bridge`,
+  `printscreen_setting`, `clipboard_output`, `save`, `batch_actions`, `demo`,
+  `run` y `tests`. Se retiraron las vistas legacy: `src/view.rs` (su HUD pasó a
+  `src/ui/session.rs`) y la vista de respaldo de Ajustes en `settings.rs`.
+- **Pruebas**: render headless del panel vacío/poblado/selección en ambos temas,
+  iconos rasterizados con tinta, paletas con contraste, caché de miniaturas,
+  marco DWM por versión. Total: 399/399 (1 ignorada).
+- **Límites**: la translucidez depende del compositor; el
+  redondeo DWM solo se probó en Windows 11; las capturas reales usan
+  `PrintWindow` y muestran un pequeño aspa de artefacto en la esquina.
+
+## Auditoría de rendimiento (2026-12-08)
+
+Informe completo con método, cifras medidas y tabla priorizada:
+[`docs/swarm/reports/W4-auditoria-rendimiento.md`](swarm/reports/W4-auditoria-rendimiento.md).
+
+- **Reposo medido** (release, ventana oculta 95 s): **0.031 s de CPU** (≈0.03 %
+  de un núcleo), **102 MB WS**, 105 MB privados, 16 hilos, 511 handles, sin
+  crecimiento. No hay timers ni sondeos propios en reposo.
+- **Arranque medido**: ventana nativa en **107 ms**, WS estabilizado en
+  **102 MB** a los ~410 ms, CPU acumulada 0.219 s.
+- **Corregido** (bajo riesgo, con pruebas): combinar ya no codifica/decodifica
+  PNG de más; caché de
+  miniaturas del panel limitada a 8; `gallery::poll` no reconstruye mapas si
+  nada cambió.
+- **Aplicado tras la decisión del usuario**: portapapeles sin copias
+  intermedias (DIB/PNG directos al `HGLOBAL`; pico medido 104.3→72.9 MB en una
+  sonda 4K) y galería con caché LRU de 48 miniaturas y recarga al hacer scroll
+  (200 ítems: 105.2 MB frente a 102.5 MB con 4). El punto de ventanas/GPU
+  perezosas se **revirtió**: el intento bajaba el arranque solo ~3 MB y al
+  reabrir el panel subía el WS a 128.5 MB; ver el informe.
+- **Pendiente de decisión**: pico del overlay (~5·w·h·4, descartado por el
+  usuario), portapapeles lazy (no implementado).
+- F1-01 se validó manualmente por el usuario el 2026-12-08 (sin matriz visual
+automatizada); R-01b sigue abierto.
+
+
+
+
+## Fase 1 — Base
+
+Ver [especificación](fase-1.md), [investigación](investigacion.md) y [checklist](pruebas.md). No se consideran aprobados por la nueva autorización los casos manuales que sigan pendientes.
+
+### Defecto F1-01 — Parpadeo al mostrar el selector
+
+- **Observado:** el usuario vio parpadeo al aparecer el selector en una prueba real. No consta frecuencia, monitor, DPI, GPU/controlador, perfil debug/release ni qué superficie parpadea (fondo/overlay/panel/indicador). Sin medición no se podía cerrar; se dio por resuelto por observación del usuario el 2026-12-08.
+- **Estado: validado manualmente por el usuario (2026-12-08).** No existe matriz visual automatizada ni medición reproducible en CI: la evidencia es la observación del usuario en su equipo, no la suite. La causa atribuida es el repintado por `WM_MOUSEMOVE`; las hipótesis siguientes se conservan como registro histórico: La revisión de código ordena hipótesis por probabilidad (todas por medir, ninguna resuelta):
+  1. **Frame vacío antes del primer pintado**: la ventana overlay se crea sin `WS_VISIBLE`, se muestra (`ShowWindow`) y activa **antes** de invalidar/pintar; la clase no tiene `hbrBackground` y `WM_ERASEBKGND` devuelve 1 sin borrar → DWM compone ≥1 frame de superficie vacía (negro/indefinido) antes del primer `WM_PAINT`. Precedente directo: Rune usa `DWMWA_CLOAK` para no mostrar hasta que el frame esté listo.
+  2. **«Dead air»**: entre ocultar el panel y el primer frame atenuado hay `DwmFlush` + BitBlt + oscurecido de frame completo + (si hay huecos) `mask_monitor_holes` + creación de ventana; el escritorio queda desnudo decenas/cientos de ms (peor en `dev`).
+  3. **BitBlt de frame completo no atómico** en el primer `WM_PAINT` (mitad atenuada/mitad vacía en monitores grandes/HFR).
+  4. **`DwmFlush` no garantiza** que la ocultación de Rune esté compuesta antes del `BitBlt` (snapshot puede contener UI propia rezagada).
+  5. **Activación denegada** → el overlay se muestra y se destruye en el mismo instante (destello + error).
+  6. Transición z-order/topmost/animación DWM (menor).
+  7. Restauración con `SW_SHOWNA` dejando frame viejo del panel (más al cerrar que al abrir).
+- **Plan de medición (se conserva como herramienta; la matriz no se ejecutó):** build de medición con `QueryPerformanceCounter` en `t_hide → t_flush → t_snapshot → t_dim → t_create → t_show → t_activate → primer WM_PAINT`; contador de mensajes en los primeros 500 ms (para detectar cancelación espuria); motivo de teardown; y grabación externa 120/240 fps con escritorio de prueba (sin contenido sensible). Discriminadores baratos: panel minimizado vs visible; modo Ventana vs Región; `--release` vs `dev`; monitores con hueco/negativo/DPI mixto/refresh distinto; animaciones on/off.
+- **Corrección candidata (pequeña, alineada con Rune, solo si la medición confirma H1/H3):** crear con `DWMWA_CLOAK=TRUE`, mostrar/activar, completar el primer `WM_PAINT` y `DwmFlush`, y descloakar al final. No aplicarla sin evidencia; no es una solución probada. No usar `Sleep`, no sustituir ocultación por `WDA_EXCLUDEFROMCAPTURE`, no marcar resuelto sin 0 frames no pintados en la matriz.
+- **Repro concreta del usuario (2026-12-08):** el parpadeo aparece **solo al mover el ratón** sobre el overlay; con el ratón quieto desaparece. A veces se perciben varias superficies superpuestas («coge como 2 ventanas diferentes»). Esto apunta a repintado/re-presentación completo por `WM_MOUSEMOVE` y a frames intermedios compuestos por DWM.
+- **Cambios aplicados (código; observados por el usuario el 2026-12-08):**
+  1. Primer frame del selector de región compuesto y pintado **antes** de `ShowWindow` (`GetDC` + una pasada + `ReleaseDC`); fallo = `Err` duro con teardown seguro (`abort_overlay`). Elimina la contribución de H1 (frame vacío antes del primer pintado).
+  2. Pintado de región con doble buffer reutilizable: se compone la región sucia y se copia al DC de ventana con **un solo** `BitBlt`, sin exponer pasos intermedios de GDI.
+  3. Selector de ventana (`capture_modes.rs`): `set_frame` devuelve solo la unión del marco anterior y el nuevo, y se presenta con `UpdateLayeredWindowIndirect` + `prcDirty` en lugar de re-subir toda la superficie virtual en cada cambio de hover.
+- **Pendiente:** nada bloqueante. Se conservan el diagnóstico opt-in
+  (`CAPTURADOR_DIAG`/`CAPTURADOR_DIAG_FILE`), el contador de mensajes y las
+  pruebas puras como herramientas por si reaparece. La matriz de monitores/DPI y
+  la instrumentación de tiempos **no** se ejecutaron: F1-01 está validado
+  manualmente por el usuario (2026-12-08), no por suite.
+
+### Defecto R-01b — captura por recuadro no coincide con lo seleccionado
+
+- **Observado:** tras los últimos cambios, la selección libre (Impr Pant + arrastrar) «no captura lo del recuadro seleccionado».
+- **Investigado:** geometría y origen virtual negativo, `selection_rect_client`, recorte DIB→RGBA real, canales/alfa, máscara de huecos, orden snapshot/overlay, idempotencia de cancelación/teardown y guard de secuencia del portapapeles. **No se confirmó un defecto de contenido reproducible**; no se aplicó un parche especulativo.
+- **Candidatos no confirmados (requieren prueba manual/diagnóstico):** cancelación espuria por `WM_ACTIVATE(WA_INACTIVE)` o `WM_DPICHANGED` al abrir en DPI mixto; `SetCapture` no comprobado; desfase entre el último frame dibujado y el rectángulo del release.
+- **Mejora de cobertura:** el recorte de producción delega ahora en una única función pura probada byte a byte; +6 pruebas puras (origen negativo, arrastre inverso, huecos, clamp, decisión de release, frame dibujado vs. rect capturado).
+- **Estado:** abierto; validación final manual. Informe: `docs/swarm/reports/F1-01-region-fix.md`.
+
+### Modos de captura del panel (aclaración)
+
+- **Impr Pant** invoca `CaptureMode::Region`: **selección libre de recuadro** sobre el escritorio congelado. Es el flujo principal por defecto. **Ctrl+Impr Pant** inicia la sesión si no la hay (con su primera captura) y, con sesión activa, captura y añade al lote; **Ctrl+Mayús+Impr Pant** finaliza la sesión.
+- Los botones **Ventana / Monitor / Principal / Escritorio** lanzan modos adicionales **opcionales** de forma explícita; no cambian el flujo principal ni el significado de Impr Pant. `Monitor` captura el monitor bajo el puntero, `Principal` el monitor primario y `Escritorio` el escritorio virtual completo.
+
+## Fase 2 — Galería flotante y modos de captura
+
+- Galería Rune discreta y agrupada, con miniaturas PNG acotadas calculadas fuera de la vista, conteo, orden y selección múltiple por ID estable. Abrir/cerrar o interactuar en la galería no debe destruir el lote ni cambiar automáticamente el portapapeles. La galería se excluye de las capturas propias igual que panel e indicador.
+- Reordenar sin duplicar PNG ni borrar entradas. El orden visible determina la lista de archivos y rutas; la representación de imagen al pegar sigue siendo la **captura de adquisición más reciente**, aunque se reordene. Copiar rutas es explícito y coloca texto Unicode con una ruta por línea. Arrastrar uno o varios seleccionados entrega archivos locales reales con efecto copiar si el destino acepta formatos del sistema. No simular pegados ni automatizar aplicaciones.
+- Meter los modos adicionales en los mismos flujos de lote y sesión, con resolución física: región, ventana visible elegida, monitor, pantalla principal y escritorio virtual completo. Aclarar límites de ventanas ocluidas, memoria, HDR y monitores activos. Escape preserva lote y portapapeles en modos interactivos.
+- **Validación:** selección múltiple no contigua, navegación, orden, nombres Unicode, `Ctrl+V` antes/después, drop en Explorer sin reemplazo silencioso, exclusión de galería, modos con monitores negativos y fallback de último PNG. No enviar imágenes a servicios.
+- **Avance comprobado:** se añadió la acción «Copiar rutas del lote» al panel, se comprobaron la codificación Unicode, el reordenamiento puro y la elección de fallback más reciente. Galería, arrastre y modos aún requieren integración y pruebas manuales propias.
+
+## Fase 3 — Fijar y combinar
+
+- Fijar imagen elegida en ventana Rune y control evidente para cerrar; excluirla del motor de captura propio. Combinar capturas seleccionadas en su orden sin alterar el lote/originales, con tope de resolución/memoria y salida PNG explícita.
+- **Validación:** combinación con huecos/tamaños distintos, fijación y exclusión.
+
+## Fase 4 — Historial, almacenamiento y limpieza
+
+- Historial local independiente del portapapeles: identificadores persistentes, metadatos y archivos en directorio de datos de la cuenta. El arranque revisa entradas faltantes/corruptas sin perder todo el historial. No borrar archivos de usuario/importados ni escribir fuera de destinos consentidos.
+- Limpieza conservadora, por defecto no borra automáticamente. Vista previa y acción explícita sobre copias de historial gestionadas por Capturador; nunca purgar activos ni temporales arrastrados/publicados, ni seguir enlaces/junctions fuera del almacén. Retención de datos y recuperación explicadas en el panel o docs.
+- **Validación:** persistencia entre reinicios, corrupción parcial, colisiones y Unicode, nuevo destino, fallo de escritura, limpieza que ignore archivos ajenos/activos y cambios de rutas inesperados.
+
+## Fase 5 — Configuración, ES/EN, temas, atajos, bandeja y distribución
+
+- Ajustes versionados locales, con valores predeterminados documentados. **Tema: `sistema` por defecto** (sigue a Windows), con `claro` y `oscuro` disponibles. Idioma ES/EN preparado para más idiomas. Atajos configurables con conflicto reportado y reversión del cambio si no se puede registrar. Distinguir ajustes de Capturador de preferencias de Windows. La bandeja debe permitir abrir panel y salir inequívocamente; decidir cómo se mantiene residente y no activar inicio en sesión sin elección explícita.
+- **Estilo del panel de configuración:** referencia visual «Hex» (imagen `C:\Users\Usuario\AppData\Local\Temp\opencode\uploads\dcc10dd8-d067-475f-b58b-69597d4ac333\image.png`). Compacto, jerarquía clara, secciones separadas (general, apariencia, atajos, capturas, archivos, historial, privacidad), navegación por teclado, soporte DPI, transiciones discretas y consistente con el resto de la app. El valor por defecto del tema en `preferences.rs` ya se cambia a `system`.
+- Distribución por usuario sin administrador para uso normal. El **instalador** incorpora la casilla acordada **«Usar Capturador como aplicación predeterminada para Impr Pant»** marcada por defecto, con consentimiento visible, guía soportada, verificación y reversión durante la instalación. No se toca el registro no documentado ni se hace en primer arranque. Debe funcionar offline con los componentes incluidos; documentar licencias, herramienta de build, versión/arquitectura y firma si corresponde.
+- Pulido incluye la investigación del defecto F1-01 con evidencia, latencia, foco y compatibilidad real (validado manualmente por el usuario el 2026-12-08; sin matriz visual automatizada). Probar sin cambiar el Windows real desde pruebas automatizadas y nunca sobreescribir un ejecutable que esté en uso.

@@ -1,0 +1,252 @@
+# Tablero del enjambre (hub de coordinación)
+
+Estado a **2026-12-11 (ronda Impr Pant F1–F5, guías DOC-M01/DOC-AJUSTES y
+cierre documental DOC-FINAL)**. Este archivo
+es el estado compartido: los subagentes no tienen canal peer-to-peer, así que el
+hub asigna, consolida y reenvía *handoffs* aquí. Cada worker lee este tablero
+antes de trabajar y escribe su informe en `docs/swarm/reports/<task-id>.md`
+(archivo propio, sin contención). Ningún worker edita este tablero ni archivos
+de otro worker.
+
+## Delegación obligatoria (leer antes de trabajar)
+
+- **Todo lo separable se delega.** El hub no edita: asigna cada archivo
+  (incluidos `ui.rs`, `view.rs`, `main.rs`) a un único worker, compila,
+  verifica y consolida. No hace módulos, ventanas, documentación ni pruebas
+  delegables.
+- **Un solo escritor por archivo.** Se paraleliza solo por archivos disjuntos;
+  si hay solape, se serializa o un worker entrega contrato y otro integra.
+- **Cada informe de hito incluye:** workers activos (sessionID + tarea), qué
+  hace el hub y por qué no es delegable, y qué queda pendiente.
+- **Si el hub se descubre haciendo trabajo delegable, para y lo delega.**
+- **Aislamiento:** cada worker escribe solo su informe y no toca el registro de
+  Windows, los datos reales del usuario ni sus preferencias durante las pruebas.
+
+## Modelos
+
+- Main: modelo y variante elegidos en la interfaz. Orchestrator los hereda.
+  Workers (`general`, nativo): `opencode-go/subq-savant-1.4-free#max`, fijado
+  en `orchestrator.md` (único lugar donde se cambia). El orquestador no elige
+  modelo ni variante; si el usuario pide otro, Main lo transmite y se usa ese.
+- Configuración multiagente: solo `main` y `orchestrator` personalizados;
+  `general` es el worker nativo, sin instrucciones, permisos ni límites propios.
+
+## Decisiones registradas
+
+1. **Tema del sistema por defecto** (Fase 5): `system` por defecto (sigue a
+   Windows), `light` y `dark` disponibles. Referencia visual de estilo: configuración «Hex» en
+   `C:\Users\Usuario\AppData\Local\Temp\opencode\uploads\dcc10dd8-d067-475f-b58b-69597d4ac333\image.png`
+   (imagen que el orquestador no puede leer: se respeta como referencia).
+2. **Impr Pant → Capturador**: casilla «Usar Capturador como aplicación
+   predeterminada para Impr Pant» marcada por defecto **solo en el instalador**
+   (consentimiento visible + `ms-settings:easeofaccess-keyboard` + verificación
+   física + reversión). Nunca en primer arranque. El respaldo canónico vive en
+   `HKCU\Software\Capturador\PrintScreen` con espejo en `preferences.json`; el
+   arranque no toma la tecla por su cuenta y la toma explícita (instalador o
+   Ajustes → Atajos de teclado, con confirmación) solo se restaura si el valor
+   actual sigue siendo el escrito por Capturador.
+3. **F1-01 (parpadeo del selector)**: validado manualmente por el usuario el
+   2026-12-08; sin matriz visual automatizada ni medición reproducible en CI. No
+   equipararlo a verificación por suite ni a cierre por evidencia de código.
+4. **Distribución**: local/offline, sin telemetría, sin administrador para uso
+   normal, Rune como GUI, sin modificar Windows en pruebas. Release e instalador
+   **bloqueados por el usuario** hasta que todo funcione.
+5. **SIZE-01**: el defecto de tamaño de cliente se corrige en nuestro código
+   (`platform::fit_client_size`) y **no** se parchea `rune`; el arreglo de raíz
+   queda pendiente de subir a upstream.
+6. **`start_on_login` retirado a propósito**: el campo «Empezar en sesión» ya no
+   existe (REMOVE-01). El literal sobrevive **solo** como clave tolerada en
+   `KNOWN_ROOT_KEYS` (en `preferences.rs`) para que un `preferences.json`
+   antiguo cargue sin error (sin `deny_unknown_fields`) y para que
+   `has_unknown_fields` no la trate como ajena al recuperar un archivo corrupto.
+   Al guardar, `RETIRED_START_ON_LOGIN` + `root.retain` la eliminan. No es un
+   campo ni un ajuste, y `CURRENT_VERSION` no cambia.
+7. **`Control::Choice` abre un desplegable real** (DROP-01): activar la fila ya
+   no cicla valores; abre un popup con scrim que cierra al pulsar fuera,
+   `anchored_fit` (abajo/derecha; el caso «hacia arriba en ventana pequeña» no
+   está verificado en vivo), Escape con precedencia sobre la pantalla y teclado
+   (↑/↓ con vuelta, Enter, Esc). Verificado headless y en captura en reposo.
+8. **`Ctrl+S` es local y queda reservado**: no se registra como atajo global ni
+   se puede asignar a otro campo (HK-ATOMIC-01). El guardado del lote sigue en
+   `Ctrl+Mayús+S`.
+9. **PNG de captura**: `Level(3)` + `Adaptive` y `RGB8` cuando todos los
+   píxeles son opacos (CAP-PNG-01). Medido en arnés release: −71-74 % texto,
+   −32-44 % UI real, −12-24 % foto; el PNG decodifica idéntico píxel a píxel.
+   El coste de tiempo en debug no se midió dentro de la app.
+10. **Retención con guarda**: la previsualización aplica la retención
+    configurada, pero no borra si hay ventanas fijadas abiertas o capturas en
+    el lote (UI-FIX-01). Falta la API de leases por id para levantar la guarda
+    con seguridad.
+11. **Tamaños derivados del contenido**: galería 560×266; panel 628×198/248
+    (+43 con banda Impr Pant), HUD 334×68 y aviso 364 de ancho. El panel se
+    coloca dentro del **área de trabajo**, no del rectángulo completo del
+    monitor.
+
+## Propiedad de archivos (un solo escritor a la vez)
+
+| Archivo | Último propietario | Estado |
+|---|---|---|
+| `src/ui.rs` + `src/ui/*.rs` | F4-SETTINGS (tras F3-TAKE/UIREF-01) | `ui.rs` es la raíz: `State`, `PanelSecondary`, declaraciones y re-exports; 16 módulos de producción más `tests.rs`. F3/F4 añadieron la reconciliación de arranque, la toma/liberación en `printscreen_setting.rs`, la alternativa persistida y su reserva en `shortcuts.rs` y las acciones nuevas en `settings_bridge.rs` |
+| `src/combine.rs` | ED-01 | layouts vertical/horizontal/cuadrícula, límites y errores propios; módulo autónomo |
+| `src/main.rs` | UIREF-01 | sin `mod view`; el HUD se movió a `src/ui/session.rs` y `src/view.rs` se retiró (vista legacy de panel eliminada) |
+| `src/settings_view.rs` | F4-SETTINGS (tras THEME-SYS-01) | vista de 4 apartados; tarjetas «Atajo de captura» e «Impr Pant en Windows» con filas de estado estáticas admitidas y 4 clases nuevas en `ActionClass` (15 → 19) |
+| `src/settings.rs` | F4-SETTINGS (tras THEME-SYS-01) | `ThemeDecision`/`resolve_theme`; acciones de Impr Pant (`CheckPrintScreenDelivery`, `RetryPrintScreen`, `RetakePrintScreen`, `DiscardPrintScreenBackup`), `HotkeyField::CaptureFallback`, validación de reserva/AltGr y confirmación de Impr Pant |
+| `src/toast.rs` | TEST-FIX-01 | prueba de tarjetas corregida (la pila expulsa la más antigua); producción sin cambios |
+| `src/settings_texts.rs` | F4-SETTINGS (tras SETTINGS-SLIM-01) | catálogo 47 → 89: 42 claves nuevas ES/EN (`settings.capture.*`, `settings.printscreen.*`) con paridad, orden y longitudes probados |
+| `src/i18n.rs` | SETTINGS-SLIM-01 | claves de apartados retiradas y texto de Archivos actualizado |
+| `src/preferences.rs` | F1-PREF (tras REMOVE-01) | modelo de Impr Pant (`printscreen_written_value`/`origin`, alternativa `capture_fallback`) y `ResetDefaults` que conserva el respaldo; sigue la migración tolerante de `start_on_login` |
+| `src/printscreen.rs` | F3-TAKE (tras F2-RECORD/PS-05) | registro canónico `HKCU\Software\Capturador\PrintScreen`, `plan`, migración, `take`/`release`/`reconcile`; el arranque ya no toma Impr Pant (sin `StartupGate`) |
+| `src/panel_view.rs` | TRAY-CLEAN-01 (tras PANEL-I18N-01) | `ScrollSpec` sin usar retirado; los chips siguen llamando a `combine_batch` |
+| `src/panel_click_diag.rs`, `src/panel_state.rs` | X-01, X-02 | entregados y en uso |
+| `src/tray_runtime.rs` | TRAY-CLEAN-01 | entrada de bandeja «Abrir última captura» retirada por completo |
+| `src/platform.rs` | THEME-SYS-01 (tras SIZE-01/ACT-01) | `system_theme_dark` (lectura del registro, inyectable en pruebas); `fit_client_size` + activación de teclado |
+| `src/panel_theme.rs` | THEME-SYS-01 | revisado: las paletas ya eran correctas, sin cambios |
+| `src/capture_modes.rs`, `src/capture.rs` | RG-02 | pruebas deterministas añadidas |
+| `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **no compilado** |
+| `docs/capturas/**` | CAP-03 (tras CAP-01/01b/02) | reales + headless + toggles y desplegable |
+| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (882/0/3; 0 avisos; instalador sin compilar) |
+| `README.md` | DOC-FINAL | guía corregida (tarjetas de Impr Pant, alternativa y respaldo, instalador) |
+
+La ronda REV también tocó `panel_theme.rs`, `hotkeys.rs`, `hotkey_host.rs`,
+`gallery.rs`, `capture.rs`, `batch.rs`, `save_flow.rs`, `history.rs`
+y `history_runtime.rs`; sus informes están en el registro de tareas.
+
+## Registro de tareas
+
+| task-id | Tarea | Resultado | Informe |
+|---|---|---|---|
+| SET-01 | Vista declarativa de Ajustes (estilo Hex) | entregado e integrado | `reports/SET-01-settings-view.md` |
+| SET-02 | Textos ES/EN de Ajustes; detalle técnico aparte | entregado | `reports/SET-02-settings-texts.md` |
+| SET-03 | Pruebas de `settings.rs` sin punteros a función | cerrado | `reports/SET-03-settings-tests.md` |
+| SET-04 | Ancho del valor/estado (340 pt, tooltip íntegro) | cerrado | `reports/SET-04-settings-value-width.md` |
+| PS-03 | Sección «Impr Pant» en Ajustes | cerrado | `reports/PS-03-settings.md` |
+| PS-04 | Aviso accionable de Impr Pant en el panel | cerrado | `reports/PS-04-panel-notice.md` |
+| ACT-01 | Acceso de teclado al panel (`WS_EX_NOACTIVATE`) | integrado; prueba real pendiente | `reports/ACT-01-panel-activation.md` |
+| RG-02 | Pruebas deterministas del recuadro (T-1…T-8) | cerrado | `reports/RG-02-region-tests.md` |
+| PNL-02 | Sobrante vertical de 31 pt bajo el estado | confirmado y corregido | `reports/PNL-02-gap.md` |
+| PNL-03 | Altura base 260/310 → 230/280 | cerrado | `reports/PNL-03-height.md` |
+| PNL-04 | Pruebas del panel a 230/273/280 | cerrado | `reports/PNL-04-tests-230.md` |
+| SIZE-01 | Tamaño de cliente exacto en ventanas sin marco | cerrado en código; upstream pendiente | `reports/SIZE-01-client-size.md` |
+| CAP-01 | Capturas headless regeneradas | cerrado | `reports/CAP-01-snapshots.md` |
+| CAP-01b | Capturas reales (demo, `PrintWindow`) | cerrado | `reports/CAP-01b-real.md` |
+| CAP-02 | Pasada final de capturas tras el cambio de tamaño | cerrado | `reports/CAP-02-final.md` |
+| COPY-01 | Texto de «Estado de Impr Pant» que negaba la lectura | cerrado | `reports/COPY-01-printscreen-copy.md` |
+| COPY-02 | Tres textos que negaban lecturas reales | cerrado | `reports/COPY-02-state-copy.md` |
+| DOCS-02 | Estado honesto y al día (documentación) | cerrado | `reports/DOCS-02-status.md` |
+| DOCS-03 | Ajustes de estado tras COPY-01 y COPY-02 | cerrado | `reports/DOCS-03-final.md` |
+| PS-05 | `Missing` honesto y separación de errores de lectura en `printscreen.rs` | cerrado | `reports/PS-05-state-honesty.md` |
+| TXT-01 | Textos de auto-ocultar («Oculta», no «Cierra») | cerrado | `reports/TXT-01-autohide.md` |
+| REMOVE-01 | Retirada de «Empezar en sesión» (`start_on_login`) con migración tolerante | cerrado | `reports/REMOVE-01-start-on-login.md` |
+| TGL-01 | Knob invertido en Ajustes (activo a la derecha) y su copia legacy | cerrado | `reports/TGL-01-toggle-knob.md` |
+| PS-06 | Verificación tras escribir Impr Pant (relectura en crudo) | cerrado | `reports/PS-06-write-verification.md` |
+| PS-07 | Verificación de la reversión de Impr Pant | cerrado | `reports/PS-07-revert-verification.md` |
+| DROP-01 | Desplegable real en `Control::Choice` (scrim + `anchored_fit`, Escape con precedencia, teclado) | cerrado | `reports/DROP-01-choice-popup.md` |
+| CAP-03 | Capturas demo de toggles y desplegable | cerrado | `reports/CAP-03-toggles-popup.md` |
+| VER-01 | Verificación independiente (suite, build y restos de `start_on_login`) | cerrado | `reports/VER-01-final.md` |
+| REV-01…REV-14 | Revisión a fondo por áreas (captura, portapapeles, lote, guardado, galería, Ajustes, ventanas, atajos, rendimiento, a11y/textos, embalaje/docs, tamaño) | 14 informes | `reports/REV-*.md` |
+| UI-FIX-01 | Ajustes excluido de capturas, panel en el área de trabajo, `capturing` sin atascarse y retención con guarda | cerrado en código | `reports/UI-FIX-01.md` |
+| SET-TEMPLATE-01 | a11y de interruptores/botones y textos honestos | cerrado | `reports/SET-TEMPLATE-01.md` |
+| HIST-RETENTION-01 | Retención real del historial (plan y previsualización) | cerrado en código | `reports/HIST-RETENTION-01.md` |
+| SAVE-SUFFIX-01 | Sufijo de colisión unificado en producción | cerrado | `reports/SAVE-SUFFIX-01.md` |
+| CAP-PNG-01 | Codificador PNG de captura optimizado (Level(3) + RGB8 si opaco) | cerrado; integrado en `batch.rs` | `reports/CAP-PNG-01.md` |
+| HK-ATOMIC-01 | `Ctrl+S` reservado y re-registro atómico con reversión | cerrado | `reports/HK-ATOMIC-01.md` |
+| HK-02 | Host de atajo por hilo para Impr Pant | entregado; entrega física manual | `reports/HK-02-thread-hotkey-wiring.md` |
+| GAL-FIT-01 | Galería derivada del contenido (560×266, sin recorte) | cerrado | `reports/GAL-FIT-01.md` |
+| PANEL-I18N-01 | Textos ES/EN del panel, a11y y teclado | cerrado | `reports/PANEL-I18N-01.md` |
+| THEME-CONTRAST-01 | Contraste WCAG de la paleta del panel | cerrado; medición en pantalla pendiente | `reports/THEME-CONTRAST-01.md` |
+| DOCS-FINAL-01 | Documentación honesta y al día con las cifras reales | este informe | `reports/DOCS-FINAL-01.md` |
+| COMBINE-UI-01 | `combine_batch` restaurado sin editor (combina selección o lote, PNG en memoria, importa y adopta; claves `message.combined`/`message.combine_failed`) | cerrado; `ui::tests` 57/57 | `reports/COMBINE-UI-01.md` |
+| TRAY-CLEAN-01 | Restos de la retirada del editor: `ScrollSpec` sin usar y entrada de bandeja «Abrir última captura» | cerrado; suite completa en verde tras TEST-FIX-01 | `reports/TRAY-CLEAN-01.md` |
+| ED-01 | Limpieza de módulos retirados y restos documentales; `combine` con límites y errores propios | cerrado en código; suite **819 passed, 0 failed, 3 ignored** en su pasada | `reports/ED-01-analysis.md` |
+| TEST-FIX-01 | 4 pruebas desfasadas corregidas sin tocar producción (Impr Pant, idioma, a11y, toasts) | cerrado; suite **754 passed, 0 failed, 3 ignored** en su pasada | `reports/TEST-FIX-01.md` |
+| PS-AUTO-01 | Auto-desactivar Recortes al arrancar (una vez por ejecución, reversible) | histórico: sustituido por F1–F5 (el arranque ya no toma Impr Pant) | `reports/PS-AUTO-01.md` |
+| SETTINGS-SLIM-01 | Ajustes unificado a 4 apartados (solo filas con control interactivo) | cerrado; suite 762 en su pasada | `reports/SETTINGS-SLIM-01.md` |
+| THEME-SYS-01 | Tema Sistema: una sola decisión para contenido y marco | cerrado; +9 pruebas (762 → 771) | `reports/THEME-SYS-01.md` |
+| F1-PREF | Modelo de preferencias de Impr Pant y alternativa de captura | entregado; +9 pruebas (suite 828 en su pasada) | `reports/F1-PREF.md` |
+| F2-RECORD | Registro canónico de propiedad de Impr Pant y `plan` | entregado; +22 pruebas (suite 850 en su pasada) | `reports/F2-RECORD.md` |
+| F3-TAKE | Tomar/liberar Impr Pant y arranque conciliador | entregado; suite 874 | `reports/F3-TAKE.md` |
+| F4-SETTINGS | Tarjetas «Atajo de captura» e «Impr Pant en Windows» | entregado; suite 882 | `reports/F4-SETTINGS.md` |
+| F5-INSTALLER | Instalador/desinstalador con el registro canónico | entregado; **sin compilar** | `reports/F5-INSTALLER.md` |
+| DOC-M01 | Guía M-01/M-06 alineada con el contrato | entregado; nada ejecutado | `reports/DOC-M01.md` |
+| DOC-AJUSTES | Guía de Ajustes alineada con el contrato | entregado | `reports/DOC-AJUSTES.md` |
+| DOC-FINAL | Cierre documental y corrección de restos | entregado | `reports/DOC-FINAL.md` |
+
+Tareas anteriores (revisiones R-*, enjambre W2, auditoría W4, X-01/X-02,
+PS-01/02, HK-01, INS-01/02) y las revisiones REV-01…REV-14 conservan sus
+informes en `reports/`.
+
+## Verificación vigente (suite, no validación manual)
+
+- `cargo test --locked`: **882 passed, 0 failed, 3 ignored** (885 ejecutadas;
+  última pasada de F4-SETTINGS, 2026-12-11). Las 3 ignoradas son sondas opt-in:
+  `reg01_t7_real_virtual_rect...`, `memory_probe_4k_dib` y
+  `manual_registry_roundtrip`.
+- `cargo check --locked --tests` y `cargo check --locked`: OK (0 errores;
+  **0 avisos**).
+- **Sin release ni instalador recompilados**: el instalador no se compiló con
+  ISCC y la matriz M-06 no se ejecutó. Tampoco hay validación física de Impr
+  Pant (entrega de la tecla, AltGr, política en VM) ni capturas visuales de las
+  tarjetas de Ajustes.
+- **Verificación final independiente: pendiente.**
+- Cifras anteriores (819 de UIREF-01, 835 de ED-01, 813 de FINAL-VERIFY-03,
+  776 de FINAL-VERIFY-02, 771 de THEME-SYS-01, 762 de SETTINGS-SLIM-01, 754 de
+  DOCS-SYNC-01, 789 de DOCS-FINAL-01, 648/685 de DOCS-02/03 y 731/768 de REV)
+  quedan como historia.
+- Medición de SIZE-01: la pasada a 175 % con el panel de 660×273 dio 1155×478
+  px (cliente exacto, 15,1 pt de vacío). Con los tamaños actuales
+  628×198/241 no se ha repetido: **sin medir**. Ajustes 800×640 exacto.
+
+## Workers activos al cerrar este tablero
+
+- **Ninguno** al escribir este tablero: F1–F5 y las guías DOC-M01/DOC-AJUSTES
+  están entregadas; la verificación final independiente sigue pendiente. El hub
+  no edita código; los encargos se abren desde este tablero y cada worker escribe
+  en `docs/swarm/reports/<task-id>.md`.
+
+## Pendiente (solo validable por el usuario)
+
+1. Impr Pant vs Recortes de extremo a extremo (validación en vivo): toma
+   explícita con confirmación desde Ajustes → Atajos de teclado (o la tarea del
+   instalador), entrega física de la tecla, restauración condicionada a
+   `actual == WrittenValue`, alternativa `Ctrl+Alt+C` con reserva
+   `Ctrl+Alt+X`, AltGr real, política bloqueante en VM y la matriz M-06 del
+   instalador.
+2. X del panel: ocultar sin salir, proceso y atajos vivos; «Salir» real; que el
+   panel no reaparezca solo.
+3. `Ctrl+S` local frente a `Ctrl+Mayús+S` global: 1 captura frente a lote,
+   cancelación y colisiones. Requiere clic previo en el panel para armar teclado
+   (ACT-01).
+4. Recuadro → PNG → portapapeles y DPI mixto (R-01b), incluida la entrega física
+   de la tecla.
+5. Bandeja, también tras reiniciar Explorer.
+6. Instalador: compilar con ISCC, instalar/desinstalar y firmar.
+7. HUD y pin reales sin captura posible con el gancho actual (solo headless);
+   su tamaño con `fit_client_size` no se ha verificado en vivo (HUD 334×68,
+   pin 440×310).
+8. **Desplegable de `Control::Choice`**: solo está verificado headless y en
+    captura en reposo (CAP-03). Falta la interacción real: abrir/cerrar con
+    ratón y teclado, que el clic fuera cierre sin cambiar el valor, que Escape
+    cierre solo el popup y no la pantalla, y la **apertura hacia arriba** cuando
+    la ventana es pequeña (`anchored_fit` no se ha ejercitado en ese caso).
+9. **Auto-ocultado**: podría no dispararse si el panel nunca recibió foco,
+    porque nace con `WS_EX_NOACTIVATE` y quizá no llega el evento de pérdida de
+    foco. Es una **hipótesis sin verificar**, no un hecho ni un defecto
+    confirmado.
+10. **Impr Pant**: que la relectura confirme el DWORD `0` (PS-06/PS-07) demuestra
+    la escritura, **no** que la tecla abra Capturador. Hasta cerrar sesión y
+    volver a entrar, Windows puede seguir consumiéndola; ningún aviso del panel
+    debe leerse como «ya funciona la tecla».
+11. **Mediciones en vivo**: repetir a 175 %, DPI mixto y multi-monitor los
+    tamaños del panel (628×198 con 241 de banda; 628×248 con 291), HUD
+    (334×68), galería (560×266) y aviso (364 de ancho). Hoy son constantes de
+    código y pruebas headless, no medidas de pantalla.
+
+## Cómo comunicarse
+
+1. Lee este tablero, `docs/plan.md`, `docs/fase-1.md`, `docs/investigacion.md`
+   y `docs/pruebas.md`.
+2. Trabaja solo sobre tus archivos; puedes leer los demás.
+3. Escribe el resultado en `docs/swarm/reports/<task-id>.md`: API pública,
+   dependencias, cómo integrarla, pruebas y bloqueos. Sin logs largos.
+4. No edites `main.rs`, `ui.rs` ni `view.rs` salvo que el encargo te los asigne
+   como propietario único.
