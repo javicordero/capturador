@@ -26,15 +26,24 @@
 //! un swap chain HWND opaco), el fondo no deja ver el escritorio y el 50 %/25 % sólo atenúa el
 //! contenido sobre el fondo opaco de la ventana. Ver `docs/swarm/reports/W2-pin.md`.
 //!
-//! # Presupuesto de previsualizaciones
+//! # Previsualizaciones: admisión, presupuesto y generación
 //!
-//! Todas las ventanas fijadas comparten un presupuesto LRU de RGBA decodificados
-//! ([`MAX_DECODED_PREVIEWS`]): al abrir más pins que el tope, la previsualización menos usada
-//! suelta sus píxeles. Cuando su vista vuelve a necesitarla no decodifica en el hilo de UI:
-//! pide la re-decodificación a un hilo worker y dibuja un placeholder mientras llega. Cada
-//! petición lleva una generación: el resultado de una generación vieja (el pin se cerró o la
-//! entrada cambió) se descarta al llegar, sin retenerlo. La ventana no se cierra ni pierde
-//! foco, controles o identidad; la apertura normal sigue decodificando en un hilo worker.
+//! Todas las ventanas fijadas comparten un presupuesto de RGBA decodificados
+//! ([`MAX_DECODED_PREVIEWS`]) y una **admisión acotada** de decodificaciones concurrentes
+//! (`MAX_CONCURRENT_DECODES`): las peticiones de más esperan turno en vez de decodificar
+//! todas a la vez, así el pico de memoria y de CPU no crece con el número de pins abiertos.
+//!
+//! Una preview **en uso** por un pin (lease) nunca se desaloja: el presupuesto solo
+//! descarta entradas sin uso, de modo que abrir más pins que el tope no provoca
+//! re-decodificaciones continuas ni deja la vista atrapada en el placeholder. Al cerrar el
+//! último pin que usa una preview, sus píxeles se liberan.
+//!
+//! La vista no decodifica en el hilo de UI: si la preview no está retenida, pide la
+//! re-decodificación a un hilo worker y dibuja un placeholder mientras llega. Cada petición
+//! lleva una generación: un resultado viejo (el pin se cerró o la entrada cambió) se
+//! descarta al llegar, sin retenerlo, y ni siquiera se decodifica si la petición dejó de ser
+//! la vigente mientras esperaba turno. La ventana no se cierra ni pierde foco, controles o
+//! identidad; la apertura normal sigue decodificando en un hilo worker.
 
 #![cfg_attr(
     not(test),
@@ -46,7 +55,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Condvar, Mutex, Weak},
     thread,
 };
 
@@ -69,13 +78,91 @@ pub const NUDGE_POINTS_FAST: f32 = 32.0;
 /// ventana, no la de un botón.
 pub const WINDOW_RADIUS: f32 = 12.0;
 
-/// Máximo de previsualizaciones RGBA retenidas a la vez entre todas las
-/// ventanas fijadas. Cada una está acotada a 1080×1080 (≤ ~4,6 MB), así que el
-/// presupuesto completo ronda los 28 MB en vez de crecer con cada pin abierto.
+/// Máximo de previsualizaciones RGBA retenidas **sin uso** entre todas las
+/// ventanas fijadas. Cada una está acotada a 1080×1080 (≤ ~4,6 MB). Las
+/// previews que un pin abierto está usando no se desalojan: con más pins que
+/// este tope el presupuesto se supera a propósito (cada pin vivo retiene la
+/// suya, ≤ ~4,6 MB) antes que re-decodificar en bucle.
 pub const MAX_DECODED_PREVIEWS: usize = 6;
 
+/// Tope de decodificaciones de preview simultáneas por presupuesto.
+///
+/// Acota el pico de memoria y de CPU: cada decodificación materializa el PNG
+/// completo antes de reducirlo. Las peticiones de más esperan turno; no se
+/// pierde ninguna.
+const MAX_CONCURRENT_DECODES: usize = 2;
+
+/// Admisión de decodificaciones concurrentes (mutex + condición, sin hilos
+/// propios: los que esperan son los workers ya lanzados por cada petición).
+struct DecodeGate {
+    state: Mutex<GateState>,
+    released: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct GateState {
+    active: usize,
+    max: usize,
+}
+
+impl GateState {
+    fn new(max: usize) -> Self {
+        Self { active: 0, max }
+    }
+
+    /// Toma un permiso si queda alguno; `false` si hay que esperar.
+    fn try_acquire(&mut self) -> bool {
+        if self.active >= self.max {
+            return false;
+        }
+        self.active += 1;
+        true
+    }
+
+    /// Devuelve un permiso.
+    fn release(&mut self) {
+        self.active = self.active.saturating_sub(1);
+    }
+}
+
+impl DecodeGate {
+    fn new(max: usize) -> Self {
+        Self {
+            state: Mutex::new(GateState::new(max)),
+            released: Condvar::new(),
+        }
+    }
+
+    /// Espera a que haya un permiso libre y lo toma.
+    fn acquire(self: &Arc<Self>) -> DecodePermit {
+        let mut state = lock(&self.state);
+        while !state.try_acquire() {
+            state = self
+                .released
+                .wait(state)
+                .unwrap_or_else(|error| error.into_inner());
+        }
+        drop(state);
+        DecodePermit {
+            gate: Arc::clone(self),
+        }
+    }
+}
+
+/// Permiso RAII de una decodificación; al soltarlo libera la admisión.
+struct DecodePermit {
+    gate: Arc<DecodeGate>,
+}
+
+impl Drop for DecodePermit {
+    fn drop(&mut self) {
+        lock(&self.gate.state).release();
+        self.gate.released.notify_one();
+    }
+}
+
 /// Presupuesto compartido de previsualizaciones decodificadas, con desalojo
-/// LRU (la menos reciente primero).
+/// LRU de las entradas **sin uso** (la menos reciente primero).
 ///
 /// Las ventanas fijadas no retienen su RGBA directamente: [`PinContent`] lo
 /// pide a su [`PreviewSlot`] y este presupuesto decide cuántos hay vivos. Al
@@ -87,6 +174,8 @@ pub struct PreviewCache {
     entries: HashMap<PathBuf, Arc<PreviewSlot>>,
     /// Orden de uso: el frente es la entrada menos reciente.
     order: VecDeque<PathBuf>,
+    /// Admisión compartida por las decodificaciones de este presupuesto.
+    decodes: Arc<DecodeGate>,
 }
 
 impl PreviewCache {
@@ -96,7 +185,13 @@ impl PreviewCache {
             max,
             entries: HashMap::new(),
             order: VecDeque::new(),
+            decodes: Arc::new(DecodeGate::new(MAX_CONCURRENT_DECODES)),
         }
+    }
+
+    /// Admisión de decodificaciones compartida por este presupuesto.
+    fn decodes(&self) -> Arc<DecodeGate> {
+        Arc::clone(&self.decodes)
     }
 
     /// Presupuesto compartible entre las ventanas y el `PinHost`.
@@ -131,8 +226,9 @@ impl PreviewCache {
         Some(slot)
     }
 
-    /// Registra `slot` para `path` y desaloja las entradas menos recientes si
-    /// el presupuesto se supera. Devuelve la entrada canónica de `path`.
+    /// Registra `slot` para `path` y desaloja entradas **sin uso** si el
+    /// presupuesto se supera (nunca una preview que un pin esté usando).
+    /// Devuelve la entrada canónica de `path`.
     pub fn insert(&mut self, path: PathBuf, slot: Arc<PreviewSlot>) -> Arc<PreviewSlot> {
         if let Some(existing) = self.entries.get(&path).cloned() {
             self.touch(&path);
@@ -167,9 +263,25 @@ impl PreviewCache {
 
     fn enforce_budget(&mut self) {
         while self.entries.len() > self.max {
-            let Some(path) = self.order.pop_front() else {
+            // Nunca se desaloja una preview en uso: con más pins que
+            // presupuesto se retiene de más a propósito antes que
+            // re-decodificar en bucle. El presupuesto 0 sí es el modo
+            // explícito de «no retener nada» (escenas y pruebas).
+            let victim = self
+                .order
+                .iter()
+                .find(|path| {
+                    self.max == 0
+                        || self
+                            .entries
+                            .get(*path)
+                            .is_some_and(|slot| !slot.is_in_use())
+                })
+                .cloned();
+            let Some(path) = victim else {
                 break;
             };
+            self.order.retain(|candidate| candidate != &path);
             if let Some(slot) = self.entries.remove(&path) {
                 // Nada en uso se retiene: el slot suelta su RGBA; un frame que
                 // lo esté pintando conserva su propio clon de `Pixels`.
@@ -282,18 +394,35 @@ impl PreviewSlot {
         None
     }
 
-    /// Decodifica `generation` en un hilo worker (nunca en el de UI).
+    /// Decodifica `generation` en un hilo worker (nunca en el de UI), con
+    /// admisión acotada y comprobación de vigencia antes de decodificar.
     fn spawn(self: &Arc<Self>, generation: u64) {
         let slot = Arc::clone(self);
         let worker = thread::Builder::new()
             .name("capturador-pin-preview".into())
-            .spawn(move || match decode_preview(&slot.path) {
-                Ok((_, pixels)) => {
-                    slot.land(generation, pixels);
-                }
-                Err(error) => {
-                    eprintln!("pin: no se pudo redecodificar la vista previa: {error}");
+            .spawn(move || {
+                let Some(cache) = slot.cache.upgrade() else {
                     slot.abandon(generation);
+                    return;
+                };
+                let decodes = lock(&cache).decodes();
+                drop(cache);
+                // El permiso se suelta al terminar (RAII), también en error.
+                let _permit = decodes.acquire();
+                // Cancelación por generación: mientras esperaba turno el pin
+                // pudo cerrarse o la petición ser reemplazada; no decodifiques.
+                if !slot.is_current(generation) {
+                    slot.abandon(generation);
+                    return;
+                }
+                match decode_preview(&slot.path) {
+                    Ok((_, pixels)) => {
+                        slot.land(generation, pixels);
+                    }
+                    Err(error) => {
+                        eprintln!("pin: no se pudo redecodificar la vista previa: {error}");
+                        slot.abandon(generation);
+                    }
                 }
             });
         if let Err(error) = worker {
@@ -377,6 +506,19 @@ impl PreviewSlot {
         }
     }
 
+    /// `true` si algún contenido (pin abierto) usa esta preview: el
+    /// presupuesto no la desaloja.
+    fn is_in_use(&self) -> bool {
+        lock(&self.state).leases > 0
+    }
+
+    /// `true` si `generation` sigue siendo la petición vigente: el pin no se
+    /// cerró, la entrada no se desalojó y no hay ya píxeles retenidos.
+    fn is_current(&self, generation: u64) -> bool {
+        let state = lock(&self.state);
+        state.generation == generation && state.leases > 0 && state.rgba.is_none()
+    }
+
     /// Suelta los píxeles al desalojar e invalida cualquier resultado en
     /// vuelo: al llegar se descartará en vez de reinsertarse.
     fn evict(&self) {
@@ -418,7 +560,12 @@ fn decode_preview(path: &Path) -> Result<((u32, u32), Pixels), String> {
     let original = reader.decode().map_err(|error| error.to_string())?;
     let original_size = (original.width(), original.height());
     let preview = if original_size.0 > 1080 || original_size.1 > 1080 {
-        original.thumbnail(1080, 1080).into_rgba8()
+        // La miniatura se materializa con el original vivo, pero la conversión
+        // a RGBA ocurre después de soltarlo: así el buffer RGBA de la preview
+        // no se suma al pico de la imagen completa.
+        let thumbnail = original.thumbnail(1080, 1080);
+        drop(original);
+        thumbnail.into_rgba8()
     } else {
         original.into_rgba8()
     };
@@ -446,24 +593,35 @@ impl PinContent {
             preview.acquire_lease();
             return Ok(Self { name, preview });
         }
-        let (original_size, pixels) = decode_preview(path)?;
+        // Admisión acotada: espera turno antes de decodificar (el permiso se
+        // suelta al terminar, también si la decodificación falla).
+        let decodes = lock(cache).decodes();
+        let permit = decodes.acquire();
+        let decoded = decode_preview(path);
+        drop(permit);
+        let (original_size, pixels) = decoded?;
         let preview = Arc::new(PreviewSlot::new(
             path.to_path_buf(),
             original_size,
             pixels,
             Arc::downgrade(cache),
         ));
+        // El pin que la abre la usa desde ya: el presupuesto no desaloja una
+        // preview en uso.
+        preview.acquire_lease();
         let canonical = {
             let mut cache = lock(cache);
             let canonical = cache.insert(path.to_path_buf(), Arc::clone(&preview));
-            // Con el presupuesto bloqueado nadie puede liberar la canónica
-            // entre elegirla y quedarnos con un uso.
-            canonical.acquire_lease();
+            if !Arc::ptr_eq(&canonical, &preview) {
+                // Otra ventana registró la misma ruta mientras decodificábamos:
+                // con el presupuesto bloqueado nadie puede liberar la canónica
+                // entre elegirla y quedarnos con un uso.
+                canonical.acquire_lease();
+            }
             canonical
         };
         if !Arc::ptr_eq(&canonical, &preview) {
-            // Otra ventana registró la misma ruta mientras decodificábamos:
-            // suelta la copia no canónica en vez de retener dos RGBA.
+            // Suelta la copia no canónica en vez de retener dos RGBA.
             preview.release_lease();
         }
         Ok(Self {
@@ -1091,11 +1249,11 @@ mod tests {
         }
     }
 
-    /// Abrir más pins que el presupuesto desaloja el menos reciente: su RGBA se
-    /// suelta de verdad (no solo del mapa) y la siguiente vista lo pide a un
-    /// worker, sin bloquear ni cerrar la ventana.
+    /// Abrir más pins que el presupuesto no desaloja previews en uso: todas
+    /// siguen decodificadas (sin re-decode continuo) y al cerrar un pin se
+    /// libera la suya.
     #[test]
-    fn preview_budget_evicts_least_recently_used_and_redecodes_on_demand() {
+    fn preview_budget_never_evicts_a_preview_in_use() {
         let cache = PreviewCache::shared(2);
         assert_eq!(lock_cache(&cache).max(), 2);
         let first_path = preview_png("first");
@@ -1103,27 +1261,31 @@ mod tests {
         let third_path = preview_png("third");
         let first = PinContent::from_png(&first_path, &cache).expect("PNG válido");
         let second = PinContent::from_png(&second_path, &cache).expect("PNG válido");
-        assert_eq!(lock_cache(&cache).len(), 2);
 
         // Usar la primera la vuelve la más reciente.
         first.touch();
         let third = PinContent::from_png(&third_path, &cache).expect("PNG válido");
-        assert_eq!(lock_cache(&cache).len(), 2, "el presupuesto se respeta");
-        assert!(
-            !lock_cache(&cache).contains(&second_path),
-            "se desaloja la menos reciente, no la que se acaba de usar"
+        assert_eq!(
+            lock_cache(&cache).len(),
+            3,
+            "las tres están en uso: se retienen aunque superen el presupuesto"
         );
-        assert!(
-            !second.preview().is_decoded(),
-            "el RGBA desalojado se suelta"
+        for content in [&first, &second, &third] {
+            assert!(
+                content.preview().is_decoded(),
+                "ninguna preview en uso se suelta"
+            );
+        }
+
+        drop(second);
+        assert_eq!(
+            lock_cache(&cache).len(),
+            2,
+            "al cerrar el pin se libera su entrada"
         );
-        assert!(
-            second.image().is_none(),
-            "la vista no decodifica en el hilo llamante"
-        );
-        wait_until(|| lock_cache(&cache).contains(&second_path));
-        assert!(second.image().is_some(), "el worker aplicó la preview");
-        assert!(lock_cache(&cache).len() <= 2);
+        assert!(!lock_cache(&cache).contains(&second_path));
+        assert!(first.preview().is_decoded());
+        assert!(third.preview().is_decoded());
 
         // El mismo PNG retenido se comparte: no hay dos RGBA para la misma ruta.
         let third_again = PinContent::from_png(&third_path, &cache).expect("PNG válido");
@@ -1131,33 +1293,70 @@ mod tests {
         assert_eq!(third.original_size(), (640, 400));
     }
 
+    /// El presupuesto sigue desalojando entradas que ningún pin usa, por LRU.
+    #[test]
+    fn preview_budget_evicts_the_least_recently_used_unused_entry() {
+        let cache = PreviewCache::shared(2);
+        let paths = [
+            PathBuf::from("primera.png"),
+            PathBuf::from("segunda.png"),
+            PathBuf::from("tercera.png"),
+        ];
+        let slot = |path: &Path| {
+            Arc::new(PreviewSlot::new(
+                path.to_path_buf(),
+                (1, 1),
+                Pixels::from_rgba(1, 1, vec![7, 7, 7, 255]),
+                Arc::downgrade(&cache),
+            ))
+        };
+        let first = slot(&paths[0]);
+        let second = slot(&paths[1]);
+        lock_cache(&cache).insert(paths[0].clone(), Arc::clone(&first));
+        lock_cache(&cache).insert(paths[1].clone(), Arc::clone(&second));
+        // La primera pasa a ser la más reciente.
+        let _ = lock_cache(&cache).get(&paths[0]);
+        lock_cache(&cache).insert(paths[2].clone(), slot(&paths[2]));
+
+        assert_eq!(lock_cache(&cache).len(), 2);
+        assert!(lock_cache(&cache).contains(&paths[0]));
+        assert!(
+            !lock_cache(&cache).contains(&paths[1]),
+            "se desaloja la menos reciente"
+        );
+        assert!(first.is_decoded());
+        assert!(!second.is_decoded(), "el RGBA desalojado se suelta");
+    }
+
     /// Una petición asíncrona devuelve el placeholder de inmediato y el
     /// resultado vigente se aplica cuando el worker termina.
     #[test]
     fn async_request_returns_placeholder_and_applies_the_current_result() {
         let cache = PreviewCache::shared(1);
-        let first_path = preview_png("async-first");
-        let second_path = preview_png("async-second");
-        let first = PinContent::from_png(&first_path, &cache).expect("PNG válido");
-        let _second = PinContent::from_png(&second_path, &cache).expect("PNG válido");
+        let path = preview_png("async");
+        let content = PinContent::from_png(&path, &cache).expect("PNG válido");
+        content.preview().evict();
         assert!(
-            !first.preview().is_decoded(),
-            "la segunda desalojó a la primera"
+            !content.preview().is_decoded(),
+            "la preview se desalojó a mano"
         );
 
         // Con el presupuesto bloqueado el aterrizaje del worker no puede
         // ocurrir: si `image` esperara, esta prueba se colgaría.
         let guard = lock_cache(&cache);
-        assert!(first.image().is_none(), "mientras decodifica: placeholder");
-        assert!(first.preview().is_decoding(), "hay un worker en vuelo");
         assert!(
-            first.image().is_none(),
+            content.image().is_none(),
+            "mientras decodifica: placeholder"
+        );
+        assert!(content.preview().is_decoding(), "hay un worker en vuelo");
+        assert!(
+            content.image().is_none(),
             "una segunda vista reutiliza el worker, no lo duplica"
         );
         drop(guard);
 
-        wait_until(|| first.preview().is_decoded());
-        assert!(first.image().is_some(), "el resultado vigente se aplica");
+        wait_until(|| content.preview().is_decoded());
+        assert!(content.image().is_some(), "el resultado vigente se aplica");
         assert!(lock_cache(&cache).len() <= 1, "el presupuesto se respeta");
     }
 
@@ -1182,6 +1381,14 @@ mod tests {
         }
         let current = slot.generation();
 
+        assert!(
+            !slot.is_current(stale),
+            "una generación vieja ya no es la vigente"
+        );
+        assert!(
+            slot.is_current(current),
+            "la petición nueva sí es la vigente"
+        );
         assert!(
             !slot.land(stale, Pixels::from_rgba(1, 1, vec![1, 2, 3, 255])),
             "la respuesta vieja no se aplica"
@@ -1241,6 +1448,82 @@ mod tests {
         drop(second);
         assert!(!lock_cache(&cache).contains(&path));
         assert!(lock_cache(&cache).is_empty());
+    }
+
+    // --- Admisión de decodificaciones -----------------------------------
+
+    /// La puerta nunca admite más decodes que su tope y libera el permiso al
+    /// soltarlo.
+    #[test]
+    fn admission_gate_bounds_concurrent_decodes() {
+        let gate = Arc::new(DecodeGate::new(2));
+        let first = gate.acquire();
+        let second = gate.acquire();
+        {
+            let mut state = lock(&gate.state);
+            assert!(
+                !state.try_acquire(),
+                "con dos permisos vivos no cabe un tercero"
+            );
+            assert_eq!(state.active, 2);
+        }
+        drop(first);
+        {
+            let mut state = lock(&gate.state);
+            assert!(state.try_acquire(), "al soltar un permiso cabe otro");
+            state.release();
+        }
+        drop(second);
+        assert_eq!(lock(&gate.state).active, 0);
+    }
+
+    /// Un worker que espera turno se despierta en cuanto otro suelta el permiso.
+    #[test]
+    fn admission_gate_wakes_a_waiter_when_a_permit_is_released() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let gate = Arc::new(DecodeGate::new(1));
+        let held = gate.acquire();
+        let (done, finished) = mpsc::channel();
+        let waiter = {
+            let gate = Arc::clone(&gate);
+            thread::spawn(move || {
+                let _permit = gate.acquire();
+                done.send(()).expect("avisar");
+            })
+        };
+        assert!(
+            finished.recv_timeout(Duration::from_millis(100)).is_err(),
+            "sin permiso libre el worker espera"
+        );
+        drop(held);
+        finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("el permiso liberado despierta al que espera");
+        waiter.join().expect("el worker terminó");
+    }
+
+    /// Una petición encolada deja de ser vigente si la entrada se desaloja o el
+    /// pin se cierra: el worker no decodifica trabajo inútil.
+    #[test]
+    fn queued_request_is_no_longer_current_after_eviction_or_close() {
+        let cache = PreviewCache::shared(2);
+        let path = preview_png("current");
+        let content = PinContent::from_png(&path, &cache).expect("PNG válido");
+        let slot = Arc::clone(content.preview());
+        let generation = slot.generation();
+
+        slot.evict();
+        assert!(
+            !slot.is_current(generation),
+            "una petición desalojada ya no es la vigente"
+        );
+        drop(content);
+        assert!(
+            !slot.is_current(slot.generation()),
+            "sin usos no hay petición vigente"
+        );
     }
 
     /// Un presupuesto vacío no retiene nada: la petición asíncrona no bloquea y

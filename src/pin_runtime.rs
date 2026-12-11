@@ -417,6 +417,7 @@ fn decode_pin(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::png::crc32;
 
     #[test]
     fn pin_size_mirrors_the_spec_that_creates_the_window() {
@@ -584,21 +585,6 @@ mod tests {
         crc_input.extend_from_slice(data);
         out.extend_from_slice(&crc32(&crc_input).to_be_bytes());
         out
-    }
-
-    fn crc32(bytes: &[u8]) -> u32 {
-        let mut crc = 0xFFFF_FFFFu32;
-        for &byte in bytes {
-            crc ^= u32::from(byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        crc ^ 0xFFFF_FFFF
     }
 
     fn adler32(bytes: &[u8]) -> u32 {
