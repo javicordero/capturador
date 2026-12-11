@@ -592,7 +592,9 @@ mod tests {
     };
 
     fn key(path: &Path) -> String {
-        path.to_string_lossy().to_lowercase()
+        // Separadores normalizados: las pruebas usan rutas de estilo Windows
+        // («C:\destino») y en Linux «\» no separa componentes.
+        path.to_string_lossy().replace('\\', "/").to_lowercase()
     }
 
     /// Sistema de archivos en memoria: ninguna prueba de este módulo (salvo las
@@ -682,7 +684,9 @@ mod tests {
     }
 
     fn path(value: &str) -> PathBuf {
-        PathBuf::from(value)
+        // En Linux «\» no es separador: se traduce al separador real para que
+        // file_name/parent/join se comporten como en Windows.
+        PathBuf::from(value.replace('\\', std::path::MAIN_SEPARATOR_STR))
     }
 
     fn item(id: u64, source: &str) -> SaveItem {
@@ -728,7 +732,7 @@ mod tests {
             mock.bytes(r"C:\destino\captura.png").unwrap(),
             b"\x89PNG-original"
         );
-        assert_eq!(mock.written(), vec![r"c:\destino\captura.png".to_string()]);
+        assert_eq!(mock.written(), vec!["c:/destino/captura.png".to_string()]);
         assert!(report.failed.is_empty());
         assert!(report.skipped.is_empty());
         assert!(!report.canceled);

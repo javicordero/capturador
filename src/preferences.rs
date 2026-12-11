@@ -483,13 +483,14 @@ impl Default for Hotkeys {
 impl Hotkeys {
     /// `true` si `capture` es Impr Pant sin modificadores.
     ///
-    /// Se deriva del chord con el mismo analizador que decide la ruta de
-    /// registro ([crate::hotkey_host::Chord::needs_thread_hotkey]): no se
-    /// guarda un booleano aparte que pueda contradecir la cadena. Un atajo
-    /// inválido o vacío no usa Impr Pant.
+    /// Se deriva del chord con el mismo analizador que clasifica la tecla
+    /// ([crate::hotkey_host::Chord::is_bare_printscreen]): no se guarda un
+    /// booleano aparte que pueda contradecir la cadena. La ruta de registro es
+    /// otra decisión: en Windows esa tecla necesita el hilo propio y en Linux
+    /// la registra Rune. Un atajo inválido o vacío no usa Impr Pant.
     pub fn capture_uses_printscreen(&self) -> bool {
         crate::hotkey_host::Chord::parse(&self.capture)
-            .map(|chord| chord.needs_thread_hotkey())
+            .map(|chord| chord.is_bare_printscreen())
             .unwrap_or(false)
     }
 }

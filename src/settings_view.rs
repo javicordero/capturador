@@ -3513,6 +3513,13 @@ mod tests {
             if HOST_ONLY.contains(&class) {
                 continue;
             }
+            // La tarjeta de Impr Pant no existe en hosts sin el servicio
+            // Win32 (Linux), así que su acción tampoco puede tener fila.
+            if !crate::platform::capabilities().printscreen_setup
+                && matches!(class, ActionClass::CheckPrintScreenDelivery)
+            {
+                continue;
+            }
             assert!(
                 covered.contains(&class),
                 "ninguna fila permite {}; no se puede perder una opción",
@@ -3527,6 +3534,7 @@ mod tests {
 
     /// Los estados de Impr Pant, ejercitados uno a uno, cubren todas las
     /// acciones nuevas: ninguna opción del contrato se queda sin fila.
+    #[cfg(windows)]
     #[test]
     fn printscreen_states_cover_every_action_class() {
         use crate::printscreen::Summary;
@@ -3647,10 +3655,19 @@ mod tests {
         ];
 
         for (section, ids) in expected {
+            // La tarjeta de Impr Pant solo existe donde hay servicio Win32.
+            let expected_ids: Vec<&str> = ids
+                .iter()
+                .copied()
+                .filter(|id| {
+                    crate::platform::capabilities().printscreen_setup
+                        || !id.starts_with("printscreen-")
+                })
+                .collect();
             for lang in Lang::ALL {
                 let model = model_in(section, lang);
                 let got: Vec<&str> = model.rows().map(|row| row.id).collect();
-                assert_eq!(got, ids.to_vec(), "filas de {} en {lang:?}", section.id());
+                assert_eq!(got, expected_ids, "filas de {} en {lang:?}", section.id());
             }
         }
 
@@ -3695,11 +3712,18 @@ mod tests {
         assert_eq!(es.cards[1].id, "combos");
         assert_eq!(es.cards[1].title.as_ref(), "Combinaciones");
         assert_eq!(en.cards[1].title.as_ref(), "Combinations");
-        assert_eq!(es.cards[2].id, "printscreen");
-        assert_eq!(es.cards[2].title.as_ref(), "Impr Pant en Windows");
-        assert_eq!(en.cards[2].title.as_ref(), "Print Screen in Windows");
+        // La tarjeta de Impr Pant solo existe donde hay servicio Win32.
+        if crate::platform::capabilities().printscreen_setup {
+            assert_eq!(es.cards[2].id, "printscreen");
+            assert_eq!(es.cards[2].title.as_ref(), "Impr Pant en Windows");
+            assert_eq!(en.cards[2].title.as_ref(), "Print Screen in Windows");
+        } else {
+            assert_eq!(es.cards.len(), 2);
+            assert_eq!(en.cards.len(), 2);
+        }
     }
 
+    #[cfg(windows)]
     #[test]
     fn printscreen_card_returns_with_its_state_rows_and_not_the_old_ones() {
         for lang in Lang::ALL {
@@ -6204,6 +6228,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     fn printscreen_model(status: RuntimeStatus, blocked: bool) -> Model {
         let mut settings = Settings::default();
         settings.set_status(status);
@@ -6258,6 +6283,7 @@ mod tests {
         ));
     }
 
+    #[cfg(windows)]
     #[test]
     fn printscreen_card_rows_follow_the_state_matrix() {
         use crate::printscreen::Summary;

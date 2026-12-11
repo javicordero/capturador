@@ -52,6 +52,7 @@ fn resolve(
 
 /// Lee una clave de `org.gnome.desktop.interface`; None si gsettings no está
 /// o no conoce la clave.
+#[cfg(not(test))]
 fn gsettings_get(key: &str) -> Option<String> {
     let output = std::process::Command::new("gsettings")
         .args(["get", "org.gnome.desktop.interface", key])
@@ -65,23 +66,32 @@ fn gsettings_get(key: &str) -> Option<String> {
 
 /// Devuelve si el escritorio prefiere tema oscuro; `fallback` es el valor que
 /// Rune ya resolvió y se usa cuando ninguna fuente responde.
+///
+/// En pruebas nunca se consulta el escritorio real (gsettings o el entorno):
+/// se devuelve `fallback`, igual que el backend de Windows con su registro.
 pub fn system_theme_dark(fallback: bool) -> bool {
-    if let Some(value) = gsettings_get("color-scheme")
-        && let Some(dark) = color_scheme_is_dark(&value)
+    #[cfg(not(test))]
     {
-        return dark;
+        return desktop_theme_dark(fallback);
     }
-    if let Some(value) = gsettings_get("gtk-theme")
-        && let Some(dark) = gtk_theme_is_dark(&value)
+    #[cfg(test)]
     {
-        return dark;
+        fallback
     }
-    if let Ok(value) = std::env::var("GTK_THEME")
-        && let Some(dark) = gtk_theme_is_dark(&value)
-    {
-        return dark;
-    }
-    fallback
+}
+
+/// Lee las fuentes del escritorio y decide con [`resolve`]; fuera de pruebas.
+#[cfg(not(test))]
+fn desktop_theme_dark(fallback: bool) -> bool {
+    let color_scheme = gsettings_get("color-scheme");
+    let gtk_theme = gsettings_get("gtk-theme");
+    let gtk_theme_env = std::env::var("GTK_THEME").ok();
+    resolve(
+        color_scheme.as_deref(),
+        gtk_theme.as_deref(),
+        gtk_theme_env.as_deref(),
+        fallback,
+    )
 }
 
 #[cfg(test)]

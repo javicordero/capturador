@@ -545,7 +545,7 @@ fn read_dword_value(key: &RegistryKey, name: &str) -> Result<Option<u32>, String
 ///
 /// La subclave es un parámetro para que las pruebas usen una clave temporal
 /// propia en vez del ajuste real del usuario.
-#[cfg(test)]
+#[cfg(all(test, windows))]
 fn capture_previous_at(hive: RegistryHive, subkey: &str, name: &str) -> Result<Previous, String> {
     Ok(match read_dword(hive, subkey, name)? {
         Some(value) => Previous::Value(value),
@@ -611,7 +611,7 @@ fn restore_at(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 fn disable_keeping_previous_at(
     hive: RegistryHive,
     subkey: &str,
@@ -1586,8 +1586,11 @@ fn write_string_value(key: &RegistryKey, name: &str, value: &str) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use std::sync::atomic::{AtomicU64, Ordering};
+    #[cfg(windows)]
     use std::sync::{Mutex, MutexGuard};
+    #[cfg(windows)]
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
@@ -1881,7 +1884,9 @@ mod tests {
         assert!(notice.contains("Se escribió 0"));
     }
 
+    #[cfg(windows)]
     const TEST_ROOT: &str = "Software\\Capturador-Test";
+    #[cfg(windows)]
     static TEST_KEY_LOCK: Mutex<()> = Mutex::new(());
 
     /// Clave de registro temporal y única por prueba.
@@ -1889,11 +1894,13 @@ mod tests {
     /// Se crea al construirla y se borra al soltarla, también si la prueba
     /// falla. El candado serializa su uso para poder retirar la clave padre
     /// sin carreras. Nunca apunta al ajuste real de Impr Pant.
+    #[cfg(windows)]
     struct TempKey {
         path: String,
         _guard: MutexGuard<'static, ()>,
     }
 
+    #[cfg(windows)]
     impl TempKey {
         fn new() -> Self {
             let guard = TEST_KEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1917,6 +1924,7 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     impl Drop for TempKey {
         fn drop(&mut self) {
             // Solo el subárbol único de esta prueba y, si quedó vacía, la
@@ -1927,19 +1935,23 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     fn create_key(hive: RegistryHive, subkey: &str) -> Result<(), RegistryError> {
         RegistryKey::create(hive, subkey).map(|_| ())
     }
 
+    #[cfg(windows)]
     fn delete_key(hive: RegistryHive, subkey: &str) -> Result<(), RegistryError> {
         crate::platform::delete_key(hive, subkey)
     }
 
+    #[cfg(windows)]
     fn delete_tree(hive: RegistryHive, subkey: &str) -> Result<(), RegistryError> {
         crate::platform::delete_tree(hive, subkey)
     }
 
     /// Escribe un valor REG_SZ en la clave temporal (solo pruebas).
+    #[cfg(windows)]
     fn write_string(hive: RegistryHive, subkey: &str, name: &str, value: &str) {
         let key = RegistryKey::open_write(hive, subkey).expect("abrir clave temporal");
         key.write_string(name, value)
@@ -1949,6 +1961,7 @@ mod tests {
     /// Ciclo completo en una clave temporal: fija el valor inicial (si lo
     /// hay), captura y escribe 0, comprueba el 0 intermedio y revierte.
     /// Devuelve (previo capturado, valor durante, valor final).
+    #[cfg(windows)]
     fn roundtrip(initial: Option<u32>) -> (Previous, Option<u32>, Option<u32>) {
         let key = TempKey::new();
         let path = key.path();
@@ -1965,6 +1978,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn temporary_key_distinguishes_absent_zero_one_and_other_values() {
         let key = TempKey::new();
         let path = key.path();
@@ -1999,21 +2013,25 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn reversion_is_exact_when_the_previous_value_was_one() {
         assert_eq!(roundtrip(Some(1)), (Previous::Value(1), Some(0), Some(1)));
     }
 
     #[test]
+    #[cfg(windows)]
     fn reversion_is_exact_when_the_previous_value_was_zero() {
         assert_eq!(roundtrip(Some(0)), (Previous::Value(0), Some(0), Some(0)));
     }
 
     #[test]
+    #[cfg(windows)]
     fn reversion_is_exact_when_the_previous_value_was_absent() {
         assert_eq!(roundtrip(None), (Previous::Missing, Some(0), None));
     }
 
     #[test]
+    #[cfg(windows)]
     fn reversion_keeps_unexpected_values_exactly() {
         assert_eq!(
             roundtrip(Some(0x8000_0001)),
@@ -2022,6 +2040,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn temporary_key_operations_never_touch_the_real_setting() {
         // Todas las operaciones reciben una ruta temporal bajo TEST_ROOT: el
         // ajuste real de Impr Pant no se consulta ni se escribe en pruebas.
@@ -2544,6 +2563,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn record_roundtrips_and_clears_in_a_temporary_key() {
         let key = TempKey::new();
         let path = key.path();
@@ -2590,6 +2610,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn record_rejects_a_missing_or_unknown_schema() {
         let key = TempKey::new();
         let path = key.path();
@@ -2609,6 +2630,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn record_rejects_was_present_without_previous() {
         let key = TempKey::new();
         let path = key.path();
@@ -2619,6 +2641,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn record_defaults_written_and_active_when_absent() {
         let key = TempKey::new();
         let path = key.path();
@@ -2635,6 +2658,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn record_tolerates_unknown_origin_and_last_change() {
         let key = TempKey::new();
         let path = key.path();
@@ -2668,6 +2692,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
     fn record_changed_at_roundtrips_and_saturates_to_a_dword() {
         let key = TempKey::new();
         let path = key.path();

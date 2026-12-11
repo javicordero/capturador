@@ -79,10 +79,16 @@ pub(super) enum HotkeyRoute {
 /// demás conserva el registro por ventana y debe ser un atajo válido de Rune.
 /// La decisión no mira ventanas ni visibilidad: es función solo del atajo.
 pub(super) fn hotkey_route(value: &str) -> Result<HotkeyRoute, String> {
-    if let Ok(chord) = hotkey_host::Chord::parse(value)
-        && chord.needs_thread_hotkey()
-    {
-        return Ok(HotkeyRoute::Thread(chord));
+    if let Ok(chord) = hotkey_host::Chord::parse(value) {
+        if chord.needs_thread_hotkey() {
+            return Ok(HotkeyRoute::Thread(chord));
+        }
+        // Fuera de Windows Impr Pant sin modificadores se registra con Rune
+        // como atajo de ventana: no hay RegisterHotKey ni host de hilo.
+        if chord.is_bare_printscreen() {
+            parse_hotkey(value)?;
+            return Ok(HotkeyRoute::Window);
+        }
     }
     // Ctrl+S belongs to the window (local save): no field may register it
     // globally, or the global registration would consume the key before the
@@ -108,7 +114,7 @@ pub(super) fn alternate_capture_wanted(
     capture: &str,
 ) -> bool {
     (needs_fix || policy_blocked || !capture_registered)
-        && matches!(hotkey_route(capture), Ok(HotkeyRoute::Thread(_)))
+        && hotkey_host::Chord::parse(capture).is_ok_and(|chord| chord.is_bare_printscreen())
 }
 
 /// Alternativas de captura en orden: la persistida y, después, la reserva.
@@ -166,12 +172,12 @@ pub(super) fn same_chord(first: &str, second: &str) -> bool {
 
 /// Validates a shortcut before a global registration, with one exception:
 /// bare Print Screen. `hotkeys::parse` requires Ctrl or Alt, but plain Print
-/// Screen is the default capture shortcut and is retained by
-/// `hotkey_host`'s own thread instead of Rune (RC-02), so it never reaches
-/// `RegisterHotKey` on the window.
+/// Screen is the default capture shortcut: on Windows it is retained by
+/// `hotkey_host`'s own thread instead of Rune (RC-02) and on Linux Rune
+/// registers it like any window shortcut.
 pub(super) fn validate_global_hotkey(value: &str) -> Result<(), String> {
     if let Ok(chord) = hotkey_host::Chord::parse(value)
-        && chord.needs_thread_hotkey()
+        && chord.is_bare_printscreen()
     {
         return Ok(());
     }
