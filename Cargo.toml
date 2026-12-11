@@ -14,6 +14,11 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 # Extensiones X11 que usa el backend Linux (L1: Shape). Rune ya trae x11rb con
 # dl-libxcb y allow-unsafe-code; aquí solo se declaran las que Capturador usa.
 x11rb = { version = "0.13.2", features = ["shape"] }
+# Portapapeles del worker (L2): arboard sirve la selección X11 desde un dueño
+# estático. Ya está en Cargo.lock vía Rune; se declara la feature de imagen.
+arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
+# Hora local (L3): localtime_r. Ya está en Cargo.lock vía Rune.
+libc = "0.2.191"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
