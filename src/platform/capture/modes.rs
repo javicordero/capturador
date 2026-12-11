@@ -2762,11 +2762,21 @@ mod tests {
     #[test]
     fn t12_single_production_crop_route_and_png_file_roundtrip() {
         let capture_src = production_source(include_str!("mod.rs"));
+        let pixels_src = production_source(include_str!("pixels.rs"));
         let modes_src = production_source(include_str!("modes.rs"));
         // Exactly one crop+conversion implementation in the capture code; this
-        // module defines none and calls the parent's for its five modes.
-        assert_eq!(capture_src.matches("fn crop_bgra_to_rgba(").count(), 1);
-        assert_eq!(capture_src.matches("fn crop_rgba(").count(), 1);
+        // module defines none and calls the parent's for its five modes. The
+        // implementation lives in `pixels.rs`, so scan both production files.
+        assert_eq!(
+            capture_src.matches("fn crop_bgra_to_rgba(").count()
+                + pixels_src.matches("fn crop_bgra_to_rgba(").count(),
+            1
+        );
+        assert_eq!(
+            capture_src.matches("fn crop_rgba(").count()
+                + pixels_src.matches("fn crop_rgba(").count(),
+            1
+        );
         assert_eq!(modes_src.matches("fn crop_bgra_to_rgba(").count(), 0);
         assert_eq!(modes_src.matches("fn crop_dib_bgra_to_rgba(").count(), 0);
         assert_eq!(
