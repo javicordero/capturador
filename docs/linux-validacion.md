@@ -503,7 +503,77 @@ Los scripts de `packaging/linux/` generan artefactos para probar en tu máquina.
 en Linux: solo se ha validado la estructura en Windows. Detalle de cada
 formato: [packaging/linux/README.md](../../packaging/linux/README.md).
 
-### 8.1 Paquete Debian (.deb)
+### 8.1 Descargar el paquete Linux
+
+Hoy no hay paquetes Linux publicados en una release: el artefacto del CI es la
+única vía para conseguir un binario Linux ya compilado. Todo lo que se descarga
+aquí es material de prueba, sin firma.
+
+#### Vía artefactos de GitHub Actions
+
+1. Abre <https://github.com/javicordero/capturador/actions>.
+2. Entra en el run más reciente del workflow **CI** sobre `main` (un push a
+   main, no un run de una PR).
+3. Baja al final de la página del run, a la sección **Artifacts**.
+4. Descarga el artefacto `capturador-linux`, que sube el job `linux-package`
+   («Linux packaging (.deb and tarball)»). GitHub lo entrega como ZIP y
+   **exige iniciar sesión** para descargar artefactos, incluso en un repo
+   público.
+5. Descomprime el ZIP. Contiene el `.deb` y el `.tar.gz` con sus `.sha256`
+   (el AppImage no se genera en el CI).
+6. Elige el formato según tu distro (abajo) y, si quieres comprobar la
+   integridad, verifica el hash junto al archivo:
+   `sha256sum -c capturador_<version>-1_<arch>.deb.sha256`.
+
+Los artefactos caducan y cada run sube los suyos: si el enlace ya no está,
+prueba con el run más reciente.
+
+#### Vía release
+
+Hoy **no existe ninguna release con paquetes Linux** (la `v0.1.0-rc1` solo
+trae el instalador de Windows). Cuando se publique una, el camino sería:
+
+1. Abrir <https://github.com/javicordero/capturador/releases>.
+2. Entrar en la release y bajar a **Assets**.
+3. Descargar el archivo del formato elegido (`.deb`, `.AppImage` o
+   `.tar.gz`).
+4. Si la release incluye `SHA256SUMS`, verificar antes de instalar:
+   `sha256sum -c SHA256SUMS --ignore-missing`.
+5. Instalar con las instrucciones del formato.
+
+No des por hecha una release: comprueba la página antes.
+
+#### Qué formato elegir
+
+| Distro | Formato | Instalación |
+|---|---|---|
+| Debian, Ubuntu, Mint, Pop!_OS | `.deb` | `sudo apt install ./capturador_<version>-1_<arch>.deb` |
+| Cualquier distro | AppImage | `chmod +x Capturador-<version>-<arch>.AppImage` y ejecutarlo; FUSE es opcional |
+| Cualquier distro (fallback) | tarball | `tar -xzf Capturador-<version>-<arch>.tar.gz`, `cd` a la carpeta y `./install.sh` |
+
+- **`.deb`** (Debian/Ubuntu/Mint/Pop!_OS): mejor integración (menú, iconos,
+  metainfo). `apt install ./archivo.deb` resuelve las dependencias; con
+  `dpkg -i` haría falta `sudo apt -f install` después.
+- **AppImage** (cualquier distro): un solo archivo, no instala nada. Si no hay
+  FUSE (por ejemplo en Ubuntu 24.04 sin `libfuse2t64`), ejecútalo con
+  `--appimage-extract-and-run`. En el CI aún no se genera: constrúyelo con
+  `packaging/linux/build-appimage.sh`.
+- **Tarball** (fallback): `install.sh` instala por usuario en
+  `${PREFIX:-$HOME/.local}`, sin root; para desinstalar, borra lo que copió.
+
+Los scripts para generar cada formato tú mismo están en las secciones
+siguientes.
+
+#### Advertencias honestas
+
+- Los artefactos del CI se compilan en **Ubuntu 24.04** (glibc reciente): en
+  distros con una glibc más antigua el binario puede no arrancar.
+- **No están firmados**: solo hay hashes `.sha256` junto a cada archivo, y un
+  hash no prueba autoría.
+- **Nadie los ha probado en Linux real todavía**: que el CI compile no es una
+  validación de ejecución. Si algo falla, usa la plantilla de la sección 6.
+
+### 8.2 Paquete Debian (.deb)
 
 Desde la raíz del repositorio, en Linux:
 
@@ -537,7 +607,7 @@ Desinstalar:
 sudo apt remove capturador
 ```
 
-### 8.2 AppImage
+### 8.3 AppImage
 
 ```bash
 bash packaging/linux/build-appimage.sh
@@ -549,7 +619,7 @@ Necesita `linuxdeploy` y `appimagetool` en `PATH` (o `LINUXDEPLOY` /
 `APPIMAGETOOL`). En Ubuntu 24.04 hace falta `libfuse2t64` o ejecutar con
 `--appimage-extract-and-run`. Desinstalar es borrar el archivo.
 
-### 8.3 Tarball
+### 8.4 Tarball
 
 ```bash
 bash packaging/linux/build-tarball.sh
@@ -563,7 +633,7 @@ copia el binario a `bin/` y el resto de `usr/` al prefijo. Para desinstalar,
 borra `~/.local/bin/capturador` y lo que `install.sh` copió bajo el prefijo
 (entrada de aplicaciones, iconos, metainfo y documentación).
 
-### 8.4 Qué comprobar tras instalar
+### 8.5 Qué comprobar tras instalar
 
 - [ ] El menú de aplicaciones muestra «Capturador» (búscalo por ese nombre).
 - [ ] El icono aparece en el menú y en la ventana (hoy es provisional).
@@ -573,7 +643,7 @@ borra `~/.local/bin/capturador` y lo que `install.sh` copió bajo el prefijo
 - [ ] Preferencias, lote e historial se guardan en las rutas XDG.
 - [ ] Desinstalar elimina la entrada del menú y el binario, sin restos.
 
-### 8.5 Qué reportar si falla
+### 8.6 Qué reportar si falla
 
 Usa la plantilla de la sección 6 y añade:
 

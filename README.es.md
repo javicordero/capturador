@@ -111,6 +111,8 @@ El backend Linux está integrado: la captura X11 cubre región, ventana, monitor
 
 `packaging/linux/` contiene scripts para generar artefactos Linux de validación. Solo se han comprobado estructuralmente en Windows: ningún paquete real se ha generado ni instalado en Linux, y no se publica nada.
 
+Para descargar e instalar un artefacto Linux ya compilado (hoy solo el del CI de GitHub Actions; assets de release cuando existan), consulta «Descargar el paquete Linux» en la [guía de validación en Linux](docs/linux-validacion.md#81-descargar-el-paquete-linux).
+
 - **Paquete Debian:** `bash packaging/linux/build-deb.sh` escribe `packaging/linux/out/capturador_<version>-1_<arch>.deb` (añade `--skip-build` para reutilizar `target/release/capturador`). Se instalaría con `sudo apt install ./packaging/linux/out/capturador_*.deb`, o con `sudo dpkg -i` seguido de `sudo apt -f install` para resolver dependencias; se desinstala con `sudo apt remove capturador`.
 - **AppImage:** `bash packaging/linux/build-appimage.sh` necesita `linuxdeploy` y `appimagetool`; ejecuta el resultado tras `chmod +x packaging/linux/out/Capturador-<version>-<arch>.AppImage`.
 - **Tarball:** `bash packaging/linux/build-tarball.sh`; extráelo y ejecuta `./install.sh` para una instalación por usuario en `~/.local` (`PREFIX` cambia la ubicación).
