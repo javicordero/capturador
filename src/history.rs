@@ -83,7 +83,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt, fs,
-    io::{self, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
@@ -134,6 +134,9 @@ pub struct History {
     index_path: PathBuf,
     marker_path: PathBuf,
     leases: Arc<Mutex<BTreeSet<u64>>>,
+    /// Último resultado conocido por id, indexado por (ruta, mtime, tamaño).
+    /// Solo guarda metadatos: nunca píxeles ni bytes PNG.
+    scan_cache: Mutex<BTreeMap<u64, CachedScanEntry>>,
 }
 
 impl History {
@@ -176,6 +179,7 @@ impl History {
             index_path,
             marker_path,
             leases: Arc::new(Mutex::new(BTreeSet::new())),
+            scan_cache: Mutex::new(BTreeMap::new()),
         };
         history.recover()?;
         Ok(history)
@@ -202,7 +206,19 @@ impl History {
         Ok(self.scan()?.entries)
     }
 
-    /// Read-only verification of index, sidecars, PNG structure and checksums.
+    /// Read-only verification of index, sidecars and PNG structure.
+    ///
+    /// Never decodes pixels: dimensions come from the IHDR header and chunks
+    /// are walked by seeking over image data. Name, date and size come from
+    /// filesystem metadata. Results are cached in memory per entry keyed by
+    /// (path, mtime, size): unchanged entries are reused, changed ones are
+    /// reread and deleted ones are dropped. A checksum is contrasted only
+    /// when a full verification already computed it (import, recovery or
+    /// read); `read_png`, `read_metadata`, recovery and cleanup still verify
+    /// the complete CRC-32 on demand.
+    ///
+    /// Known limitation: content changed while keeping the same mtime and
+    /// size is not noticed until a full verification runs.
     pub fn scan(&self) -> Result<ScanReport, HistoryError> {
         self.check_layout()?;
         let mut issues = Vec::new();
@@ -214,17 +230,21 @@ impl History {
         let png_id_set: BTreeSet<_> = png_ids.iter().copied().collect();
         let metadata_id_set: BTreeSet<_> = metadata_ids.iter().copied().collect();
         let mut entries = Vec::new();
-
-        for id in &png_ids {
-            let png_path = self.images_dir.join(format!("{id}.png"));
-            match read_verified(self, *id) {
-                Ok(verified) => entries.push(verified.entry),
-                Err(failure) => issues.push(ScanIssue {
-                    id: Some(*id),
-                    path: png_path,
-                    kind: failure.kind,
-                    detail: failure.detail,
-                }),
+        {
+            let mut cache = self.lock_scan_cache();
+            // Las entradas borradas desaparecen también de la caché.
+            cache.retain(|id, _| png_id_set.contains(id));
+            for id in &png_ids {
+                let png_path = self.images_dir.join(format!("{id}.png"));
+                match self.scan_entry(*id, &png_path, &mut cache) {
+                    Ok(entry) => entries.push(entry),
+                    Err(failure) => issues.push(ScanIssue {
+                        id: Some(*id),
+                        path: png_path,
+                        kind: failure.kind,
+                        detail: failure.detail,
+                    }),
+                }
             }
         }
 
@@ -297,6 +317,145 @@ impl History {
         Ok(ScanReport { entries, issues })
     }
 
+    /// Solo pruebas: vacía la caché para medir un escaneo en frío.
+    #[cfg(test)]
+    pub fn clear_scan_cache(&self) {
+        self.lock_scan_cache().clear();
+    }
+
+    /// Caché de escaneo compartida. Un mutex envenenado solo pierde metadatos
+    /// derivados, así que se recupera en lugar de propagar el pánico.
+    fn lock_scan_cache(&self) -> MutexGuard<'_, BTreeMap<u64, CachedScanEntry>> {
+        self.scan_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Metadatos de una entrada sin decodificar píxeles: tamaño/mtime del
+    /// sistema de archivos, dimensiones de IHDR, estructura de chunks y
+    /// contraste con el sidecar. Reutiliza la caché si (ruta, mtime, tamaño) no
+    /// cambiaron.
+    fn scan_entry(
+        &self,
+        id: u64,
+        png_path: &Path,
+        cache: &mut BTreeMap<u64, CachedScanEntry>,
+    ) -> Result<HistoryEntry, EntryFailure> {
+        let metadata = fs::symlink_metadata(png_path).map_err(|error| EntryFailure {
+            kind: if error.kind() == io::ErrorKind::NotFound {
+                ScanIssueKind::MissingPng
+            } else {
+                ScanIssueKind::ReadFailed
+            },
+            detail: error.to_string(),
+        })?;
+        if !metadata.is_file() || has_reparse_point(&metadata) {
+            return Err(EntryFailure {
+                kind: ScanIssueKind::UnsafeLink,
+                detail: "PNG is not a real regular file".into(),
+            });
+        }
+        let key = ScanCacheKey {
+            path: png_path.to_owned(),
+            modified: metadata.modified().ok(),
+            len: metadata.len(),
+        };
+        let meta =
+            read_meta(&self.metadata_dir.join(format!("{id}.meta")), id).map_err(|error| {
+                match error {
+                    LoadError::Missing => EntryFailure {
+                        kind: ScanIssueKind::MissingMetadata,
+                        detail: "metadata is missing".into(),
+                    },
+                    LoadError::Corrupt(detail) => EntryFailure {
+                        kind: ScanIssueKind::CorruptMetadata,
+                        detail,
+                    },
+                    LoadError::Unsupported(detail) => EntryFailure {
+                        kind: ScanIssueKind::UnsupportedVersion,
+                        detail,
+                    },
+                    LoadError::Unsafe(detail) => EntryFailure {
+                        kind: ScanIssueKind::UnsafeLink,
+                        detail,
+                    },
+                    LoadError::Io(detail) => EntryFailure {
+                        kind: ScanIssueKind::ReadFailed,
+                        detail,
+                    },
+                }
+            })?;
+
+        let file_len = key.len;
+        let cached = cache.get(&id).filter(|entry| entry.key == key).cloned();
+        let (header, checksum) = match cached {
+            Some(entry) => (entry.header, entry.checksum),
+            None => match inspect_png_header(png_path) {
+                Ok(header) => {
+                    cache.insert(
+                        id,
+                        CachedScanEntry {
+                            key,
+                            header,
+                            checksum: None,
+                        },
+                    );
+                    (header, None)
+                }
+                Err(detail) => {
+                    cache.remove(&id);
+                    return Err(EntryFailure {
+                        kind: ScanIssueKind::CorruptPng,
+                        detail,
+                    });
+                }
+            },
+        };
+
+        if meta.bytes != file_len || meta.width != header.width || meta.height != header.height {
+            return Err(EntryFailure {
+                kind: ScanIssueKind::MetadataMismatch,
+                detail: "byte length or dimensions differ from sidecar".into(),
+            });
+        }
+        // El checksum solo puede contrastarse si una verificación completa ya
+        // lo calculó; en frío, el escaneo valida cabecera y estructura.
+        if let Some(checksum) = checksum
+            && meta.checksum != checksum
+        {
+            return Err(EntryFailure {
+                kind: ScanIssueKind::ChecksumMismatch,
+                detail: "whole-file CRC-32 differs from sidecar".into(),
+            });
+        }
+        Ok(meta)
+    }
+
+    /// Guarda el resultado de una verificación completa para que los
+    /// escaneos posteriores no relean el PNG mientras (ruta, mtime, tamaño)
+    /// no cambien.
+    fn record_verified(&self, id: u64, png_path: &Path, header: PngHeader, checksum: String) {
+        let Ok(metadata) = fs::symlink_metadata(png_path) else {
+            return;
+        };
+        if !metadata.is_file() || has_reparse_point(&metadata) {
+            return;
+        }
+        let mut cache = self.lock_scan_cache();
+        cache.insert(
+            id,
+            CachedScanEntry {
+                key: ScanCacheKey {
+                    path: png_path.to_owned(),
+                    modified: metadata.modified().ok(),
+                    len: metadata.len(),
+                },
+                header,
+                checksum: Some(checksum),
+            },
+        );
+    }
+
     /// Rebuild only history-owned derived data from intact verified PNGs.
     ///
     /// A missing/corrupt sidecar for a verified PNG can be reconstructed.
@@ -345,41 +504,47 @@ impl History {
         for id in &png_ids {
             let png_path = self.images_dir.join(format!("{id}.png"));
             let meta_path = self.metadata_dir.join(format!("{id}.meta"));
-            let raw = match read_regular_file(&png_path) {
-                Ok(raw) => raw,
-                Err(HistoryError::Io { source, .. })
-                    if source.kind() == io::ErrorKind::NotFound =>
-                {
+            // Verificación completa sin decodificar píxeles y con memoria
+            // acotada; el resultado se cachea para el scan posterior.
+            let info = match verify_png_file(&png_path) {
+                Ok(info) => info,
+                Err(PngFileFailure::Missing(detail)) => {
                     unrecovered.push(ScanIssue {
                         id: Some(*id),
                         path: png_path,
                         kind: ScanIssueKind::MissingPng,
-                        detail: source.to_string(),
+                        detail,
                     });
                     continue;
                 }
-                Err(error) => {
+                Err(PngFileFailure::Read(detail)) => {
                     unrecovered.push(ScanIssue {
                         id: Some(*id),
                         path: png_path,
                         kind: ScanIssueKind::ReadFailed,
-                        detail: error.to_string(),
+                        detail,
                     });
                     continue;
                 }
-            };
-            let info = match inspect_png(&raw, &png_path) {
-                Ok(info) => info,
-                Err(reason) => {
+                Err(PngFileFailure::Corrupt(detail)) => {
                     unrecovered.push(ScanIssue {
                         id: Some(*id),
                         path: png_path,
                         kind: ScanIssueKind::CorruptPng,
-                        detail: reason,
+                        detail,
                     });
                     continue;
                 }
             };
+            self.record_verified(
+                *id,
+                &png_path,
+                PngHeader {
+                    width: info.width,
+                    height: info.height,
+                },
+                info.checksum.clone(),
+            );
 
             let existing = read_meta(&meta_path, *id);
             let mut should_write = false;
@@ -555,6 +720,17 @@ impl History {
             }
         }
 
+        // La entrada recién escrita ya está verificada: el próximo scan no
+        // necesita releerla.
+        self.record_verified(
+            id,
+            &png_path,
+            PngHeader {
+                width: entry.width,
+                height: entry.height,
+            },
+            entry.checksum.clone(),
+        );
         self.rewrite_index()?;
         Ok(entry)
     }
@@ -922,6 +1098,11 @@ impl History {
         }
 
         if removed_any {
+            let mut cache = self.lock_scan_cache();
+            for id in &report.deleted_ids {
+                cache.remove(id);
+            }
+            drop(cache);
             self.rewrite_index()?;
         }
         Ok(report)
@@ -1290,6 +1471,38 @@ struct Verified {
     png_bytes: Vec<u8>,
 }
 
+/// Clave efectiva de la caché de escaneo: una entrada solo se reutiliza si
+/// coinciden ruta, mtime y tamaño.
+///
+/// Limitación conocida: un cambio de contenido que conserve mtime y tamaño no
+/// se detecta hasta una verificación completa (lectura, restauración,
+/// reparación o limpieza); los CRC de los chunks y el CRC-32 global siguen
+/// comprobándose en esas operaciones.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ScanCacheKey {
+    path: PathBuf,
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+/// Metadatos mínimos por entrada; nunca retiene bytes PNG ni píxeles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CachedScanEntry {
+    key: ScanCacheKey,
+    header: PngHeader,
+    /// CRC-32 del archivo completo cuando una verificación completa ya lo
+    /// calculó (importación, reparación o lectura). Permite contrastar el
+    /// sidecar en cada escaneo sin releer el PNG.
+    checksum: Option<String>,
+}
+
+/// Dimensiones leídas de la cabecera IHDR.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PngHeader {
+    width: u32,
+    height: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EntryFailure {
     kind: ScanIssueKind,
@@ -1316,10 +1529,18 @@ fn read_verified(history: &History, id: u64) -> Result<Verified, EntryFailure> {
             detail: other.to_string(),
         },
     })?;
-    let actual = inspect_png(&raw, &png_path).map_err(|detail| EntryFailure {
+    // Sin decodificar píxeles: firma, IHDR, CRC de cada chunk, IEND y CRC-32
+    // global bastan para verificar la copia; los píxeles solo se decodifican
+    // cuando un consumidor (preview, importación al lote) los usa.
+    let header = parse_png_header(&raw).map_err(|detail| EntryFailure {
         kind: ScanIssueKind::CorruptPng,
         detail,
     })?;
+    verify_png_container(&raw).map_err(|detail| EntryFailure {
+        kind: ScanIssueKind::CorruptPng,
+        detail,
+    })?;
+    let checksum = actual_checksum(&raw);
     let meta = read_meta(&meta_path, id).map_err(|error| match error {
         LoadError::Missing => EntryFailure {
             kind: ScanIssueKind::MissingMetadata,
@@ -1343,19 +1564,21 @@ fn read_verified(history: &History, id: u64) -> Result<Verified, EntryFailure> {
         },
     })?;
 
-    if meta.checksum != actual_checksum(&raw) {
+    if meta.checksum != checksum {
         return Err(EntryFailure {
             kind: ScanIssueKind::ChecksumMismatch,
             detail: "whole-file CRC-32 differs from sidecar".into(),
         });
     }
-    if meta.bytes != actual.bytes || meta.width != actual.width || meta.height != actual.height {
+    if meta.bytes != raw.len() as u64 || meta.width != header.width || meta.height != header.height
+    {
         return Err(EntryFailure {
             kind: ScanIssueKind::MetadataMismatch,
             detail: "byte length or dimensions differ from sidecar".into(),
         });
     }
 
+    history.record_verified(id, &png_path, header, checksum);
     Ok(Verified {
         entry: meta,
         png_bytes: raw,
@@ -1371,6 +1594,203 @@ fn meta_matches_info(meta: &HistoryEntry, info: &PngInfo) -> bool {
 
 fn actual_checksum(raw: &[u8]) -> String {
     format!("{:08x}", crc32(raw))
+}
+
+/// Longitud de firma + chunk IHDR completo (longitud, tipo, 13 datos, CRC).
+const PNG_HEADER_LEN: usize = 8 + 8 + 13 + 4;
+
+/// Dimensiones y validez básica desde los primeros bytes de un PNG.
+fn parse_png_header(raw: &[u8]) -> Result<PngHeader, String> {
+    if raw.len() < PNG_HEADER_LEN {
+        return Err("truncated PNG header".into());
+    }
+    if !raw.starts_with(PNG_SIGNATURE) {
+        return Err("PNG signature is missing".into());
+    }
+    let length = u32::from_be_bytes(
+        raw[8..12]
+            .try_into()
+            .map_err(|_| "truncated IHDR length".to_string())?,
+    );
+    if length != 13 || &raw[12..16] != b"IHDR" {
+        return Err("first PNG chunk is not a valid IHDR".into());
+    }
+    let width = u32::from_be_bytes(
+        raw[16..20]
+            .try_into()
+            .map_err(|_| "truncated IHDR width".to_string())?,
+    );
+    let height = u32::from_be_bytes(
+        raw[20..24]
+            .try_into()
+            .map_err(|_| "truncated IHDR height".to_string())?,
+    );
+    if width == 0 || height == 0 {
+        return Err("PNG has zero dimensions".into());
+    }
+    let expected_crc = u32::from_be_bytes(
+        raw[29..33]
+            .try_into()
+            .map_err(|_| "truncated IHDR CRC".to_string())?,
+    );
+    if crc32(&raw[12..29]) != expected_crc {
+        return Err("PNG IHDR chunk has invalid CRC".into());
+    }
+    Ok(PngHeader { width, height })
+}
+
+/// Lee solo la cabecera y recorre las cabeceras de chunk con seek: nunca lee
+/// los datos de la imagen. Comprueba firma, IHDR, longitudes coherentes, IEND
+/// final sin datos sobrantes. No valida los CRC de los datos (requiere leerlos).
+fn inspect_png_header(path: &Path) -> Result<PngHeader, String> {
+    let mut file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let len = file.metadata().map_err(|error| error.to_string())?.len();
+    let mut raw = [0u8; PNG_HEADER_LEN];
+    file.read_exact(&mut raw)
+        .map_err(|error| format!("truncated PNG header: {error}"))?;
+    let header = parse_png_header(&raw)?;
+    verify_png_structure_streaming(&mut file, len)?;
+    Ok(header)
+}
+
+/// Recorre los chunks leyendo solo su cabecera de 8 bytes y saltando los datos.
+fn verify_png_structure_streaming(file: &mut fs::File, len: u64) -> Result<(), String> {
+    let mut position = PNG_SIGNATURE.len() as u64;
+    loop {
+        if position.saturating_add(12) > len {
+            return Err("truncated PNG chunk header/footer".into());
+        }
+        file.seek(SeekFrom::Start(position))
+            .map_err(|error| error.to_string())?;
+        let mut chunk = [0u8; 8];
+        file.read_exact(&mut chunk)
+            .map_err(|error| error.to_string())?;
+        let data_len = u64::from(u32::from_be_bytes(
+            chunk[..4]
+                .try_into()
+                .map_err(|_| "truncated PNG chunk length".to_string())?,
+        ));
+        let chunk_end = position
+            .checked_add(12)
+            .and_then(|value| value.checked_add(data_len))
+            .ok_or_else(|| "PNG chunk length overflow".to_string())?;
+        if chunk_end > len {
+            return Err("truncated PNG chunk data".into());
+        }
+        if &chunk[4..8] == b"IEND" {
+            if data_len != 0 {
+                return Err("IEND chunk has data".into());
+            }
+            if chunk_end != len {
+                return Err("data after PNG IEND chunk".into());
+            }
+            return Ok(());
+        }
+        position = chunk_end;
+    }
+}
+
+/// Fallo al verificar un PNG completo, clasificado para la reparación.
+#[derive(Debug)]
+enum PngFileFailure {
+    Missing(String),
+    Read(String),
+    Corrupt(String),
+}
+
+/// Verifica un PNG completo sin decodificar píxeles, en bloques acotados:
+/// firma, IHDR, CRC de cada chunk, IEND final y CRC-32 global. La memoria usada
+/// no depende del tamaño del PNG.
+fn verify_png_file(path: &Path) -> Result<PngInfo, PngFileFailure> {
+    check_not_reparse_point(path).map_err(|error| PngFileFailure::Read(error.to_string()))?;
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(PngFileFailure::Missing(error.to_string()));
+        }
+        Err(error) => return Err(PngFileFailure::Read(error.to_string())),
+    };
+    if !metadata.is_file() || has_reparse_point(&metadata) {
+        return Err(PngFileFailure::Read("not a real regular file".into()));
+    }
+    let len = metadata.len();
+    if len < PNG_HEADER_LEN as u64 {
+        return Err(PngFileFailure::Corrupt("truncated PNG header".into()));
+    }
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(PngFileFailure::Missing(error.to_string()));
+        }
+        Err(error) => return Err(PngFileFailure::Read(error.to_string())),
+    };
+    let mut file_crc = Crc32::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+    let mut raw_header = [0u8; PNG_HEADER_LEN];
+    file.read_exact(&mut raw_header)
+        .map_err(|error| PngFileFailure::Corrupt(format!("truncated PNG header: {error}")))?;
+    file_crc.update(&raw_header);
+    let header = parse_png_header(&raw_header).map_err(PngFileFailure::Corrupt)?;
+    let mut position = PNG_HEADER_LEN as u64;
+    loop {
+        if position.saturating_add(12) > len {
+            return Err(PngFileFailure::Corrupt(
+                "truncated PNG chunk header/footer".into(),
+            ));
+        }
+        let mut chunk = [0u8; 8];
+        file.read_exact(&mut chunk)
+            .map_err(|error| PngFileFailure::Read(error.to_string()))?;
+        file_crc.update(&chunk);
+        let data_len =
+            u64::from(u32::from_be_bytes(chunk[..4].try_into().map_err(|_| {
+                PngFileFailure::Corrupt("truncated chunk length".into())
+            })?));
+        let chunk_end = position
+            .checked_add(12)
+            .and_then(|value| value.checked_add(data_len))
+            .ok_or_else(|| PngFileFailure::Corrupt("PNG chunk length overflow".into()))?;
+        if chunk_end > len {
+            return Err(PngFileFailure::Corrupt("truncated PNG chunk data".into()));
+        }
+        let mut chunk_crc = Crc32::new();
+        chunk_crc.update(&chunk[4..8]);
+        let mut remaining = data_len;
+        while remaining > 0 {
+            let take = remaining.min(buffer.len() as u64) as usize;
+            file.read_exact(&mut buffer[..take])
+                .map_err(|error| PngFileFailure::Read(error.to_string()))?;
+            chunk_crc.update(&buffer[..take]);
+            file_crc.update(&buffer[..take]);
+            remaining -= take as u64;
+        }
+        let mut crc_bytes = [0u8; 4];
+        file.read_exact(&mut crc_bytes)
+            .map_err(|error| PngFileFailure::Read(error.to_string()))?;
+        file_crc.update(&crc_bytes);
+        if chunk_crc.finish() != u32::from_be_bytes(crc_bytes) {
+            let kind = String::from_utf8_lossy(&chunk[4..8]).into_owned();
+            return Err(PngFileFailure::Corrupt(format!(
+                "PNG chunk {kind:?} has invalid CRC"
+            )));
+        }
+        position = chunk_end;
+        if &chunk[4..8] == b"IEND" {
+            if data_len != 0 {
+                return Err(PngFileFailure::Corrupt("IEND chunk has data".into()));
+            }
+            if chunk_end != len {
+                return Err(PngFileFailure::Corrupt("data after PNG IEND chunk".into()));
+            }
+            break;
+        }
+    }
+    Ok(PngInfo {
+        width: header.width,
+        height: header.height,
+        bytes: len,
+        checksum: format!("{:08x}", file_crc.finish()),
+    })
 }
 
 fn verify_png_container(raw: &[u8]) -> Result<(), String> {
@@ -2185,17 +2605,54 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
+/// Tabla CRC-32 (IEEE 802.3, reflected, polynomial `0xEDB88320`).
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0_u32; 256];
+    let mut index = 0;
+    while index < 256 {
+        let mut value = index as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            value = if value & 1 != 0 {
+                0xEDB8_8320 ^ (value >> 1)
+            } else {
+                value >> 1
+            };
+            bit += 1;
+        }
+        table[index] = value;
+        index += 1;
+    }
+    table
+};
+
+/// CRC-32 incremental para verificar archivos en bloques sin cargarlos enteros.
+struct Crc32(u32);
+
+impl Crc32 {
+    fn new() -> Self {
+        Self(u32::MAX)
+    }
+
+    fn update(&mut self, bytes: &[u8]) {
+        let mut crc = self.0;
+        for byte in bytes {
+            let index = ((crc ^ u32::from(*byte)) & 0xff) as usize;
+            crc = CRC32_TABLE[index] ^ (crc >> 8);
+        }
+        self.0 = crc;
+    }
+
+    fn finish(&self) -> u32 {
+        !self.0
+    }
+}
+
 /// CRC-32 (IEEE 802.3, reflected, polynomial `0xEDB88320`).
 pub fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = u32::MAX;
-    for byte in bytes {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
+    let mut crc = Crc32::new();
+    crc.update(bytes);
+    crc.finish()
 }
 
 #[cfg(test)]
@@ -2940,6 +3397,154 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].origin_name, "ñandú 100% = raro.png");
         assert_eq!(listed[0].id, entry.id);
+    }
+
+    #[test]
+    fn png_header_parser_accepts_valid_and_rejects_truncated_or_corrupt_headers() {
+        let temp = TestTemp::new("png-header");
+        let valid = source_png(&temp, "valid.png");
+        let bytes = fs::read(&valid).unwrap();
+        let expected = PngHeader {
+            width: 2,
+            height: 1,
+        };
+        assert_eq!(parse_png_header(&bytes).unwrap(), expected);
+        assert_eq!(inspect_png_header(&valid).unwrap(), expected);
+
+        assert!(parse_png_header(&bytes[..20]).is_err(), "cabecera truncada");
+        let mut bad_signature = bytes.clone();
+        bad_signature[0] = 0;
+        assert!(parse_png_header(&bad_signature).is_err());
+        let mut bad_ihdr_crc = bytes.clone();
+        bad_ihdr_crc[29] ^= 0xff;
+        assert!(parse_png_header(&bad_ihdr_crc).is_err());
+        let mut zero_width = bytes.clone();
+        zero_width[16..20].copy_from_slice(&0_u32.to_be_bytes());
+        assert!(parse_png_header(&zero_width).is_err());
+
+        // Estructura de chunks: truncada o con datos después de IEND.
+        let truncated = temp.root("truncated.png");
+        fs::write(&truncated, &bytes[..bytes.len() - 5]).unwrap();
+        assert!(inspect_png_header(&truncated).is_err());
+        let trailing = temp.root("trailing.png");
+        let mut with_trailing = bytes.clone();
+        with_trailing.extend_from_slice(b"x");
+        fs::write(&trailing, &with_trailing).unwrap();
+        assert!(inspect_png_header(&trailing).is_err());
+    }
+
+    #[test]
+    fn scan_cache_reuses_unchanged_entries_and_invalidates_changed_or_deleted_ones() {
+        let temp = TestTemp::new("scan-cache");
+        let source = source_png(&temp, "source.png");
+        let mut history = history(&temp);
+        let first = history.import_png(&source).unwrap();
+        let second = history.import_png(&source).unwrap();
+
+        let report = history.scan().unwrap();
+        assert_eq!(report.entries.len(), 2);
+        assert_eq!(history.lock_scan_cache().len(), 2);
+
+        // El PNG cambia de tamaño: se relee y el sidecar deja de cuadrar.
+        let png = history.png_path(first.id).unwrap();
+        write_png(
+            &png,
+            3,
+            2,
+            &[
+                0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255,
+            ],
+        );
+        let report = history.scan().unwrap();
+        assert!(report.entries.iter().all(|entry| entry.id != first.id));
+        assert!(issue_kind(&report, ScanIssueKind::MetadataMismatch));
+
+        // El PNG borrado desaparece del scan y de la caché.
+        fs::remove_file(history.png_path(second.id).unwrap()).unwrap();
+        let report = history.scan().unwrap();
+        assert!(report.entries.is_empty());
+        assert!(!history.lock_scan_cache().contains_key(&second.id));
+    }
+
+    #[test]
+    fn scan_cache_rechecks_when_mtime_changes_even_with_the_same_size() {
+        let temp = TestTemp::new("scan-cache-mtime");
+        let source = source_png(&temp, "source.png");
+        let mut history = history(&temp);
+        let entry = history.import_png(&source).unwrap();
+        let png = history.png_path(entry.id).unwrap();
+        let mut corrupted = fs::read(&png).unwrap();
+        corrupted[29] ^= 0xff; // CRC de IHDR inválido, mismo tamaño
+        fs::write(&png, &corrupted).unwrap();
+        let past = SystemTime::now() - std::time::Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(&png)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
+
+        let report = history.scan().unwrap();
+        assert!(report.entries.is_empty());
+        assert!(issue_kind(&report, ScanIssueKind::CorruptPng));
+    }
+
+    #[test]
+    fn scan_reads_only_the_header_and_never_decodes_pixels() {
+        let temp = TestTemp::new("scan-no-decode");
+        let history = history(&temp);
+        // Contenedor PNG válido (CRC de chunks correctos) con IDAT que no es
+        // un flujo zlib: decodificar píxeles fallaría, leer la cabecera no.
+        let raw = fake_png_with_invalid_idat(2, 1);
+        assert!(inspect_png(&raw, Path::new("fake.png")).is_err());
+
+        let id = 1;
+        fs::write(history.png_path(id).unwrap(), &raw).unwrap();
+        let entry = HistoryEntry {
+            id,
+            created_unix_ms: 1,
+            width: 2,
+            height: 1,
+            bytes: raw.len() as u64,
+            checksum: actual_checksum(&raw),
+            origin_name: "fake.png".into(),
+        };
+        fs::write(history.metadata_path(id).unwrap(), render_meta(&entry)).unwrap();
+
+        let report = history.scan().unwrap();
+        assert_eq!(report.entries, vec![entry]);
+        // El índice derivado no conoce la entrada creada a mano; lo que importa
+        // es que el PNG no se marca como dañado ni se decodifica.
+        assert!(!issue_kind(&report, ScanIssueKind::CorruptPng));
+        assert!(
+            report
+                .issues
+                .iter()
+                .all(|issue| issue.kind == ScanIssueKind::IndexMismatch)
+        );
+    }
+
+    fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        let mut crc_input = kind.to_vec();
+        crc_input.extend_from_slice(data);
+        out.extend_from_slice(&crc32(&crc_input).to_be_bytes());
+        out
+    }
+
+    fn fake_png_with_invalid_idat(width: u32, height: u32) -> Vec<u8> {
+        let mut ihdr = Vec::new();
+        ihdr.extend_from_slice(&width.to_be_bytes());
+        ihdr.extend_from_slice(&height.to_be_bytes());
+        ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // RGBA8, sin entrelazar
+        let mut raw = PNG_SIGNATURE.to_vec();
+        raw.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+        raw.extend_from_slice(&png_chunk(b"IDAT", b"not a zlib stream"));
+        raw.extend_from_slice(&png_chunk(b"IEND", &[]));
+        raw
     }
 
     fn try_symlink_file(target: &Path, link: &Path) -> bool {

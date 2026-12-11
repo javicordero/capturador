@@ -170,19 +170,28 @@ impl State {
                         *guard = Some(HistoryService::open(&root).map_err(|e| e.to_string())?);
                     }
                     let service = guard.as_ref().expect("abierto arriba");
-                    let report = service.restore_report(&ids);
-                    let mut store = store.lock().map_err(|e| e.to_string())?;
-                    if store.is_none() {
-                        *store = Some(Store::new()?);
-                    }
-                    let store = store.as_mut().expect("abierto arriba");
-                    let mut captures = Vec::with_capacity(report.restored.len());
-                    for restored in &report.restored {
-                        if let Ok(capture) = store.import_png(&restored.bytes) {
-                            captures.push(capture);
+                    // Streaming: cada PNG verificado se importa al lote y se
+                    // suelta antes de leer el siguiente; el pico de memoria es
+                    // como mucho una captura.
+                    let mut captures = Vec::new();
+                    let mut import_failed = 0_usize;
+                    let summary = service.restore_stream(&ids, |restored| {
+                        let imported = (|| -> Result<crate::batch::Capture, String> {
+                            let mut store = store.lock().map_err(|e| e.to_string())?;
+                            if store.is_none() {
+                                *store = Some(Store::new()?);
+                            }
+                            store
+                                .as_mut()
+                                .expect("abierto arriba")
+                                .import_png(&restored.bytes)
+                        })();
+                        match imported {
+                            Ok(capture) => captures.push(capture),
+                            Err(_) => import_failed += 1,
                         }
-                    }
-                    Ok((captures, report.failed.len()))
+                    });
+                    Ok((captures, summary.failed.len() + import_failed))
                 })();
                 panel.update(move |s, _| {
                     s.busy = false;

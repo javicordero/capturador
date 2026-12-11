@@ -199,11 +199,12 @@ impl HistoryService {
     /// más antigua.
     ///
     /// Hace **un único** `scan()` (una pasada para leer y verificar índice,
-    /// sidecars, PNGs y checksums) y filtra en memoria: no hay E/S adicional
-    /// por entrada ni una lectura por resultado. Las entradas dañadas,
-    /// ausentes o desconocidas se omiten igual que en [`Self::view`] y no
-    /// hacen fallar al resto; solo un problema estructural de la raíz
-    /// (enlace, marcador no soportado, E/S del directorio) se propaga.
+    /// sidecars y estructura de los PNG, sin decodificar píxeles ni releer los
+    /// que no cambiaron) y filtra en memoria: no hay E/S adicional por
+    /// entrada ni una lectura por resultado. Las entradas dañadas, ausentes o
+    /// desconocidas se omiten igual que en [`Self::view`] y no hacen fallar al
+    /// resto; solo un problema estructural de la raíz (enlace, marcador no
+    /// soportado, E/S del directorio) se propaga.
     ///
     /// `query` vacía (o solo espacios) coincide con todo. Si no lo está, se
     /// compara en minúsculas contra el nombre de origen (subcadena), contra el
@@ -247,6 +248,10 @@ impl HistoryService {
     /// entrega resultados parciales. Para continuar tras un fallo, usar
     /// [`Self::restore_report`]. La lista puede repetir ids y cada aparición
     /// se restaura en su posición.
+    ///
+    /// Conserva en memoria todos los bytes restaurados hasta devolver; para
+    /// selecciones grandes usar [`Self::restore_stream`], que los libera
+    /// entrada a entrada.
     pub fn restore_bytes(&self, ids: &[u64]) -> Result<Vec<RestoredCapture>, HistoryRuntimeError> {
         let mut restored = Vec::with_capacity(ids.len());
         for (index, id) in ids.iter().copied().enumerate() {
@@ -262,6 +267,9 @@ impl HistoryService {
     /// orden y separa los restaurados de los fallidos, sin detenerse en el
     /// primero ni deshacer lecturas. El orden de `restored` es el de la lista
     /// original, omitiendo los fallidos.
+    ///
+    /// También acumula los bytes restaurados; para grandes selecciones usar
+    /// [`Self::restore_stream`].
     pub fn restore_report(&self, ids: &[u64]) -> RestoreReport {
         let mut report = RestoreReport::default();
         for (index, id) in ids.iter().copied().enumerate() {
@@ -271,6 +279,31 @@ impl HistoryService {
             }
         }
         report
+    }
+
+    /// Restauración en streaming: cada copia verificada se entrega al
+    /// consumidor y se libera antes de leer la siguiente, así el pico de
+    /// memoria es como mucho un PNG. El orden es el de `ids` y un fallo no
+    /// detiene al resto.
+    ///
+    /// El consumidor decide qué hacer con cada captura (por ejemplo,
+    /// importarla al lote y quedarse solo con el `Capture` resultante). El
+    /// resumen no retiene bytes: solo ids entregados y fallos de verificación.
+    pub fn restore_stream<F>(&self, ids: &[u64], mut consume: F) -> RestoreSummary
+    where
+        F: FnMut(RestoredCapture),
+    {
+        let mut summary = RestoreSummary::default();
+        for (index, id) in ids.iter().copied().enumerate() {
+            match self.restore_one(id) {
+                Ok(capture) => {
+                    summary.restored_ids.push(id);
+                    consume(capture);
+                }
+                Err(error) => summary.failed.push(RestoreFailure { id, index, error }),
+            }
+        }
+        summary
     }
 
     fn restore_one(&self, id: u64) -> Result<RestoredCapture, HistoryError> {
@@ -452,8 +485,10 @@ impl HistoryItem {
 
 /// Foto de solo lectura del historial para listar, seleccionar y recuperar.
 ///
-/// `items` contiene solo entradas que verifican (PNG, sidecar y checksum);
-/// `issues` conserva el diagnóstico de las que no, sin descartar el resto.
+/// `items` contiene solo entradas que verifican (sidecar, cabecera y
+/// estructura PNG; el checksum completo se contrasta cuando ya se calculó y se
+/// reverifica al leer/restaurar); `issues` conserva el diagnóstico de las que
+/// no, sin descartar el resto.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HistoryView {
     /// Entradas intactas, de más reciente a más antigua.
@@ -612,6 +647,26 @@ impl RestoreReport {
     /// Ids restaurados, en orden.
     pub fn ids(&self) -> Vec<u64> {
         self.restored.iter().map(RestoredCapture::id).collect()
+    }
+}
+
+/// Resumen de una restauración en streaming: ids entregados al consumidor y
+/// fallos de verificación, sin retener ningún byte PNG.
+#[derive(Debug, Default)]
+pub struct RestoreSummary {
+    /// Ids cuya copia verificó y se entregó al consumidor, en orden.
+    pub restored_ids: Vec<u64>,
+    /// Ids que no se pudieron verificar, con su posición original.
+    pub failed: Vec<RestoreFailure>,
+}
+
+impl RestoreSummary {
+    pub fn is_complete(&self) -> bool {
+        self.failed.is_empty()
+    }
+
+    pub fn total(&self) -> usize {
+        self.restored_ids.len() + self.failed.len()
     }
 }
 
@@ -1412,6 +1467,43 @@ mod tests {
         );
         assert_eq!(fs::read(&corrupt).unwrap(), b"no es un png");
         assert!(service.png_path(second.id).unwrap().is_file());
+    }
+
+    #[test]
+    fn restore_stream_delivers_in_order_and_reports_missing_files_per_entry() {
+        let temp = TestTemp::new("restore-stream");
+        let mut service = service(&temp);
+        let first = import_named(&mut service, &temp, "uno.png", 2, 1);
+        let second = import_named(&mut service, &temp, "dos.png", 3, 2);
+        let third = import_named(&mut service, &temp, "tres.png", 4, 3);
+
+        let mut seen = Vec::new();
+        let summary = service.restore_stream(&[third.id, first.id, second.id], |capture| {
+            assert_eq!(
+                capture.bytes,
+                fs::read(capture.png_path()).unwrap(),
+                "bytes verificados"
+            );
+            seen.push(capture.id());
+            // `capture` y sus bytes se sueltan al terminar esta llamada.
+        });
+        assert!(summary.is_complete());
+        assert_eq!(summary.total(), 3);
+        assert_eq!(summary.restored_ids, vec![third.id, first.id, second.id]);
+        assert_eq!(seen, vec![third.id, first.id, second.id]);
+
+        // Archivo ausente: falla solo esa entrada y el resto continúa.
+        fs::remove_file(service.png_path(second.id).unwrap()).unwrap();
+        let summary = service.restore_stream(&[first.id, second.id, third.id], |_| {});
+        assert!(!summary.is_complete());
+        assert_eq!(summary.restored_ids, vec![first.id, third.id]);
+        assert_eq!(summary.failed.len(), 1);
+        assert_eq!(summary.failed[0].id, second.id);
+        assert_eq!(summary.failed[0].index, 1);
+        assert!(matches!(
+            &summary.failed[0].error,
+            HistoryError::NotFound { id } if *id == second.id
+        ));
     }
 
     #[test]
