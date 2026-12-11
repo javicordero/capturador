@@ -5,10 +5,12 @@
 //! de entorno al leer o guardar. No hay estado global de preferencias; solo
 //! seriales atómicos internos para evitar colisiones de nombres temporales.
 //! Los únicos ayudantes que miran fuera del documento son [`default_path`], que
-//! **solo calcula** `%LOCALAPPDATA%\Capturador\preferences.json` (carpeta por
-//! usuario; `LOCALAPPDATA`, no ajustes globales del sistema),
-//! [`system_ui_language`], que lee el idioma de interfaz de Windows, e
-//! [`installer_ui_language`], que lee el marcador que deja el instalador en
+//! **solo calcula** la ruta por usuario de `preferences.json`: en Windows
+//! `%LOCALAPPDATA%\Capturador\preferences.json` y en Linux
+//! `$XDG_DATA_HOME/Capturador/preferences.json` (o
+//! `~/.local/share/Capturador/preferences.json`); nunca ajustes globales del
+//! sistema, [`system_ui_language`], que lee el idioma de interfaz del sistema,
+//! e [`installer_ui_language`], que lee el marcador que deja el instalador en
 //! `HKCU\Software\Capturador\Language`; ambos solo en la ruta de carga de
 //! producción. Las pruebas usan directorios temporales y valores inyectados;
 //! nada se escribe al perfil real.
@@ -230,13 +232,21 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+// La fachada `platform/mod.rs` no reexporta todavía su servicio de rutas (lo
+// posee otro worker). Se comparte la misma fuente por `#[path]` para que
+// preferencias, lote e historial usen una sola política de rutas; cuando la
+// fachada lo reexporte, este módulo se sustituye por
+// `crate::platform::...` sin cambiar la lógica.
+#[path = "platform/paths.rs"]
+mod platform_paths;
+
 /// Versión del esquema escrita por este motor.
 pub const CURRENT_VERSION: u32 = 1;
 
-/// Nombre del archivo dentro de `%LOCALAPPDATA%\Capturador`.
+/// Nombre del archivo dentro de la carpeta por usuario de Capturador.
 pub const FILE_NAME: &str = "preferences.json";
 
-/// Carpeta por usuario dentro de `%LOCALAPPDATA%`.
+/// Carpeta por usuario dentro del directorio de datos del usuario.
 pub const APP_DIR_NAME: &str = "Capturador";
 
 /// Subclave donde el instalador deja el idioma con el que se instaló.
@@ -885,7 +895,8 @@ fn migrate_session_toggle(hotkeys: &mut Hotkeys) {
 /// Fallo del motor. Ningún error implica que se haya alterado el original.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PreferencesError {
-    /// `LOCALAPPDATA` no está disponible (solo [`default_path`]).
+    /// No hay directorio de datos del usuario (solo [`default_path`]):
+    /// falta `LOCALAPPDATA` en Windows o `HOME`/`XDG_DATA_HOME` en Linux.
     PathUnavailable,
     /// No se pudo leer, crear o escribir. El destino original no se borra.
     Io { path: PathBuf, message: String },
@@ -907,7 +918,9 @@ impl PreferencesError {
 impl std::fmt::Display for PreferencesError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::PathUnavailable => write!(f, "LOCALAPPDATA no está disponible"),
+            Self::PathUnavailable => {
+                write!(f, "no hay un directorio de datos del usuario disponible")
+            }
             Self::Io { path, message } => write!(f, "{}: {message}", path.display()),
             Self::Corrupt { reason } => write!(f, "preferencias corruptas: {reason}"),
             Self::UnsupportedVersion { found, supported } => write!(
@@ -966,9 +979,30 @@ pub enum SaveRecovery {
 // Ruta por usuario (no crea ni escribe)
 // ---------------------------------------------------------------------------
 
-/// `local_app_data/Capturador`. Pura; no crea directorios ni toca ajustes OS.
-pub fn app_data_dir(local_app_data: impl AsRef<Path>) -> PathBuf {
-    local_app_data.as_ref().join(APP_DIR_NAME)
+/// `data_dir/Capturador`. Pura; no crea directorios ni toca ajustes OS.
+///
+/// El llamador decide qué directorio de datos pasa: en Windows
+/// `%LOCALAPPDATA%`, en Linux `$XDG_DATA_HOME` (o `~/.local/share`).
+pub fn app_data_dir(data_dir: impl AsRef<Path>) -> PathBuf {
+    data_dir.as_ref().join(APP_DIR_NAME)
+}
+
+/// Carpeta por usuario de Capturador según el entorno del proceso.
+///
+/// Es el punto único para datos de la app: preferencias, historial y lote
+/// cuelgan de aquí. No crea ni comprueba la carpeta.
+pub fn app_data_root() -> Result<PathBuf, PreferencesError> {
+    let dirs = platform_paths::XdgDirs::from_env();
+    let data = dirs.data.ok_or(PreferencesError::PathUnavailable)?;
+    Ok(app_data_dir(data))
+}
+
+/// Directorio de configuración del usuario (`%APPDATA%` en Windows,
+/// `$XDG_CONFIG_HOME` o `~/.config` en Linux). `None` si no hay entorno.
+///
+/// Lo usa el inicio en sesión de Linux para escribir su `.desktop`.
+pub fn user_config_dir() -> Option<PathBuf> {
+    platform_paths::XdgDirs::from_env().config
 }
 
 /// Idioma de interfaz configurado en el sistema.
@@ -997,18 +1031,26 @@ pub fn installer_ui_language() -> Option<Language> {
         .and_then(|marker| Language::from_installer_marker(&marker))
 }
 
-/// `%LOCALAPPDATA%\Capturador\preferences.json`, si `LOCALAPPDATA` existe.
+/// `<datos del usuario>\Capturador\preferences.json`.
 ///
-/// No crea la carpeta, no comprueba permisos, no escribe y no usa HKCU/HKLM ni
-/// `ms-settings`. Las pruebas no deben llamar [`save`] con el resultado real;
-/// usar rutas temporales. En Windows `LOCALAPPDATA` apunta al perfil del
-/// usuario, no a preferencias globales de la máquina.
+/// En Windows conserva `%LOCALAPPDATA%\Capturador\preferences.json` (carpeta
+/// por usuario, no preferencias globales de la máquina). En Linux usa
+/// `$XDG_DATA_HOME/Capturador/preferences.json` o
+/// `~/.local/share/Capturador/preferences.json`.
+///
+/// No crea la carpeta, no comprueba permisos y no escribe. Las pruebas no deben
+/// llamar [`save`] con el resultado real; usar rutas temporales.
 pub fn default_path() -> Result<PathBuf, PreferencesError> {
-    let root = std::env::var_os("LOCALAPPDATA").ok_or(PreferencesError::PathUnavailable)?;
-    if root.is_empty() {
-        return Err(PreferencesError::PathUnavailable);
-    }
-    Ok(app_data_dir(PathBuf::from(root)).join(FILE_NAME))
+    default_path_from(&platform_paths::XdgDirs::from_env())
+}
+
+/// `default_path` con las rutas inyectadas: pura y probable en cualquier host.
+fn default_path_from(dirs: &platform_paths::XdgDirs) -> Result<PathBuf, PreferencesError> {
+    let root = dirs
+        .data
+        .as_ref()
+        .ok_or(PreferencesError::PathUnavailable)?;
+    Ok(app_data_dir(root).join(FILE_NAME))
 }
 
 // ---------------------------------------------------------------------------
@@ -4673,20 +4715,72 @@ mod tests {
         assert_eq!(dir, root.join("Capturador"));
     }
 
+    fn dirs(host: platform_paths::HostFlavor, vars: &[(&str, &str)]) -> platform_paths::XdgDirs {
+        let vars: std::collections::HashMap<&str, &str> = vars.iter().copied().collect();
+        platform_paths::XdgDirs::from_host_lookup(host, |name| {
+            vars.get(name).map(std::ffi::OsString::from)
+        })
+    }
+
     #[test]
-    fn default_path_uses_local_app_data_capturador_without_creating_or_writing() {
-        match std::env::var_os("LOCALAPPDATA") {
-            Some(root) if !root.is_empty() => {
-                let path = default_path().unwrap();
-                let root = PathBuf::from(root);
-                assert_eq!(path, root.join(APP_DIR_NAME).join(FILE_NAME));
-                assert!(path.ends_with(FILE_NAME));
-                // No se crea el perfil real ni se comprueba con escritura.
+    fn default_path_pins_windows_local_app_data_and_linux_xdg() {
+        // Windows: exactamente la ruta actual.
+        let windows = dirs(
+            platform_paths::HostFlavor::Windows,
+            &[
+                ("USERPROFILE", r"C:\Users\Ana"),
+                ("LOCALAPPDATA", r"C:\Users\Ana\AppData\Local"),
+            ],
+        );
+        let path = default_path_from(&windows).unwrap();
+        assert_eq!(
+            path,
+            app_data_dir(Path::new(r"C:\Users\Ana\AppData\Local")).join(FILE_NAME)
+        );
+        assert_eq!(path.file_name().unwrap(), FILE_NAME);
+        assert_eq!(path.parent().unwrap().file_name().unwrap(), APP_DIR_NAME);
+
+        // Linux: XDG con respaldo bajo HOME.
+        let linux = dirs(platform_paths::HostFlavor::Xdg, &[("HOME", "/home/ana")]);
+        assert_eq!(
+            default_path_from(&linux).unwrap(),
+            Path::new("/home/ana/.local/share/Capturador/preferences.json")
+        );
+
+        // XDG_DATA_HOME manda sobre HOME.
+        let custom = dirs(
+            platform_paths::HostFlavor::Xdg,
+            &[("HOME", "/home/ana"), ("XDG_DATA_HOME", "/data")],
+        );
+        assert_eq!(
+            default_path_from(&custom).unwrap(),
+            Path::new("/data/Capturador/preferences.json")
+        );
+
+        // Sin datos de usuario no se inventa ruta.
+        assert_eq!(
+            default_path_from(&platform_paths::XdgDirs::default()).unwrap_err(),
+            PreferencesError::PathUnavailable
+        );
+
+        // La configuración del usuario es la que usará el autostart de Linux
+        // (solo se lee el entorno, no se escribe nada).
+        assert_eq!(
+            user_config_dir(),
+            platform_paths::XdgDirs::from_env().config
+        );
+
+        // El entorno real del host coincide con el servicio de rutas: no se
+        // crea el perfil ni se comprueba con escritura.
+        match default_path() {
+            Ok(real) => {
+                let resolved = platform_paths::XdgDirs::from_env();
+                assert_eq!(
+                    real,
+                    app_data_dir(resolved.data.expect("si resuelve, hay datos")).join(FILE_NAME)
+                );
             }
-            _ => assert_eq!(
-                default_path().unwrap_err(),
-                PreferencesError::PathUnavailable
-            ),
+            Err(error) => assert_eq!(error, PreferencesError::PathUnavailable),
         }
     }
 
