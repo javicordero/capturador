@@ -50,6 +50,16 @@ pub fn read_hkcu_string(_subkey: &str, _value: &str) -> Option<String> {
     None
 }
 
+/// Fuera de Windows no hay cursor de sistema que consultar.
+pub fn cursor_position() -> Option<(i32, i32)> {
+    None
+}
+
+/// Fuera de Windows no hay HWND que comparar con el cursor.
+pub fn pointer_over_window(_window: &rune::WindowHandle) -> bool {
+    false
+}
+
 /// Hora local fuera de Windows: `std` no trae una base de zonas horarias, así
 /// que se devuelve la hora UTC tal cual (el mismo respaldo que tenía la rama
 /// no Windows). No inventa un desplazamiento.

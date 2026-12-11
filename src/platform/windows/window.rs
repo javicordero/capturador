@@ -3,15 +3,15 @@
 use rune::{WindowHandle, raw_window_handle::RawWindowHandle};
 use std::ptr::null_mut;
 use windows_sys::Win32::{
-    Foundation::HWND,
+    Foundation::{HWND, POINT, RECT},
     Graphics::{
         Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmFlush, DwmSetWindowAttribute},
         Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow},
     },
     System::Threading::GetCurrentProcessId,
     UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, GetForegroundWindow, IsIconic, IsWindowVisible, SW_HIDE,
-        SW_SHOWNA, SetForegroundWindow, ShowWindow,
+        AllowSetForegroundWindow, GetCursorPos, GetForegroundWindow, GetWindowRect, IsIconic,
+        IsWindowVisible, SW_HIDE, SW_SHOWNA, SetForegroundWindow, ShowWindow,
     },
 };
 
@@ -228,4 +228,53 @@ impl CaptureVisibility {
         }
         focus_restored
     }
+}
+
+/// Posición del cursor en coordenadas de pantalla, si el sistema la da.
+pub fn cursor_position() -> Option<(i32, i32)> {
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: reads the system cursor into a local POINT; no window involved.
+    if unsafe { GetCursorPos(&mut point) } == 0 {
+        None
+    } else {
+        Some((point.x, point.y))
+    }
+}
+
+/// `true` si el cursor está sobre el rectángulo de `window`, sin consultar ni
+/// cambiar el foco.
+pub fn pointer_over_window(window: &WindowHandle) -> bool {
+    let Ok(inside) = window.with_raw_handle(|raw| {
+        let RawWindowHandle::Win32(win32) = raw.as_raw() else {
+            return false;
+        };
+        let hwnd = win32.hwnd.get() as HWND;
+        // SAFETY: consultas de solo lectura sobre una ventana viva de este
+        // hilo; `GetCursorPos` lee el cursor del sistema sin pedir foco.
+        unsafe {
+            if IsWindowVisible(hwnd) == 0 {
+                return false;
+            }
+            let mut point = POINT { x: 0, y: 0 };
+            if GetCursorPos(&mut point) == 0 {
+                return false;
+            }
+            let mut rect = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetWindowRect(hwnd, &mut rect) == 0 {
+                return false;
+            }
+            point.x >= rect.left
+                && point.x < rect.right
+                && point.y >= rect.top
+                && point.y < rect.bottom
+        }
+    }) else {
+        return false;
+    };
+    inside
 }

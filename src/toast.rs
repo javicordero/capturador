@@ -1046,7 +1046,7 @@ impl ToastStack {
     pub fn pointer_inside(&self) -> bool {
         self.window
             .as_ref()
-            .is_some_and(|window| pointer_over_window(window))
+            .is_some_and(|window| crate::platform::pointer_over_window(window))
     }
 }
 
@@ -1179,28 +1179,10 @@ fn target_display(window: &WindowHandle) -> Option<rune::Display> {
     resolve_display(
         &crate::platform::active_display(),
         &displays,
-        cursor_position(),
+        crate::platform::cursor_position(),
     )
     .or_else(|| window.display())
     .or_else(|| displays.first().cloned())
-}
-
-#[cfg(windows)]
-fn cursor_position() -> Option<(i32, i32)> {
-    use windows_sys::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
-
-    let mut point = POINT { x: 0, y: 0 };
-    // SAFETY: reads the system cursor into a local POINT; no window involved.
-    if unsafe { GetCursorPos(&mut point) } == 0 {
-        None
-    } else {
-        Some((point.x, point.y))
-    }
-}
-
-#[cfg(not(windows))]
-fn cursor_position() -> Option<(i32, i32)> {
-    None
 }
 
 // ---------------------------------------------------------------------------
@@ -1379,52 +1361,6 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
 // Puntero (Win32, solo lectura)
 // ---------------------------------------------------------------------------
 
-#[cfg(windows)]
-fn pointer_over_window(window: &WindowHandle) -> bool {
-    use windows_sys::Win32::{
-        Foundation::{HWND, POINT, RECT},
-        UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, IsWindowVisible},
-    };
-
-    let Ok(inside) = window.with_raw_handle(|raw| {
-        let rune::raw_window_handle::RawWindowHandle::Win32(win32) = raw.as_raw() else {
-            return false;
-        };
-        let hwnd = win32.hwnd.get() as HWND;
-        // SAFETY: consultas de solo lectura sobre una ventana viva de este
-        // hilo; `GetCursorPos` lee el cursor del sistema sin pedir foco.
-        unsafe {
-            if IsWindowVisible(hwnd) == 0 {
-                return false;
-            }
-            let mut point = POINT { x: 0, y: 0 };
-            if GetCursorPos(&mut point) == 0 {
-                return false;
-            }
-            let mut rect = RECT {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            };
-            if GetWindowRect(hwnd, &mut rect) == 0 {
-                return false;
-            }
-            point.x >= rect.left
-                && point.x < rect.right
-                && point.y >= rect.top
-                && point.y < rect.bottom
-        }
-    }) else {
-        return false;
-    };
-    inside
-}
-
-#[cfg(not(windows))]
-fn pointer_over_window(_window: &WindowHandle) -> bool {
-    false
-}
 // ---------------------------------------------------------------------------
 // Vista
 // ---------------------------------------------------------------------------
