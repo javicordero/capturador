@@ -65,6 +65,15 @@ pub struct Chord {
     pub vk: u16,
 }
 
+/// Decisión de [`Chord::needs_thread_hotkey`] con el host inyectado.
+///
+/// Separarla del `cfg!` permite probar en cualquier SO las dos ramas: en
+/// Windows el Impr Pant desnudo necesita hilo propio; fuera de Windows nunca,
+/// porque Rune registra el atajo en el hilo de UI.
+fn needs_thread_hotkey_on(windows: bool, modifiers: u32, vk: u16) -> bool {
+    windows && modifiers == 0 && vk == VK_SNAPSHOT
+}
+
 impl Chord {
     /// Analiza un atajo guardado o canónico.
     ///
@@ -109,14 +118,17 @@ impl Chord {
         Ok(Self { modifiers, vk })
     }
 
-    /// `true` solo para Impr Pant sin modificadores.
+    /// `true` solo para Impr Pant sin modificadores, y solo en Windows.
     ///
     /// Es el único caso medido en que Windows no retiene el registro ligado a
-    /// ventana (RC-02), así que debe ir a un hotkey de hilo. La decisión no
-    /// depende de ninguna ventana ni de su visibilidad: esta función no recibe
-    /// ni consulta ese estado a propósito.
+    /// ventana (RC-02), así que debe ir a un hotkey de hilo. Fuera de Windows
+    /// Rune gestiona los atajos globales en el hilo de UI (Carbon en macOS,
+    /// grabs X11 o el portal en Linux) y el host de hilo Win32 no existe:
+    /// `ThreadHotkey::spawn` devuelve `Unsupported`. La decisión no depende de
+    /// ninguna ventana ni de su visibilidad: esta función no recibe ni
+    /// consulta ese estado a propósito.
     pub fn needs_thread_hotkey(&self) -> bool {
-        self.modifiers == 0 && self.vk == VK_SNAPSHOT
+        needs_thread_hotkey_on(cfg!(windows), self.modifiers, self.vk)
     }
 
     /// Elige la forma de registro como valor explícito, para que `ui.rs` no
@@ -299,23 +311,46 @@ mod tests {
 
     // 2
     #[test]
-    fn only_plain_printscreen_needs_the_thread_host() {
-        assert!(chord("Impr Pant").needs_thread_hotkey());
-        assert!(chord("impr pant").needs_thread_hotkey());
+    fn only_plain_printscreen_needs_the_thread_host_on_windows() {
+        let bare = chord("Impr Pant");
+        assert_eq!(bare.needs_thread_hotkey(), cfg!(windows));
+        assert_eq!(chord("impr pant").needs_thread_hotkey(), cfg!(windows));
         assert!(!chord("Ctrl+Impr Pant").needs_thread_hotkey());
         assert!(!chord("Ctrl+Mayús+Impr Pant").needs_thread_hotkey());
         assert!(!chord("Ctrl+Mayús+S").needs_thread_hotkey());
         assert!(!chord("F13").needs_thread_hotkey());
-        assert_eq!(chord("Impr Pant").host_kind(), HostKind::Thread);
+        let bare_kind = if cfg!(windows) {
+            HostKind::Thread
+        } else {
+            HostKind::Window
+        };
+        assert_eq!(bare.host_kind(), bare_kind);
         assert_eq!(chord("Ctrl+Impr Pant").host_kind(), HostKind::Window);
+    }
+
+    // 2a
+    #[test]
+    fn the_thread_host_is_windows_only_even_for_a_bare_printscreen() {
+        // La rama no Windows se prueba en cualquier host: Rune registra el
+        // atajo en el hilo de UI y `ThreadHotkey::spawn` devuelve Unsupported.
+        assert!(needs_thread_hotkey_on(true, 0, VK_SNAPSHOT));
+        assert!(!needs_thread_hotkey_on(false, 0, VK_SNAPSHOT));
+        assert!(!needs_thread_hotkey_on(true, MOD_CONTROL, VK_SNAPSHOT));
+        assert!(!needs_thread_hotkey_on(true, 0, 0x41));
+        assert!(!needs_thread_hotkey_on(false, MOD_CONTROL, VK_SNAPSHOT));
     }
 
     // 2b
     #[test]
     fn print_and_prtsc_aliases_share_the_host_decision() {
+        let bare_kind = if cfg!(windows) {
+            HostKind::Thread
+        } else {
+            HostKind::Window
+        };
         for alias in ["print", "prtsc", "prt sc", "printscreen"] {
             assert_eq!(chord(alias), chord("Impr Pant"), "«{alias}»");
-            assert_eq!(chord(alias).host_kind(), HostKind::Thread, "«{alias}»");
+            assert_eq!(chord(alias).host_kind(), bare_kind, "«{alias}»");
             assert_eq!(
                 chord(&format!("Ctrl+{alias}")).host_kind(),
                 HostKind::Window,
@@ -349,7 +384,7 @@ mod tests {
             modifiers: 0,
             vk: VK_SNAPSHOT,
         };
-        assert!(decision(&plain));
+        assert_eq!(decision(&plain), cfg!(windows));
         // Repetir la consulta no cambia nada: no lee estado del proceso.
         assert_eq!(decision(&plain), chord("Impr Pant").needs_thread_hotkey());
         // Mismos campos, mismo resultado, venga de `parse` o a mano.
