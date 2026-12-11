@@ -13,7 +13,7 @@
 //! es escritorio, nunca un bloque de color compartido detrás de la pila. Cada
 //! tarjeta es independiente: la miniatura de la captura con su aspecto sobre un
 //! cuerpo de vidrio translúcido del tema (nunca una caja blanca opaca), con
-//! contorno fino y sombra suave, sin secciones, filas ni textos de la
+//! sombra suave, sin secciones, filas ni textos de la
 //! aplicación: la tarjeta no lleva controles. La ventana
 //! mide exactamente la pila (una tarjeta o N), así que no
 //! hay un recuadro grande con una captura diminuta dentro. No se abre una
@@ -1418,8 +1418,8 @@ fn pointer_over_window(_window: &WindowHandle) -> bool {
 
 /// Relleno de vidrio de una tarjeta de captura: translúcido y claro, nunca un
 /// slab opaco. En oscuro es un humo claro sobre el escritorio; en claro, un
-/// blanco cálido. La miniatura tapa el centro: este vidrio es el aire y el
-/// borde que la rodea.
+/// blanco cálido. La miniatura tapa el centro: este vidrio es el aire que la
+/// rodea (la tarjeta no dibuja contorno).
 fn glass_fill(p: &crate::panel_theme::Palette) -> Color {
     use crate::panel_theme::{alpha, mix};
     if p.dark {
@@ -1436,15 +1436,16 @@ fn message_fill(p: &crate::panel_theme::Palette) -> Color {
     crate::panel_theme::alpha(p.window_opaque, if p.dark { 225 } else { 232 })
 }
 
-/// Grosor del contorno del vidrio, en puntos.
+/// Grosor del contorno de la tarjeta de texto, en puntos.
 ///
-/// Token único para afinarlo: lo comparten la tarjeta de captura y la de
-/// texto. Antes era `1.0` y luego `0.75`; `0.5` es el mínimo que conserva el
-/// contorno visible con contraste en claro y en oscuro sin el aspecto de marco
-/// grueso que reportó el usuario.
+/// Token único para afinarlo: la tarjeta de captura ya no dibuja borde, así
+/// que solo lo usa la de texto. Antes era `1.0` y luego `0.75`; `0.5` es el
+/// mínimo que conserva el contorno visible con contraste en claro y en oscuro
+/// sin el aspecto de marco grueso que reportó el usuario.
 const GLASS_RIM_PT: f32 = 0.5;
 
-/// Borde superior del vidrio: luminoso en oscuro, un gris fino en claro.
+/// Borde superior de la tarjeta de texto: luminoso en oscuro, un gris fino
+/// en claro.
 fn glass_rim_top(p: &crate::panel_theme::Palette) -> Color {
     use crate::panel_theme::{alpha, mix};
     if p.dark {
@@ -1454,7 +1455,7 @@ fn glass_rim_top(p: &crate::panel_theme::Palette) -> Color {
     }
 }
 
-/// Borde inferior del vidrio: más apagado que el superior.
+/// Borde inferior de la tarjeta de texto: más apagado que el superior.
 fn glass_rim_bottom(p: &crate::panel_theme::Palette) -> Color {
     crate::panel_theme::alpha(p.border, if p.dark { 100 } else { 130 })
 }
@@ -1475,7 +1476,8 @@ fn card_shadow(p: &crate::panel_theme::Palette) -> Color {
 
 /// Tarjeta de captura: la miniatura con su aspecto sobre vidrio. Sin textos
 /// ni filas de la aplicación: el aviso es un vistazo, no un panel, y la
-/// tarjeta no lleva controles visibles.
+/// tarjeta no lleva controles visibles. El vidrio conserva brillo, sombra y
+/// esquinas, pero no dibuja contorno.
 ///
 /// La tarjeta entera es el gesto: doble pulsación abre el PNG y arrastrarla lo
 /// exporta como archivo. La etiqueta accesible nombra el archivo (dato real) y
@@ -1526,7 +1528,6 @@ fn capture_card_view(
         .radius(metrics.radius_lg())
         .fill(glass)
         .gradient(glass_sheen(p), Color::TRANSPARENT)
-        .border_gradient(GLASS_RIM_PT, glass_rim_top(p), glass_rim_bottom(p))
         .shadow(2.0, 8.0, card_shadow(p))
         .layer_opacity(s.opacity(id))
         .role("group")
@@ -1550,7 +1551,7 @@ fn capture_card_view(
 }
 
 /// Tarjeta de texto (sesión iniciada/finalizada…): sin miniatura, con el mismo
-/// vidrio, contorno y sombra que las capturas.
+/// vidrio y sombra que las capturas y su contorno fino propio.
 fn message_card_view(
     s: &ToastStack,
     p: &crate::panel_theme::Palette,
@@ -2828,7 +2829,7 @@ mod tests {
     }
 
     /// La tarjeta de texto se dibuja como texto legible, sin miniatura, con el
-    /// mismo vidrio y contorno que las capturas.
+    /// mismo vidrio que las capturas y su contorno fino.
     #[test]
     fn a_message_renders_as_a_text_card_without_a_thumbnail() {
         for dark in [true, false] {
@@ -2993,8 +2994,8 @@ mod tests {
     }
 
     /// Vidrio obligatorio: la tarjeta de captura es translúcida (alfa < 1) y
-    /// nunca blanco opaco, en ambos temas; su contorno es fino y también
-    /// translúcido.
+    /// nunca blanco opaco, en ambos temas; no dibuja contorno (solo vidrio,
+    /// brillo, sombra y esquinas redondeadas).
     #[test]
     fn the_capture_card_is_translucent_glass_in_both_themes() {
         let opaque_white = |c: rune::Color| c.a > 0.99 && c.r > 0.9 && c.g > 0.9 && c.b > 0.9;
@@ -3008,21 +3009,19 @@ mod tests {
             assert!(card.fill.a > 0.0, "el vidrio debe teñir algo dark={dark}");
             assert!(card.fill.a < 1.0, "alfa < 1 dark={dark}: {:?}", card.fill);
             assert!(!opaque_white(card.fill), "no blanco opaco dark={dark}");
-            let border = card
-                .border_color
-                .unwrap_or_else(|| panic!("sin contorno de vidrio dark={dark}"));
             assert!(
-                border.a < 1.0,
-                "el contorno es fino y translúcido dark={dark}: {border:?}"
+                card.border_color.is_none(),
+                "la tarjeta de captura no lleva borde dark={dark}: {:?}",
+                card.border_color
             );
             assert!(card.radius > 0.0, "esquinas redondeadas dark={dark}");
         }
     }
-    /// El contorno del vidrio sale de un único token fino y aún visible. Fija
-    /// el valor final: si alguien lo sube, el marco grueso regresa; si lo
-    /// borra, el contorno desaparece.
+    /// El contorno que queda (el de la tarjeta de texto) sale de un único
+    /// token fino y aún visible. Fija el valor final: si alguien lo sube, el
+    /// marco grueso regresa; si lo borra, el contorno desaparece.
     #[test]
-    fn glass_rim_uses_one_thin_documented_token() {
+    fn message_glass_rim_uses_one_thin_documented_token() {
         assert_eq!(GLASS_RIM_PT, 0.5, "valor final decidido: 0.5 pt");
         let source = include_str!("toast.rs");
         let implementation = source
@@ -3037,8 +3036,8 @@ mod tests {
             implementation
                 .matches("border_gradient(GLASS_RIM_PT")
                 .count(),
-            2,
-            "las dos tarjetas de vidrio deben usar el mismo token"
+            1,
+            "solo la tarjeta de texto conserva el contorno"
         );
     }
 
