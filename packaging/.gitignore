@@ -1,0 +1,4 @@
+# Salida de ISCC: no versionar binarios generados.
+out/
+# Directorio histórico (antes de INS-01); se mantiene ignorado por si queda algo.
+dist/

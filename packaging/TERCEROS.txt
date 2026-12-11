@@ -1,0 +1,50 @@
+Capturador 0.1.0 — avisos de terceros
+
+Este archivo acompaña al ejecutable instalado. Los textos completos de las
+licencias incluidas están en la carpeta licenses\ del directorio de instalación.
+
+Dependencias de ejecución principales
+-------------------------------------
+Rune 0.0.1 (preliminar), revisión de git a32440d3cf787e90bb9eafcf6618ea1b67eadfac
+  Licencia: MIT. Copyright (c) 2026 Anomaly.
+  Texto: licenses\rune-LICENSE.txt
+
+image 0.25.10
+  Licencia: MIT OR Apache-2.0.
+  Textos: licenses\image-LICENSE-MIT.txt, licenses\image-LICENSE-APACHE.txt
+
+png 0.18.1 (usado por image con la feature png)
+  Licencia: MIT OR Apache-2.0.
+  Textos: licenses\png-LICENSE-MIT.txt, licenses\png-LICENSE-APACHE.txt
+
+fdeflate 0.3.7 (usado por png)
+  Licencia: MIT OR Apache-2.0.
+  Textos: licenses\fdeflate-LICENSE-MIT.txt, licenses\fdeflate-LICENSE-APACHE.txt
+
+miniz_oxide 0.8.9 / 0.9.1 (usado por png/fdeflate)
+  Licencia: MIT OR Zlib OR Apache-2.0.
+  Textos: licenses\miniz_oxide-LICENSE-MIT.md, licenses\miniz_oxide-LICENSE-ZLIB.md,
+  licenses\miniz_oxide-LICENSE-APACHE.md
+
+windows-sys 0.61.2
+  Licencia: MIT OR Apache-2.0.
+  Textos: licenses\windows-sys-license-mit.txt,
+  licenses\windows-sys-license-apache-2.0.txt
+
+Herramienta de compilación
+--------------------------
+Inno Setup 6 se usa para generar el instalador. No es una dependencia de
+ejecución ni se distribuye como componente separado: el instalador generado se
+puede distribuir conforme a la licencia de Inno Setup. El texto de esa licencia
+está en la instalación local de Inno Setup.
+
+Pendiente antes de una distribución pública
+--------------------------------------------
+- La lista completa de dependencias transitivas está en Cargo.lock, pero la
+  auditoría automatizada de sus licencias (por ejemplo, cargo-about o
+  cargo-deny) todavía no se ha ejecutado. Es necesaria para afirmar
+  cumplimiento de todo el árbol, no solo de las dependencias principales.
+- El repositorio de Capturador no declara todavía una licencia propia. Debe
+  decidirse e incluirse antes de publicar binarios.
+- La firma Authenticode del ejecutable y del instalador está pendiente; no
+  afecta a estas licencias, pero sí a SmartScreen y a la confianza del usuario.

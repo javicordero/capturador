@@ -1,0 +1,30 @@
+﻿Capturador — guía de Impr Pant
+
+Capturador se ha instalado solo para tu cuenta de Windows, en:
+%LOCALAPPDATA%\Programs\Capturador
+
+Qué hace la opción de Impr Pant
+- Mientras Capturador está abierto, registra la tecla Impr Pant para esta cuenta.
+- Si dejaste marcada la casilla de Impr Pant en el instalador, se desactivó para tu cuenta el interruptor de Windows que abre Recortes con Impr Pant (HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled = 0), solo si la directiva del equipo lo permite. Antes se guardó el valor que tuvieras en HKCU\Software\Capturador\PrintScreen: ese respaldo sobrevive al borrado de %LOCALAPPDATA%\Capturador y no se sobrescribe en una actualización. Al desinstalar se restaura, o se elimina si no existía, solo si el valor actual sigue siendo el que escribió Capturador; si lo cambiaste tú, no se toca y se avisa. Si desmarcaste la casilla, no se tocó nada.
+- También puedes cambiarlo a mano en Configuración → Accesibilidad → Teclado → «Usar Impr Pant para abrir la captura de pantalla».
+- Al terminar la instalación se ofrece abrir la guía de Capturador. Esa guía abre la página de Configuración solo si pulsas «Abrir Accesibilidad»; si no la abres, hazlo a mano. No cambia el interruptor ni confirma el resultado.
+- No se desinstala Recortes. Win+Mayús+S sigue siendo el atajo de Recortes y no se modifica.
+- Si el equipo está administrado, la directiva «Hacer que la tecla Imprimir pantalla sea reasignable» (MakePrintScreenKeyYieldable) puede impedir que Capturador reciba la tecla; eso lo debe revisar quien administra el equipo. El instalador la lee antes de escribir: si está deshabilitada, no cambia el ajuste de tu cuenta y avisa.
+- El arranque de Capturador no toma Impr Pant por su cuenta: solo mantiene o libera un cambio que ya sea suyo. Para volver a tomarlo hay que marcarlo en la instalación o aprobarlo en los Ajustes de Capturador.
+
+Cómo comprobarlo físicamente
+1. Cuando termine la guía del instalador, abre Capturador desde el menú Inicio y déjalo abierto.
+2. Comprueba en el panel que el registro de Impr Pant aparece aceptado. Si falló, pulsa «Reintentar» en Ajustes → Atajos de teclado.
+3. Abre otra aplicación (por ejemplo, el Bloc de notas), deja Capturador minimizado y pulsa Impr Pant.
+4. Debe aparecer el selector de Capturador. Si aparece Recortes o no ocurre nada, el interruptor de Windows sigue activo, hay otra aplicación usando la tecla o una directiva lo impide.
+5. El instalador no puede confirmar esto por ti. No des por configurado el atajo hasta hacer la prueba.
+
+Cómo revertirlo
+- Cierra Capturador y vuelve a activar «Usar Impr Pant para abrir la captura de pantalla» en Configuración de Windows → Accesibilidad → Teclado. Capturador no volverá a desactivarlo sin tu aprobación.
+- O desinstala Capturador: si el valor actual sigue siendo el que escribió Capturador, se restaura el valor del interruptor que había antes de instalar (o se elimina si no existía) sin preguntar; si no coincide, no se toca y se avisa. No hace falta editar el registro a mano.
+
+Datos y desinstalación
+- Preferencias, historial y PNG temporales del portapapeles viven en %LOCALAPPDATA%\Capturador. La desinstalación elimina los archivos del programa, pero no borra esos datos de usuario automáticamente; bórralos a mano si quieres liberar espacio (con Capturador cerrado).
+- Desinstalar: Configuración → Aplicaciones → Capturador. No requiere administrador.
+- La entrada de inicio automático (si la activaste en Ajustes) se elimina al desinstalar solo si apunta exactamente a este ejecutable. No se crean servicios, tareas programadas ni telemetría.
+- Desinstalar restaura el valor previo del interruptor de Impr Pant de Windows (o lo elimina si no existía) solo si el actual sigue siendo el escrito por Capturador; el respaldo vive en HKCU\Software\Capturador\PrintScreen y sobrevive al borrado de %LOCALAPPDATA%\Capturador. No desinstala Recortes ni cambia Win+Mayús+S.
