@@ -414,9 +414,9 @@ impl State {
 }
 
 fn history_root() -> Result<PathBuf, String> {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .ok_or_else(|| "No se encontró LOCALAPPDATA para el historial.".to_string())?;
-    Ok(preferences::app_data_dir(PathBuf::from(base)).join("History"))
+    preferences::app_data_root()
+        .map(|root| root.join("History"))
+        .map_err(|error| format!("No se encontró la carpeta del historial: {error}"))
 }
 pub(super) fn preview_history(
     service: &mut HistoryService,
