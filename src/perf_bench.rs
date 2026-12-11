@@ -19,6 +19,14 @@
 //! combinación: `batch::Store::new` escribe bajo el perfil del usuario y el
 //! benchmark se niega a tocar el perfil real (sin esa variable, omite la fase).
 //! El perfil temporal es desechable y se puede borrar al terminar.
+//!
+//! La ampliación cubre rutas de PERF-A2/A3/A5 sin banco: frame lógico y
+//! reconciliación de la galería con 100/1000/5000 ítems, decode/preview del pin
+//! a 1080p y 4K, decode del portapapeles y `dropfiles` (sin publicar), fases
+//! puras del overlay sobre un DIB sintético, `DwmFlush` y la importación de un
+//! PNG 4K al historial. Ningún benchmark escribe en el portapapeles real, en el
+//! registro ni en las preferencias: todo usa datos sintéticos y directorios
+//! temporales.
 
 use std::{
     fs,
@@ -29,8 +37,10 @@ use std::{
 
 use crate::batch::Store;
 use crate::combine::{CombineLayout, MemoryLimits, combine_from_paths};
+use crate::gallery::{Direction, Gallery, Item, MAX_CACHED_THUMBS};
 use crate::history::History;
-use crate::platform::capture::encode_capture_png;
+use crate::pin::{MAX_DECODED_PREVIEWS, PinContent, PreviewCache};
+use crate::platform::capture::{RectI, crop_bgra_to_rgba, darken_pixels, encode_capture_png};
 use image::{Rgba, RgbaImage};
 
 /// Tamaño de las capturas sintéticas: el lógico de un monitor 1080p.
@@ -212,4 +222,363 @@ fn history_scan_50x1080p() {
     );
     assert_eq!(report.entries.len(), ENTRIES);
     assert!(report.issues.is_empty(), "issues: {}", report.issues.len());
+}
+
+// ---------------------------------------------------------------------------
+// Ampliación: galería, pin, portapapeles, overlay, compositor e historial
+// ---------------------------------------------------------------------------
+
+/// Imprime milisegundos y el tamaño del búfer resultante de una fase.
+fn report_ms_bytes(label: &str, elapsed: Duration, bytes: u64) {
+    let ms = elapsed.as_secs_f64() * 1000.0;
+    println!("[perf_bench] {label}: {ms:.1} ms, {bytes} bytes");
+}
+
+/// Ítems sintéticos de galería: id estable, ruta bajo `dir` y metadatos.
+fn gallery_items(count: usize, dir: &TempDir) -> Vec<Item> {
+    (0..count)
+        .map(|index| {
+            Item::with_metadata(
+                index as u64 + 1,
+                dir.join(&format!("captura-{index:05}.png")),
+                UNIX_EPOCH + Duration::from_secs(index as u64),
+                (WIDTH, HEIGHT),
+            )
+        })
+        .collect()
+}
+
+/// Trabajo lógico de un frame visible de la galería (`view`): contador de la
+/// cabecera, `has_selection`, `target_id` y los dos `can_move` de la toolbar.
+///
+/// No incluye layout ni pintado de Rune: `view` necesita un `Cx<Gallery>` que
+/// no se puede construir sin contexto de UI; esto mide el trabajo O(n) que la
+/// vista hace por frame y que PERF-A3 marca como no medido (F1/F2).
+fn gallery_frame_work(gallery: &Gallery) {
+    // black_box: sin él el optimizador conoce la selección (vacía al construir)
+    // y elimina las llamadas puras cuyos resultados nadie usa; el banco
+    // mediría cero. Con la entrada opaca, el trabajo es el real.
+    let gallery = std::hint::black_box(gallery);
+    let _counter = std::hint::black_box(gallery.selected_ids().len());
+    let _has_selection = std::hint::black_box(!gallery.selected_ids().is_empty());
+    let _target = std::hint::black_box(gallery.target_id());
+    let _can_before = std::hint::black_box(gallery.can_move(Direction::Before));
+    let _can_after = std::hint::black_box(gallery.can_move(Direction::After));
+}
+
+fn frame_iterations(count: usize, all_selected: bool) -> usize {
+    match (count, all_selected) {
+        (100, _) => 100,
+        (1000, true) => 10,
+        (1000, false) => 20,
+        (5000, true) => 3,
+        (5000, false) => 5,
+        _ => 1,
+    }
+}
+
+/// Frame lógico de la galería con 100/1000/5000 ítems y selección 0/1/todos.
+///
+/// Mide el coste O(n) por frame de `selected_ids` (varias veces) y el O(n·m)
+/// de `can_move` con "seleccionar todo" (clona el lote dos veces por frame y
+/// compara ids con búsqueda lineal). Datos sintéticos: `Item` con rutas bajo un
+/// directorio temporal; no se lee ningún archivo.
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn gallery_frame_items() {
+    let dir = TempDir::new("gallery-frame");
+    for count in [100usize, 1000, 5000] {
+        let items = gallery_items(count, &dir);
+        let path_bytes: usize = items.iter().map(|item| item.path.as_os_str().len()).sum();
+        let vec_bytes = count * std::mem::size_of::<Item>();
+        println!(
+            "[perf_bench] gallery/frame {count} ítems: 2 clones de Vec<Item> por frame = {} B (Vec {} B + rutas {} B)",
+            2 * (vec_bytes + path_bytes),
+            vec_bytes,
+            path_bytes
+        );
+        for (mode, all_selected) in [
+            ("sin selección", false),
+            ("1 seleccionado", false),
+            ("todos", true),
+        ] {
+            let mut gallery = Gallery::with_items(|_, _| {}, items.clone());
+            match mode {
+                "1 seleccionado" => gallery.toggle_item(1),
+                "todos" => gallery.select_all(),
+                _ => {}
+            }
+            // Sin selección el trabajo es diminuto (can_move sale antes);
+            // más frames para que la resolución de la medida sea útil.
+            let frames = if mode == "sin selección" {
+                200
+            } else {
+                frame_iterations(count, all_selected)
+            };
+            let started = Instant::now();
+            for _ in 0..frames {
+                gallery_frame_work(&gallery);
+            }
+            let elapsed = started.elapsed();
+            let ms = elapsed.as_secs_f64() * 1000.0;
+            println!(
+                "[perf_bench] gallery/frame {count} ítems, {mode}, {frames} frames: {ms:.1} ms total, {:.3} ms/frame",
+                ms / frames as f64
+            );
+        }
+    }
+}
+
+/// `set_items` con la galería oculta y visible a 100/1000/5000 ítems.
+///
+/// Oculta mide el trabajo que PERF-A3 P1 marca como pagado aunque la ventana
+/// nunca se abra (BTreeSet de ids, clon de selección y `retain`). Visible mide
+/// la reconciliación de PERF-A3 P2: puntuar y ordenar todos los ítems para
+/// retener como mucho `MAX_CACHED_THUMBS`. Los 48 primeros ítems apuntan a un
+/// PNG real de 16x16 para que la caché de Rune tenga archivos válidos; el resto
+/// no se decodifica.
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn gallery_set_items_hidden_visible() {
+    let dir = TempDir::new("gallery-sync");
+    let tiny = encode_png(synthetic_rgba(16, 16, 1).as_raw(), 16, 16);
+    for index in 0..MAX_CACHED_THUMBS {
+        fs::write(dir.join(&format!("captura-{index:05}.png")), &tiny)
+            .expect("escribir miniatura sintética");
+    }
+    for count in [100usize, 1000, 5000] {
+        let mut hidden = Gallery::with_items(|_, _| {}, gallery_items(count, &dir));
+        hidden.set_window_visible(false);
+        let started = Instant::now();
+        hidden.set_items(gallery_items(count, &dir));
+        let elapsed = started.elapsed();
+        println!(
+            "[perf_bench] gallery/set_items oculta {count} ítems: {:.1} ms, miniaturas retenidas {}",
+            elapsed.as_secs_f64() * 1000.0,
+            hidden.thumbnail_count()
+        );
+
+        let mut visible = Gallery::with_items(|_, _| {}, gallery_items(count, &dir));
+        let started = Instant::now();
+        visible.set_items(gallery_items(count, &dir));
+        let elapsed = started.elapsed();
+        println!(
+            "[perf_bench] gallery/set_items visible {count} ítems: {:.1} ms, miniaturas encoladas {}",
+            elapsed.as_secs_f64() * 1000.0,
+            visible.thumbnail_count()
+        );
+        // Suelta los handles antes del siguiente tamaño; las decodificaciones
+        // ya encoladas en Rune no se pueden cancelar y no se esperan aquí.
+        visible.set_window_visible(false);
+    }
+}
+
+/// Decode/preview del pin con un PNG sintético de 1080p y de 4K.
+///
+/// `PinContent::from_png` es la ruta real del worker: decodifica el PNG a
+/// resolución completa y solo después reduce a 1080 (`decode_preview`). Por
+/// eso el pico teórico es el RGBA original más la preview, no la preview sola
+/// (PERF-A2 A2-15). Se usan cachés nuevas por pasada para forzar el decode.
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn pin_preview_decode_1080p_4k() {
+    let dir = TempDir::new("pin-preview");
+    for (label, width, height) in [("1080p", WIDTH, HEIGHT), ("4K", 3840, 2160)] {
+        let image = synthetic_rgba(width, height, 7);
+        let png = encode_png(image.as_raw(), width, height);
+        let path = dir.join(&format!("pin-{label}.png"));
+        fs::write(&path, &png).expect("escribir PNG del pin");
+        for pass in 1..=3 {
+            let cache = PreviewCache::shared(MAX_DECODED_PREVIEWS);
+            let started = Instant::now();
+            let content = PinContent::from_png(&path, &cache).expect("decodificar preview del pin");
+            let elapsed = started.elapsed();
+            let (original_w, original_h) = content.original_size();
+            let preview = content.image().expect("preview retenida");
+            let (preview_w, preview_h) = preview.size();
+            let preview_bytes = u64::from(preview_w) * u64::from(preview_h) * 4;
+            let peak_bytes = u64::from(original_w) * u64::from(original_h) * 4 + preview_bytes;
+            println!(
+                "[perf_bench] pin/decode_preview {label} pasada {pass}: {:.1} ms, PNG {} B, preview {}x{} = {} B, pico teórico (RGBA original + preview) {} B",
+                elapsed.as_secs_f64() * 1000.0,
+                png.len(),
+                preview_w,
+                preview_h,
+                preview_bytes,
+                peak_bytes
+            );
+            drop(content);
+        }
+    }
+}
+
+/// Fase de decode de `clipboard::publish` con un PNG 4K, sin tocar el
+/// portapapeles del usuario.
+///
+/// `publish` decodifica el PNG completo a RGBA8 antes de construir los DIB
+/// (PERF-A2 A2-01) y `dropfiles` serializa la lista de archivos. La
+/// serialización DIB y la transferencia no se ejercitan: `dib_block` es
+/// privada y publicar abriría el portapapeles real. El tamaño de los DIB se
+/// imprime calculado con la misma fórmula de cabecera + filas.
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn clipboard_publish_decode_4k() {
+    let dir = TempDir::new("clipboard");
+    let image = synthetic_rgba(3840, 2160, 11);
+    let png = encode_png(image.as_raw(), 3840, 2160);
+    let path = dir.join("captura-4k.png");
+    fs::write(&path, &png).expect("escribir PNG 4K");
+
+    // Mismo decode que clipboard::publish: PNG -> RgbaImage -> RGBA8.
+    let started = Instant::now();
+    let rgba = image::ImageReader::open(&path)
+        .expect("abrir PNG 4K")
+        .decode()
+        .expect("decodificar PNG 4K")
+        .into_rgba8();
+    report_ms_bytes(
+        "clipboard/publish decode 4K (PNG -> RGBA8)",
+        started.elapsed(),
+        rgba.as_raw().len() as u64,
+    );
+
+    #[cfg(windows)]
+    {
+        let paths = (0..1000)
+            .map(|index| dir.join(&format!("captura-{index:04}.png")))
+            .collect::<Vec<_>>();
+        let started = Instant::now();
+        let bytes = crate::clipboard::dropfiles(&paths).expect("serializar CF_HDROP");
+        report_ms_bytes(
+            "clipboard/dropfiles 1000 rutas (sin publicar)",
+            started.elapsed(),
+            bytes.len() as u64,
+        );
+    }
+
+    let (width, height) = (rgba.width(), rgba.height());
+    let pitch24 = (width as usize * 3 + 3) & !3;
+    let dib = 40 + pitch24 * height as usize;
+    let dib_v5 = 124 + width as usize * 4 * height as usize;
+    println!(
+        "[perf_bench] clipboard/DIBs 4K calculados: CF_DIB {dib} B + CF_DIBV5 {dib_v5} B = {} B (no medidos: serialización privada)",
+        dib + dib_v5
+    );
+}
+
+/// Marco BGRX sintético (mismo orden de bytes que un DIB de GDI).
+fn synthetic_bgra(width: u32, height: u32, seed: u32) -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let b = ((x * 7 + y * 3 + seed * 41) % 251) as u8;
+            let g = ((x * 3 + y * 11 + seed * 17) % 241) as u8;
+            let r = ((x * 13 + y * 5 + seed * 29) % 239) as u8;
+            pixels.extend_from_slice(&[b, g, r, 255]);
+        }
+    }
+    pixels
+}
+
+/// Fases puras del overlay de región sobre un DIB sintético 1080p y 4K.
+///
+/// Mide el oscurecido in place y el recorte BGRX→RGBA (completo y de una
+/// región 1920x1080), que son el trabajo por píxel real de la captura de
+/// región (PERF-INV #4). No se abre el overlay ni se captura el escritorio:
+/// eso exige interacción del usuario. Los bytes del pipeline (2 DIBs,
+/// PaintBuffer y superficie DWM) se imprimen calculados, no medidos.
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn overlay_pixels_1080p_4k() {
+    for (label, width, height) in [("1080p", WIDTH, HEIGHT), ("4K", 3840, 2160)] {
+        let mut frame = synthetic_bgra(width, height, 3);
+        let frame_bytes = frame.len() as u64;
+        let started = Instant::now();
+        darken_pixels(&mut frame);
+        report_ms_bytes(
+            &format!("overlay/dim {label} BGRX in place"),
+            started.elapsed(),
+            frame_bytes,
+        );
+
+        let full = RectI::new(0, 0, width as i32, height as i32);
+        let started = Instant::now();
+        let rgba = crop_bgra_to_rgba(&frame, width, height, full).expect("recorte completo");
+        report_ms_bytes(
+            &format!("overlay/crop {label} completo -> RGBA"),
+            started.elapsed(),
+            rgba.len() as u64,
+        );
+
+        let region_w = 1920.min(width as i32);
+        let region_h = 1080.min(height as i32);
+        let left = 97.min(width as i32 - region_w);
+        let top = 53.min(height as i32 - region_h);
+        let region = RectI::new(left, top, left + region_w, top + region_h);
+        let started = Instant::now();
+        let cropped = crop_bgra_to_rgba(&frame, width, height, region).expect("recorte de región");
+        report_ms_bytes(
+            &format!("overlay/crop {label} región 1920x1080 -> RGBA"),
+            started.elapsed(),
+            cropped.len() as u64,
+        );
+
+        println!(
+            "[perf_bench] overlay/{label} buffers teóricos: original {} B + atenuado {} B + PaintBuffer {} B + superficie DWM {} B = {} B (5x), más recorte {} B",
+            frame_bytes,
+            frame_bytes,
+            frame_bytes,
+            frame_bytes,
+            frame_bytes * 5,
+            cropped.len() as u64
+        );
+    }
+}
+
+/// `DwmFlush` sola, sin ventanas propias que ocultar.
+///
+/// Ocultar N ventanas no es alcanzable desde este arnés: hace falta un
+/// `WindowHandle` vivo de Rune por ventana. Esta pasada mide el coste mínimo
+/// del compositor (el que PERF-INV #3 marca como no medido) para tener una
+/// referencia de la espera cuando no hay nada pendiente.
+#[cfg(windows)]
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn compositor_flush() {
+    const PASSES: u32 = 10;
+    let started = Instant::now();
+    for _ in 0..PASSES {
+        crate::platform::sync_compositor().expect("DwmFlush");
+    }
+    let elapsed = started.elapsed();
+    let ms = elapsed.as_secs_f64() * 1000.0;
+    println!(
+        "[perf_bench] compositor/DwmFlush x{PASSES} sin ventanas ocultas: {ms:.1} ms total, {:.3} ms/pasada",
+        ms / f64::from(PASSES)
+    );
+}
+
+/// Importación de un PNG 4K al historial.
+///
+/// `History::import_png` decodifica el PNG entero solo para validarlo, además
+/// de copiarlo, hacer fsync y reescribir el índice (PERF-A2 A2-17/A2-18). Se
+/// usa un historial y un PNG sintéticos bajo un directorio temporal.
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn history_import_4k() {
+    let dir = TempDir::new("history-import");
+    let root = dir.join("history");
+    let source = dir.join("origen-4k.png");
+    let image = synthetic_rgba(3840, 2160, 5);
+    let png = encode_png(image.as_raw(), 3840, 2160);
+    fs::write(&source, &png).expect("escribir PNG 4K de origen");
+
+    let mut history = History::open(&root).expect("abrir historial temporal");
+    let started = Instant::now();
+    history.import_png(&source).expect("importar PNG 4K");
+    report_ms_bytes(
+        "history/import 4K (decode de validación + copia + fsync + índice)",
+        started.elapsed(),
+        png.len() as u64,
+    );
 }
