@@ -208,33 +208,10 @@ pub fn read_subfolders(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(entries)
 }
 
-/// Raíces del sistema. En Windows usa `GetLogicalDrives` (sin sondear cada
-/// letra ni mostrar avisos de unidades vacías); fuera de Windows, `/`.
+/// Raíces del sistema. La fachada de plataforma las enumera: unidades en
+/// Windows y `/` fuera de él.
 fn root_paths() -> Vec<PathBuf> {
-    #[cfg(windows)]
-    {
-        let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
-        let mut roots = Vec::new();
-        for index in 0..26u32 {
-            if mask & (1 << index) != 0 {
-                let letter = (b'A' + index as u8) as char;
-                roots.push(PathBuf::from(format!("{letter}:\\")));
-            }
-        }
-        if !roots.is_empty() {
-            return roots;
-        }
-        // Sin máscara útil: la raíz de la carpeta actual, no una letra inventada.
-        std::env::current_dir()
-            .ok()
-            .and_then(|path| path.ancestors().last().map(Path::to_path_buf))
-            .into_iter()
-            .collect()
-    }
-    #[cfg(not(windows))]
-    {
-        vec![PathBuf::from("/")]
-    }
+    crate::platform::logical_drives()
 }
 
 /// Ubicación de navegación cuando no hay destino: perfil del usuario, luego el

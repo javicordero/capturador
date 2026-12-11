@@ -17,3 +17,9 @@ pub fn system_theme_dark(fallback: bool) -> bool {
 /// En un host sin audio Win32 no se reproduce nada: el sonido solo confirma una
 /// captura ya completada y nunca cambia su resultado.
 pub fn play_sound(_wav: &'static [u8]) {}
+
+/// Raíces del sistema fuera de Windows: la raíz de la jerarquía, que es la
+/// única unidad lógica que existe en POSIX (el código del llamador ya la usaba).
+pub fn logical_drives() -> Vec<std::path::PathBuf> {
+    vec![std::path::PathBuf::from("/")]
+}

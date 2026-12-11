@@ -5,6 +5,7 @@
 
 mod clipboard;
 mod dpi;
+mod folder;
 mod frame;
 mod lifecycle;
 mod panel;
@@ -15,6 +16,7 @@ mod window;
 
 pub use clipboard::*;
 pub use dpi::*;
+pub use folder::*;
 pub use frame::*;
 pub use lifecycle::*;
 pub use panel::*;
