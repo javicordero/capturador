@@ -9,7 +9,8 @@
 
 use rune::WindowHandle;
 
-use super::{session, x11};
+use super::x11;
+use crate::platform::session;
 
 /// Marca el panel como no-activable (true, al aparecer) o lo arma para el
 /// teclado (false, tras un clic).

@@ -7,8 +7,8 @@
 
 use rune::WindowHandle;
 
-use super::{session, x11};
-use crate::platform::geometry::point_in_rect;
+use super::x11;
+use crate::platform::{geometry::point_in_rect, session};
 
 /// Monitor bajo el puntero: Rune resuelve el mapeo de displays en X11 y
 /// Wayland, así que no se duplica aquí.

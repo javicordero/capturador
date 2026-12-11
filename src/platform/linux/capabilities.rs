@@ -6,7 +6,10 @@
 //!
 //! Pendiente de compilar en un Linux real.
 
-use crate::platform::{PlatformCapabilities, session::Session};
+use crate::platform::{
+    PlatformCapabilities,
+    session::{self, Session},
+};
 
 /// Lista completa para una sesión dada.
 ///

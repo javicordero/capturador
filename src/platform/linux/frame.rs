@@ -13,8 +13,11 @@ use x11rb::protocol::{
     xproto::{ClipOrdering, ConnectionExt as _, Rectangle},
 };
 
-use super::{session, x11};
-use crate::platform::geometry::{dpi_from_scale, region_radius_px, rounded_rect_rows};
+use super::x11;
+use crate::platform::{
+    geometry::{dpi_from_scale, region_radius_px, rounded_rect_rows},
+    session,
+};
 
 /// Recorta la silueta nativa de window a un rectángulo redondeado de
 /// radius_pt con la extensión Shape.
