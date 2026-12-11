@@ -75,19 +75,21 @@ cargo build --release --locked
 
 Una vez compilado, Capturador funciona completamente sin conexión.
 
+Los requisitos de compilación en Linux y los scripts de empaquetado (todavía no se publica ningún paquete Linux) están en [Compilar y ejecutar en Linux](#compilar-y-ejecutar-en-linux).
+
 ## Compatibilidad de plataformas
 
-La interfaz está hecha con Rune. La captura y la integración con el escritorio se implementan por plataforma. Windows es la única plataforma soportada hoy; el soporte de Linux y macOS está en curso. En macOS el binario todavía no abre interfaz. En Linux la interfaz está cableada para arrancar, pero la captura de pantalla aún no está disponible y nada se ha validado en hardware Linux real.
+La interfaz está hecha con Rune. La captura y la integración con el escritorio se implementan por plataforma. Windows es la única plataforma soportada hoy; Linux está implementado pero aún en validación, y macOS no está soportado. En macOS el binario todavía no abre interfaz. En Linux el shell arranca con el backend real (captura X11; Wayland declara sus límites), pero nada se ha validado en hardware Linux real.
 
 | Plataforma | Estado | Notas |
 | --- | --- | --- |
 | Windows 10/11 (x64) | Implementado; validado parcialmente | Compilado y probado en Windows 11 (970 pruebas automatizadas). Quedan pendientes las comprobaciones manuales y Windows 10. |
-| macOS | En curso | Solo diseño e inicio del port; aún sin integración de captura, portapapeles, bandeja ni atajos. El binario solo avisa de que se requiere Windows; no abre interfaz. |
-| Linux | En curso | Backend Linux integrado: rutas XDG, servicios de escritorio, portapapeles y captura X11 pasan el type-check para Linux; la captura en Wayland declara sus límites con honestidad. Sin validar en hardware Linux real. |
+| Linux | En validación | Backend Linux integrado: rutas XDG, servicios de escritorio, portapapeles y captura X11 (región, ventana, monitor, principal y escritorio); en Wayland la captura declara sus límites (portal pendiente). `cargo check` para Linux pasa con 0 avisos, pero la aplicación no se ha ejecutado en hardware Linux real. Hay scripts de empaquetado; no se publica ningún paquete Linux. |
+| macOS | No soportado | El backend sigue siendo un stub: el binario solo avisa de que se requiere Windows y no abre interfaz. |
 
 ## Compilar y ejecutar en Linux
 
-El soporte de Linux está en curso y aún no se ha validado; Windows sigue siendo la única plataforma soportada. En Debian/Ubuntu:
+Linux está implementado pero aún en validación; Windows sigue siendo la única plataforma soportada, y macOS no está soportado. En Debian/Ubuntu:
 
 ```bash
 sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev \
@@ -103,7 +105,17 @@ cargo test --locked
 cargo run --locked
 ```
 
-La captura de pantalla en Linux todavía se está portando, e Impr Pant lo gestiona el escritorio. Los requisitos completos, lo que se espera de las pruebas y el checklist manual están en [docs/linux-validacion.md](docs/linux-validacion.md).
+El backend Linux está integrado: la captura X11 cubre región, ventana, monitor bajo el puntero, monitor principal y escritorio completo; en Wayland la captura aún no está disponible y la aplicación declara sus límites en vez de fingirla. Impr Pant lo gestiona el escritorio. Nada se ha validado todavía en hardware Linux real.
+
+### Empaquetado (no publicado)
+
+`packaging/linux/` contiene scripts para generar artefactos Linux de validación. Solo se han comprobado estructuralmente en Windows: ningún paquete real se ha generado ni instalado en Linux, y no se publica nada.
+
+- **Paquete Debian:** `bash packaging/linux/build-deb.sh` escribe `packaging/linux/out/capturador_<version>-1_<arch>.deb` (añade `--skip-build` para reutilizar `target/release/capturador`). Se instalaría con `sudo apt install ./packaging/linux/out/capturador_*.deb`, o con `sudo dpkg -i` seguido de `sudo apt -f install` para resolver dependencias; se desinstala con `sudo apt remove capturador`.
+- **AppImage:** `bash packaging/linux/build-appimage.sh` necesita `linuxdeploy` y `appimagetool`; ejecuta el resultado tras `chmod +x packaging/linux/out/Capturador-<version>-<arch>.AppImage`.
+- **Tarball:** `bash packaging/linux/build-tarball.sh`; extráelo y ejecuta `./install.sh` para una instalación por usuario en `~/.local` (`PREFIX` cambia la ubicación).
+
+Los requisitos completos, lo que se espera de las pruebas y el checklist manual están en [docs/linux-validacion.md](docs/linux-validacion.md); los detalles de empaquetado, en [packaging/linux/README.md](packaging/linux/README.md).
 
 ## Atajos
 
@@ -125,11 +137,11 @@ Si Windows retiene `Impr Pant` para Recortes, Capturador puede tomar la tecla co
 
 ## Hecho con Rune
 
-Capturador combina Rust con [Rune](https://github.com/anomalyco/rune), el kit de interfaz de Anomaly. La interfaz está escrita con Rune, mientras que el código específico de cada plataforma se encarga de la captura y la integración con el escritorio; hoy la plataforma implementada es Windows.
+Capturador combina Rust con [Rune](https://github.com/anomalyco/rune), el kit de interfaz de Anomaly. La interfaz está escrita con Rune, mientras que el código específico de cada plataforma se encarga de la captura y la integración con el escritorio; Windows es la única plataforma soportada, y el backend Linux está integrado y en validación.
 
 ## Privacidad
 
-Sin cuentas, sin telemetría, sin nube. Capturador funciona sin conexión y no envía capturas ni texto a ningún sitio. Las capturas, el historial y las preferencias se quedan en tu ordenador; los ajustes viven en `%LOCALAPPDATA%\Capturador\preferences.json`. Los PNG temporales del portapapeles se guardan en `%LOCALAPPDATA%\Capturador\Clipboard` y no se borran automáticamente.
+Sin cuentas, sin telemetría, sin nube. Capturador funciona sin conexión y no envía capturas ni texto a ningún sitio. Las capturas, el historial y las preferencias se quedan en tu ordenador; en Windows los ajustes viven en `%LOCALAPPDATA%\Capturador\preferences.json`, y en Linux siguen los directorios base XDG. Los PNG temporales del portapapeles se guardan junto a ellos y no se borran automáticamente.
 
 ## Documentación
 

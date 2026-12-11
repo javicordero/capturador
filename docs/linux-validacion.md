@@ -2,9 +2,10 @@
 
 - **Fecha:** 2026-12-11
 - **Alcance:** cómo compilar, probar y validar Capturador en un Linux real.
-- **Estado:** el port está en curso. **Windows sigue siendo la única plataforma
-  soportada**; Linux compila y está pendiente de validación. Esta guía no
-  promete soporte completo ni fechas.
+- **Estado:** el backend Linux está integrado y el port sigue en validación.
+  **Windows sigue siendo la única plataforma soportada**; Linux compila, pero
+  nada se ha ejecutado en hardware Linux real. Esta guía no promete soporte
+  completo ni fechas.
 
 Nada de lo que describe esta guía se ha validado todavía en Linux: la primera
 pasada en un Linux real la haces tú. Si algo no coincide, es información útil:
@@ -17,17 +18,18 @@ repórtalo con la plantilla de la sección 6.
 | Suite en Windows | Verificada | `cargo test --locked`: **970 passed, 0 failed, 3 ignored** (2026-12-11). |
 | Type-check en Linux | Verificado | `cargo check` para `x86_64-unknown-linux-gnu` pasa en el entorno de desarrollo con shims. Es una comprobación de **tipos**: no ejecuta la app ni las pruebas. |
 | Ejecución en Linux | **Sin verificar** | Nadie del proyecto la ha ejecutado todavía en Linux. |
-| Captura de pantalla en Linux | **No implementada en este árbol** | `platform::capture` usa el backend `mock` fuera de Windows: devuelve un `Err` explícito («La captura de pantalla todavía no está disponible en esta plataforma.»), nunca una captura falsa. |
-| Autoarranque XDG | **Pendiente de conectar** | `startup.rs` sigue hablando del registro `Run` de Windows; en Linux la fachada devuelve `Unsupported`. |
-| Rutas de datos (preferencias, lote, historial) | **Parcial** | `platform::paths` ya resuelve XDG, pero preferencias, lote e historial todavía calculan su ruta desde `%LOCALAPPDATA%`. Sin esa variable en Linux, no cargan ni guardan. Es un pendiente del port. |
+| Captura de pantalla en Linux | **Implementada en X11; sin validar** | Captura X11 completa en `src/platform/linux/x11` (región con overlay propio, ventana EWMH, monitor RandR, principal y escritorio). En Wayland no hay captura aún: se declaran los límites y el portal queda pendiente. Ningún modo se ha probado en Linux real. |
+| Autoarranque XDG | **Implementado; sin validar** | El arranque Linux escribe/borra el `.desktop` en `~/.config/autostart` (XDG). Sin probar en una sesión real. |
+| Rutas de datos (preferencias, lote, historial) | **Integrado; sin validar** | Preferencias, lote, historial y selector de carpeta usan las rutas XDG (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`) en Linux. Sin probar en Linux real. |
 | Panel, Ajustes, bandeja, diálogos, atajos, portapapeles, instancia única | Implementados sobre Rune en el backend Linux | Compilan en el type-check; **sin validar en ejecución**. |
 
 Leyenda útil para el resto de la guía:
 
 - **Probable hoy:** la UI y los servicios que ya existen por Rune (sección 4.1).
-- **Depende de la captura Linux:** hoy se espera un error explícito; anótalo
-  como pendiente, no como fallo de esta guía (sección 4.2).
-- **Pendiente de conectar:** autoarranque XDG y rutas XDG completas.
+- **Captura X11:** implementada pero nunca probada en Linux real; si falla,
+  es información útil, no una sorpresa (sección 4.2).
+- **Wayland:** la app declara límites honestos; el portal sigue pendiente
+  (sección 4.3).
 
 ## 2. Requisitos
 
@@ -223,28 +225,22 @@ Qué debe verse (o intentarse), con el backend Linux actual:
   Ajustes → Atajos de teclado.
 - **Instancia única**: una segunda ejecución debe mostrar «Capturador ya está
   abierto.» (o escribirlo en stderr si no hay `zenity`/`kdialog`).
-- **Captura**: hoy debe aparecer un **error explícito** («La captura de
-  pantalla todavía no está disponible en esta plataforma.»). No debe abrir un
-  overlay vacío ni fingir una captura.
-- **Autoarranque XDG**: hoy no está conectado; si el ajuste falla o aparece no
-  disponible, es lo esperado. Cuando esté conectado, escribirá un `.desktop`
-  en `~/.config/autostart`.
+- **Captura**: en X11 debe abrir el overlay y capturar los cinco modos; nunca
+  debe fingir una captura. En Wayland se espera un mensaje honesto de límites,
+  no un overlay vacío (sección 4.3).
+- **Autoarranque XDG**: activar debe escribir un `.desktop` en
+  `~/.config/autostart` y desactivar debe borrarlo. Sin probar en una sesión
+  real.
 
-Nota sobre rutas: preferencias, lote e historial todavía esperan
-`%LOCALAPPDATA%`. Si no defines esa variable, la app arranca con valores por
-defecto y no persiste ajustes. Un apaño temporal (no el diseño final) es
-exportar una ruta XDG equivalente antes de ejecutar:
+Nota sobre rutas: en Linux, preferencias, lote, historial y selector usan
+`XDG_CONFIG_HOME`, `XDG_DATA_HOME` y `XDG_CACHE_HOME` (con sus valores por
+defecto `~/.config`, `~/.local/share` y `~/.cache`). No hace falta definir
+`LOCALAPPDATA`.
 
-```bash
-export LOCALAPPDATA="${XDG_DATA_HOME:-$HOME/.local/share}"
-cargo run --locked
-```
+### 4.2 Captura X11: qué validar
 
-### 4.2 Captura: objetivo cuando el backend Linux esté conectado
-
-Hoy `platform::capture` es `mock` en Linux. Cuando la captura X11 (y el portal
-Wayland) estén conectados, esto es lo que habrá que validar; sirve también para
-saber qué anotar en un informe si ya ves algún modo funcionando:
+La captura X11 está implementada pero no se ha probado en Linux real. Esto es
+lo que hay que validar; sirve también para saber qué anotar en un informe:
 
 - **Región**: overlay a pantalla completa del monitor bajo el puntero sobre una
   imagen congelada. Arrastra en cualquier dirección (se normaliza), mide
@@ -272,9 +268,9 @@ saber qué anotar en un informe si ya ves algún modo funcionando:
 En una sesión Wayland la app puede arrancar, pero el escritorio manda y varias
 cosas están degradadas o no existen:
 
-- **Sin captura**: no hay captura de pantalla nativa en este árbol. El plan es
-  usar el portal `org.freedesktop.portal.Screenshot`; sin portal no habrá
-  captura.
+- **Sin captura nativa**: la captura X11 no aplica. El plan es usar el portal
+  `org.freedesktop.portal.Screenshot`; sin portal no habrá captura y la app
+  debe declararlo.
 - **Sin lista de ventanas**: no se puede hacer el selector de ventana; el modo
   ventana debe dar un error honesto.
 - **Sin exclusión de captura**: ni ventana normal ni overlay.
@@ -300,7 +296,7 @@ escritorio ya tiene ocupada la combinación.
 ## 5. Checklist manual (ordenado por riesgo)
 
 Marca cada punto como **pasa**, **falla** o **pendiente**. Un punto pendiente
-porque la captura Linux aún no está conectada no es un fallo.
+porque el portal de Wayland aún no está conectado no es un fallo.
 
 ### 5.1 Arranque
 
@@ -330,7 +326,8 @@ porque la captura Linux aún no está conectada no es un fallo.
 - [ ] Arrastre invertido (derecha→izquierda, abajo→arriba) y salida del borde:
       se normaliza y se recorta al escritorio.
 - [ ] `Esc` cancela; clic sin arrastre cancela; no queda overlay huérfano.
-- [ ] Hoy: si se muestra el error explícito, anótalo como pendiente.
+- [ ] En Wayland: si se muestra el mensaje honesto de límites, anótalo como
+      pendiente (el portal no está conectado).
 
 ### 5.4 Captura de ventana (EWMH)
 
@@ -389,18 +386,17 @@ porque la captura Linux aún no está conectada no es un fallo.
 
 - [ ] Abrir Ajustes desde panel y bandeja.
 - [ ] Recorrer los 4 apartados; cambiar tema, idioma, retención y atajos.
-- [ ] Los valores se guardan y sobreviven a un reinicio de la app (hoy depende
-      de la limitación de `LOCALAPPDATA` de la sección 4.1).
+- [ ] Los valores se guardan en las rutas XDG y sobreviven a un reinicio de
+      la app.
 - [ ] El desplegable de opciones abre y cierra con ratón y teclado, y Escape
       cierra solo el popup.
 
 ### 5.10 Autoarranque
 
-- [ ] Hoy: si el ajuste no está disponible o da error en Linux, es lo
-      esperado (XDG aún no conectado).
-- [ ] Cuando esté conectado: activar escribe un `.desktop` en
-      `~/.config/autostart`; desactivar lo borra; un inicio de sesión nuevo
-      abre Capturador.
+- [ ] Activar escribe un `.desktop` en `~/.config/autostart`; desactivar
+      lo borra; un inicio de sesión nuevo abre Capturador.
+- [ ] Si el ajuste no está disponible o da error, anótalo: el backend existe
+      pero no se ha validado en una sesión real.
 
 ### 5.11 Sesión
 
@@ -499,3 +495,97 @@ xprop -root _NET_SUPPORTING_WM_CHECK _NET_ACTIVE_WINDOW 2>/dev/null || true
 
 Si algo de esto funciona en tu máquina, también es información valiosa:
 anota qué versión, qué escritorio y qué pasos seguiste.
+
+## 8. Empaquetado e instalación
+
+Los scripts de `packaging/linux/` generan artefactos para probar en tu máquina.
+**No hay paquetes publicados** y el paquete real no se ha generado ni instalado
+en Linux: solo se ha validado la estructura en Windows. Detalle de cada
+formato: [packaging/linux/README.md](../../packaging/linux/README.md).
+
+### 8.1 Paquete Debian (.deb)
+
+Desde la raíz del repositorio, en Linux:
+
+```bash
+# Compila target/release/capturador y genera el .deb
+bash packaging/linux/build-deb.sh
+
+# Si ya compilaste el binario release
+bash packaging/linux/build-deb.sh --skip-build
+```
+
+El resultado queda en `packaging/linux/out/capturador_<version>-1_<arch>.deb`
+junto a su `.sha256`.
+
+Instalar:
+
+```bash
+sudo apt install ./packaging/linux/out/capturador_*.deb
+```
+
+Si `apt` no resuelve las dependencias del archivo local:
+
+```bash
+sudo dpkg -i packaging/linux/out/capturador_*.deb
+sudo apt -f install
+```
+
+Desinstalar:
+
+```bash
+sudo apt remove capturador
+```
+
+### 8.2 AppImage
+
+```bash
+bash packaging/linux/build-appimage.sh
+chmod +x packaging/linux/out/Capturador-<version>-<arch>.AppImage
+./packaging/linux/out/Capturador-<version>-<arch>.AppImage
+```
+
+Necesita `linuxdeploy` y `appimagetool` en `PATH` (o `LINUXDEPLOY` /
+`APPIMAGETOOL`). En Ubuntu 24.04 hace falta `libfuse2t64` o ejecutar con
+`--appimage-extract-and-run`. Desinstalar es borrar el archivo.
+
+### 8.3 Tarball
+
+```bash
+bash packaging/linux/build-tarball.sh
+tar -xzf packaging/linux/out/Capturador-<version>-<arch>.tar.gz
+cd Capturador-<version>-<arch>
+./install.sh
+```
+
+`install.sh` instala por usuario en `${PREFIX:-$HOME/.local}` (sin root):
+copia el binario a `bin/` y el resto de `usr/` al prefijo. Para desinstalar,
+borra `~/.local/bin/capturador` y lo que `install.sh` copió bajo el prefijo
+(entrada de aplicaciones, iconos, metainfo y documentación).
+
+### 8.4 Qué comprobar tras instalar
+
+- [ ] El menú de aplicaciones muestra «Capturador» (búscalo por ese nombre).
+- [ ] El icono aparece en el menú y en la ventana (hoy es provisional).
+- [ ] Lanzar desde el menú abre el panel o Ajustes sin error.
+- [ ] Una captura X11 funciona; en Wayland se muestra el mensaje de límites.
+- [ ] Atajos, bandeja y portapapeles responden.
+- [ ] Preferencias, lote e historial se guardan en las rutas XDG.
+- [ ] Desinstalar elimina la entrada del menú y el binario, sin restos.
+
+### 8.5 Qué reportar si falla
+
+Usa la plantilla de la sección 6 y añade:
+
+- distro y versión (`cat /etc/os-release`), arquitectura y glibc
+  (`ldd --version`);
+- el comando de instalación y la salida completa de `apt`/`dpkg`;
+- `dpkg -l capturador` y `dpkg -L capturador` (qué quedó instalado);
+- `desktop-file-validate` sobre el `.desktop` instalado y `appstreamcli
+  validate` sobre el metainfo, si están disponibles;
+- si el binario no arranca: `ldd "$(command -v capturador)"` y la salida con
+  `RUST_BACKTRACE=1`;
+- AppImage: versión de FUSE y si funcionó `--appimage-extract-and-run`;
+- tarball: el `PREFIX` usado y la salida de `install.sh`.
+
+No subas capturas con datos personales.

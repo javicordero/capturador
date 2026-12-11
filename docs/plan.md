@@ -5,15 +5,17 @@ El usuario autorizó avanzar de Fase 2 a Fase 5 sin pedir confirmación entre fa
 ## Port multiplataforma (2026-12-11)
 
 Port a Linux y macOS sin cambiar el comportamiento en Windows. La fachada
-`platform` ya compila en todos los SO con el backend `mock`, pero la aplicación
-sigue siendo **Windows-only en ejecución**: `src/main.rs` conserva el stub
-«Fase 1 solo admite Windows» en otros SO hasta que exista un backend real.
+`platform` tiene backend real en Windows y Linux, y `mock` en el resto:
+`src/main.rs` arranca el shell de Rune en Linux y conserva el stub en macOS.
+**Windows sigue siendo la única plataforma soportada**: Linux está implementado
+y pendiente de validación en hardware real, y macOS no está soportado.
 
 | Fase | Estado | Detalle |
 |---|---|---|
 | F0 · Fachada `platform` | **Completada** | `src/platform.rs` pasó a `src/platform/` (`mod.rs`, `api.rs`, `geometry.rs`, `mock.rs`, `windows/*`, `capture/`). Grep verificado: **ningún uso de `windows_sys` fuera de `src/platform/`**. |
 | F1 · Toolchain y CI | **Completada; workflow sin ejecutar** | `rust-toolchain.toml` con el canal `stable` documentado y `.github/workflows/ci.yml`: job Windows (suite + checks) y cross-check Ubuntu/macOS con `cargo check`. **No se ha ejecutado todavía en GitHub: no está verde.** |
-| F2 · Backends Linux/macOS | **En curso** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `platform` compila en todos los SO con `mock` (`main.rs` etapa 0; el stub de ejecución no-Windows sigue); `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Backend Linux (L0–L6) integrado desde `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11`: rutas XDG, servicios de escritorio, portapapeles y captura X11 con Wayland honesto; type-check Linux OK. macOS sigue pendiente y la validación en Linux real no se ha hecho. |
+| F2 · Backends Linux/macOS | **En curso (Linux integrado; macOS pendiente)** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Backend Linux (L0–L6) integrado desde `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11`: fachada `src/platform/linux/*` (ciclo de vida, ventana, DPI, marco, panel, tema, sonido, shell, locale, hora local, unidades, input, registro XDG/Unsupported, atajos Rune, portapapeles arboard, diagnóstico), rutas XDG en preferencias/lote/historial/selector, autostart XDG, captura X11 completa (región con overlay propio, ventana EWMH, monitor RandR, principal, escritorio) y Wayland con mensaje honesto de límites (portal pendiente); `main.rs` compila y arranca el shell en Linux. Type-check Linux OK (`cargo check` y `--tests`, 0 avisos). macOS sigue en stub y la validación en Linux real no se ha hecho. |
+| Empaquetado Linux | **Integrado; sin paquete real** | `packaging/linux/`: `.deb` (`build-deb.sh`; `build-deb.ps1` prueba la estructura en Windows), AppImage (`build-appimage.sh`), tarball (`build-tarball.sh`), metadata `.desktop`/AppStream e iconos con id `com.capturador.Capturador`. Flatpak no es razonable aún, Snap está descartado y RPM aplazado. Job `linux-package` en CI. **El paquete real no se ha generado ni instalado en Linux**: solo hay scripts y validación estructural en Windows; el job de CI nunca se ha ejecutado. |
 
 **Cifra vigente de la suite** (sustituye a las históricas de este documento):
 `cargo test --locked` → **970 passed, 0 failed, 3 ignored** (973 ejecutadas).
@@ -25,18 +27,26 @@ La suite respalda que el comportamiento en Windows no cambió.
   `platform_contract_parity`.
 - `PlatformCapabilities` + `capabilities()` por backend.
 - `HotkeyError` unificado en `api.rs`.
-- `platform` compila en todos los SO con el backend `mock` (`main.rs` etapa 0;
-  el stub de ejecución no-Windows sigue).
+- `platform` compila en todos los SO: backend real en Windows y Linux, `mock`
+  en macOS (`main.rs` arranca el shell en Linux y conserva el stub en macOS).
 - `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real +
   host falso en pruebas).
 - Pruebas puras de geometría que corren en cualquier host.
 - `Chord::needs_thread_hotkey()` es `false` fuera de Windows.
+- Backend Linux real: fachada `src/platform/linux/*`, rutas XDG y autostart
+  XDG, portapapeles arboard y servicios de escritorio.
+- Captura X11 completa (región, ventana EWMH, monitor RandR, principal y
+  escritorio); en Wayland se informan los límites y el portal queda pendiente.
+- Empaquetado Linux: scripts de `.deb`, AppImage y tarball, metadata e iconos
+  con id `com.capturador.Capturador`, y job `linux-package` en CI.
 
-**Pendiente (no marcar como hecho):** backend Linux real (X11); retirada del
-gate maestro (etapas 1–2); backend macOS; captura en Linux/macOS; empaquetado;
-validación manual en cada SO; validación manual de la captura en Windows
-(overlay, picker y GDI) fuera de la suite; y ejecutar el workflow de CI en
-GitHub (no hay ninguna ejecución).
+**Pendiente (no marcar como hecho):** validación en Linux real (compilar,
+`cargo test`, ejecutar la app y probar captura X11, atajos, bandeja,
+portapapeles e instalación del `.deb`); ejecutar el workflow de CI en GitHub
+(no hay ninguna ejecución); backend macOS; retirada del gate maestro
+(etapas 1–2); licencia declarada e icono definitivo antes de distribuir; y
+validación manual de la captura en Windows (overlay, picker y GDI) fuera de la
+suite.
 
 ## Estado de la última ejecución (2026-12-11, ronda Impr Pant F1–F5 y cierre documental)
 

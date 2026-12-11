@@ -75,19 +75,21 @@ cargo build --release --locked
 
 Once built, Capturador runs fully offline.
 
+Linux build requirements and the packaging scripts (no Linux packages are published yet) are covered under [Building and running on Linux](#building-and-running-on-linux).
+
 ## Platform support
 
-The interface is built with Rune. Capture and desktop integration are implemented per platform. Windows is the only supported platform today; Linux and macOS support is in progress. On macOS the binary does not open an interface yet. On Linux the interface is wired to start, but screen capture is not available yet and nothing has been validated on real Linux hardware.
+The interface is built with Rune. Capture and desktop integration are implemented per platform. Windows is the only supported platform today; Linux is implemented but still being validated, and macOS is not supported. On macOS the binary does not open an interface yet. On Linux the shell starts with the real backend (X11 capture; Wayland reports its limits), but nothing has been validated on real Linux hardware.
 
 | Platform | Status | Notes |
 | --- | --- | --- |
 | Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (970 automated tests). Manual checks and Windows 10 remain pending. |
-| macOS | In progress | Design and early port work only; no capture, clipboard, tray or shortcut integration yet. The binary only reports that Windows is required; it opens no interface. |
-| Linux | In progress | Linux backend integrated: XDG paths, desktop services, clipboard and X11 capture type-check for Linux; Wayland capture reports its limits honestly. Not validated on real Linux hardware. |
+| Linux | In validation | Linux backend integrated: XDG paths, desktop services, clipboard and X11 capture (region, window, monitor, primary, desktop); on Wayland capture reports its limits (portal pending). `cargo check` for Linux passes with 0 warnings, but the app has not been run on real Linux hardware. Package scripts exist; no Linux packages are published. |
+| macOS | Not supported | The backend is still a stub: the binary only reports that Windows is required and opens no interface. |
 
 ## Building and running on Linux
 
-Linux support is in progress and has not been validated yet; Windows remains the only supported platform. On Debian/Ubuntu:
+Linux is implemented but still in validation; Windows remains the only supported platform, and macOS is not supported. On Debian/Ubuntu:
 
 ```bash
 sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev \
@@ -103,7 +105,17 @@ cargo test --locked
 cargo run --locked
 ```
 
-Linux screen capture is still being ported, and Print Screen is managed by the desktop. The full requirements, test expectations and manual checklist are in [docs/linux-validacion.md](docs/linux-validacion.md) (in Spanish).
+The Linux backend is integrated: X11 capture covers region, window, monitor under the cursor, primary monitor and the whole desktop; on Wayland capture is not available yet and the app reports its limits instead of pretending. Print Screen is managed by the desktop. Nothing has been validated on real Linux hardware yet.
+
+### Packaging (not published)
+
+`packaging/linux/` contains scripts to build Linux artifacts for validation. They have only been checked structurally on Windows: no real package has been built or installed on Linux, and nothing is published.
+
+- **Debian package:** `bash packaging/linux/build-deb.sh` writes `packaging/linux/out/capturador_<version>-1_<arch>.deb` (add `--skip-build` to reuse `target/release/capturador`). It would be installed with `sudo apt install ./packaging/linux/out/capturador_*.deb`, or with `sudo dpkg -i` followed by `sudo apt -f install` to resolve dependencies; remove it with `sudo apt remove capturador`.
+- **AppImage:** `bash packaging/linux/build-appimage.sh` needs `linuxdeploy` and `appimagetool`; run the result after `chmod +x packaging/linux/out/Capturador-<version>-<arch>.AppImage`.
+- **Tarball:** `bash packaging/linux/build-tarball.sh`; extract it and run `./install.sh` for a per-user install under `~/.local` (`PREFIX` overrides the location).
+
+The full requirements, test expectations and manual checklist are in [docs/linux-validacion.md](docs/linux-validacion.md) (in Spanish); packaging details are in [packaging/linux/README.md](packaging/linux/README.md).
 
 ## Shortcuts
 
@@ -125,11 +137,11 @@ If Windows keeps `Print Screen` for Snipping Tool, Capturador can take the key o
 
 ## Built with Rune
 
-Capturador pairs Rust with [Rune](https://github.com/anomalyco/rune), Anomaly's UI toolkit. The interface is written with Rune, while platform-specific code handles capture and desktop integration; Windows is the platform implemented today.
+Capturador pairs Rust with [Rune](https://github.com/anomalyco/rune), Anomaly's UI toolkit. The interface is written with Rune, while platform-specific code handles capture and desktop integration; Windows is the only supported platform, and the Linux backend is integrated and in validation.
 
 ## Privacy
 
-No accounts, no telemetry, no cloud. Capturador works offline and does not send screenshots or text anywhere. Screenshots, history and preferences stay on your computer; settings live in `%LOCALAPPDATA%\Capturador\preferences.json`. Temporary clipboard PNGs are kept in `%LOCALAPPDATA%\Capturador\Clipboard` and are not deleted automatically.
+No accounts, no telemetry, no cloud. Capturador works offline and does not send screenshots or text anywhere. Screenshots, history and preferences stay on your computer; on Windows settings live in `%LOCALAPPDATA%\Capturador\preferences.json`, and on Linux they follow the XDG base directories. Temporary clipboard PNGs are kept alongside them and are not deleted automatically.
 
 ## Documentation
 

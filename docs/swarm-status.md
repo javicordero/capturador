@@ -1,8 +1,8 @@
 # Tablero del enjambre (hub de coordinación)
 
 Estado a **2026-12-11 (ronda Impr Pant F1–F5, guías DOC-M01/DOC-AJUSTES,
-cierre documental DOC-FINAL, port multiplataforma XPLAT-00…03, backend Linux
-L0–L6 integrado y F2 en curso)**. Este archivo
+cierre documental DOC-FINAL, port multiplataforma XPLAT-00…06, backend Linux
+L0–L6 y empaquetado Linux integrados, F2 en curso)**. Este archivo
 es el estado compartido: los subagentes no tienen canal peer-to-peer, así que el
 hub asigna, consolida y reenvía *handoffs* aquí. Cada worker lee este tablero
 antes de trabajar y escribe su informe en `docs/swarm/reports/<task-id>.md`
@@ -106,7 +106,7 @@ de otro worker.
 | `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **compilado el 2026-12-11** con Inno 6.7.3 |
 | `packaging/build-installer.ps1` | INSTALLER-VERIFY (Fase 2/3) | script reproducible: build release opcional (`-SkipBuild`), localiza `ISCC.exe`, ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del artefacto |
 | `docs/capturas/**` | CAP-03 (tras CAP-01/01b/02) | reales + headless + toggles y desplegable |
-| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (970/0/3; 0 avisos; type-check Linux OK; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 integrado y F2 en curso) |
+| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (970/0/3; 0 avisos; type-check Linux OK; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados, F2 en curso) |
 | `README.md` | DOC-FINAL | guía corregida (tarjetas de Impr Pant, alternativa y respaldo, instalador) |
 
 La ronda REV también tocó `panel_theme.rs`, `hotkeys.rs`, `hotkey_host.rs`,
@@ -176,8 +176,11 @@ y `history_runtime.rs`; sus informes están en el registro de tareas.
 | XPLAT-01 | Toolchain fijada (`rust-toolchain.toml`) y CI de GitHub Actions (Windows + cross-check Ubuntu/macOS) | entregado; **workflow sin ejecutar en GitHub** | `reports/XPLAT-01-ci.md` |
 | XPLAT-02 | Captura dentro de `platform::capture` (fachada portable, backend Win32 y mock) y fusión de `xplat/diagnostics` | entregado en código; overlay/picker reales pendientes de validación manual; suite **896 passed, 0 failed, 3 ignored** | `reports/XPLAT-02-capture-plan.md` |
 | XPLAT-03 | Diseño de backends Linux (X11 primero, Wayland después) y macOS | entregado (diseño); sin implementación | `reports/XPLAT-03-linux-macos-design.md` |
-| XPLAT-F2 | Continuación de F2: contrato `mock` completo y paridad, `PlatformCapabilities`, `HotkeyError` unificado, fachada en todos los SO con `mock`, visibilidad portable, geometría pura y atajo de hilo solo Windows | integrado en `main`; suite **912 passed, 0 failed, 3 ignored** en su pasada; pendiente backend macOS, retirada del gate maestro (etapas 1–2), empaquetado, validación manual por SO y ejecución del workflow de CI | commits de F2 en `main` (sin informe propio) |
+| XPLAT-F2 | Continuación de F2: contrato `mock` completo y paridad, `PlatformCapabilities`, `HotkeyError` unificado, fachada en todos los SO con `mock`, visibilidad portable, geometría pura y atajo de hilo solo Windows | integrado en `main`; suite **912 passed, 0 failed, 3 ignored** en su pasada; pendiente backend macOS, retirada del gate maestro (etapas 1–2), validación manual por SO y ejecución del workflow de CI | commits de F2 en `main` (sin informe propio) |
 | XPLAT-L0…L6 | Backend Linux completo en tres ramas: rutas XDG (preferencias, lote, historial, selector de carpeta, arranque), servicios de escritorio y portapapeles por SO, y captura X11 con límites de Wayland declarados | integrado en `main` con merge commits; type-check Linux OK (`cargo check` y `--tests`, 0 avisos); suite Windows **970 passed, 0 failed, 3 ignored**; **pendiente validación en Linux real** | ramas `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11` (sin informe propio) |
+| XPLAT-06 | Investigación del empaquetado Linux: formatos (`.deb`, AppImage, tarball), metadata `.desktop`/AppStream/iconos, id de aplicación y bloqueos (licencia, icono, CI) | entregado (investigación); **sin paquete real** | `reports/XPLAT-06-linux-packaging-research.md` |
+| PKG | Empaquetado Linux: `build-deb.sh`/`build-deb.ps1`, `build-appimage.sh`, `build-tarball.sh`, metadata e iconos, `packaging/linux/README.md` | integrado en `main`; validación estructural en Windows; **build real en Linux pendiente** | commits `1fa829f`, `70de6cc`, `d905646`; `packaging/linux/README.md` |
+| PKG-ID | Unificación del id de aplicación a `com.capturador.Capturador` (desktop, metainfo, `common.sh`, lifecycle y estructura del `.deb`) | integrado en `main` | commit `8c66571` |
 
 Tareas anteriores (revisiones R-*, enjambre W2, auditoría W4, X-01/X-02,
 PS-01/02, HK-01, INS-01/02) y las revisiones REV-01…REV-14 conservan sus
@@ -199,6 +202,13 @@ informes en `reports/`.
   `cargo check --locked` y `cargo check --locked --tests --target
   x86_64-unknown-linux-gnu`: OK (0 errores; **0 avisos**). No sustituye la
   validación en Linux real.
+- Empaquetado Linux: scripts validados **estructuralmente** en Windows
+  (`build-deb.ps1` lee el `ar` generado; dry runs de `build-deb.sh`,
+  `build-appimage.sh --appdir-only` y `build-tarball.sh` con un ELF falso;
+  `sh -n`; el YAML de CI parsea). **No hay paquete real generado ni instalado
+  en Linux y el job `linux-package` nunca se ha ejecutado en GitHub.** Bloqueos:
+  sin licencia declarada (AppStream hoy `NOASSERTION`) y el icono es
+  provisional.
 - **Release e instalador compilados el 2026-12-11**: `capturador.exe` de
   36 185 088 bytes (SHA-256 `5503F0EA…`) y
   `Capturador-0.1.0-x64-setup.exe` de 11 609 218 bytes (SHA-256 `1FCDD617…`).
@@ -261,6 +271,10 @@ informes en `reports/`.
     tamaños del panel (628×198 con 241 de banda; 628×248 con 291), HUD
     (334×68), galería (560×266) y aviso (364 de ancho). Hoy son constantes de
     código y pruebas headless, no medidas de pantalla.
+12. **Linux real**: compilar, `cargo test`, ejecutar la app y probar captura
+    X11, atajos, bandeja y portapapeles; construir e instalar el `.deb` y
+    desinstalarlo. Guía: `docs/linux-validacion.md`. El job `linux-package`
+    del CI tampoco se ha ejecutado.
 
 ## Cómo comunicarse
 

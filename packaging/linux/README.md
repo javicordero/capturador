@@ -5,6 +5,10 @@ install. The real binary is built on Linux (or in the Linux CI job); Windows
 can only prepare metadata and test the package structure, as
 `docs/swarm/reports/XPLAT-06-linux-packaging-research.md` concludes.
 
+**Status (2026-12-11):** the scripts and metadata are validated structurally on
+Windows only. No real package has been built or installed on Linux, and the CI
+`linux-package` job has never run on GitHub. Nothing here is published.
+
 ## Formats
 
 | Format | Status | Script | Notes |
@@ -30,8 +34,8 @@ packaging/linux/
   build-deb.ps1                    Windows structure test of the .deb container
   build-appimage.sh                AppImage builder (Linux tools required)
   build-tarball.sh                 Portable .tar.gz with install.sh
-  es.capturador.Capturador.desktop  Menu entry
-  es.capturador.Capturador.metainfo.xml  AppStream metadata (version templated)
+  com.capturador.Capturador.desktop  Menu entry
+  com.capturador.Capturador.metainfo.xml  AppStream metadata (version templated)
   icons/capturador.svg             Vector icon (provisional, see below)
   icons/render-icons.ps1           Generates the hicolor PNGs with GDI+
   icons/hicolor/<N>x<N>/apps/capturador.png
@@ -54,7 +58,7 @@ packaging/linux/
 The application version lives only in `Cargo.toml`. The scripts read it with
 `awk` (`common.sh`) or a regex (`build-deb.ps1`); nothing hardcodes it.
 
-`es.capturador.Capturador.metainfo.xml` carries `@VERSION@` and
+`com.capturador.Capturador.metainfo.xml` carries `@VERSION@` and
 `@RELEASE_DATE@`; the build scripts substitute them from `Cargo.toml` and
 `SOURCE_DATE_EPOCH` (or today). The desktop file has no application version
 (the `Version=1.5` key is the desktop-entry spec version).
@@ -152,12 +156,10 @@ binary, `install.sh` (per-user install into `${PREFIX:-$HOME/.local}`),
 
 ## Desktop metadata
 
-- **Application id:** this tree uses `es.capturador.Capturador` (the id named
-  in this task). `src/platform/linux/lifecycle.rs` uses
-  `com.capturador.Capturador` for single-instance, and the packaging research
-  recommends `com.capturador.Capturador` everywhere. They must be unified
-  before release; the desktop file, metainfo, icon name and package paths all
-  depend on the choice.
+- **Application id:** `com.capturador.Capturador` everywhere: the desktop
+  file, the AppStream metainfo, `common.sh` (`APP_ID`),
+  `src/platform/linux/lifecycle.rs` (single-instance) and the package paths.
+  The icon name remains `capturador`. All of them must stay in sync.
 - **StartupWMClass:** `capturador`, because the app does not call
   `rune::set_app_id`: winit derives `WM_CLASS` from `argv[0]` (verified in
   the vendored winit source). If `rune::set_app_id(...)` is added, this key
@@ -201,13 +203,11 @@ needed for `apt upgrade`.
 
 Validated here:
 
-- `cargo test --locked` in the worktree: 966 passed, 4 failed, 3 ignored.
-  The four failures (`ui::tests::a_capture_shows_the_toast_instead_of_the_gallery`,
-  `autosave_does_not_reappear_in_ui`,
-  `toggle_session_starts_exactly_one_capture_and_finish_none`,
-  `window_creation_keeps_the_native_round_calls`) come from the UI test
-  helpers on the base sources, not from packaging: no Rust source changed
-  here (only `Cargo.toml` metadata and files under `packaging/linux/`).
+- `cargo test --locked` on `main`: 970 passed, 0 failed, 3 ignored
+  (2026-12-11). An earlier run on the packaging branch reported 966 passed,
+  4 failed, 3 ignored; the four failures came from the UI test helpers on the
+  base sources, not from packaging (no Rust source changed here, only
+  `Cargo.toml` metadata and files under `packaging/linux/`).
 - `cargo check --locked` and `cargo fmt --check`.
 - `build-deb.ps1`: ar members, `debian-binary`, control, md5sums and data
   paths read back from the generated test `.deb`.
