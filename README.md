@@ -81,7 +81,7 @@ The interface is built with Rune. Capture and desktop integration are implemente
 
 | Platform | Status | Notes |
 | --- | --- | --- |
-| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (896 automated tests). Manual checks and Windows 10 remain pending. |
+| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (912 automated tests). Manual checks and Windows 10 remain pending. |
 | macOS | In progress | Design and early port work only; no capture, clipboard, tray or shortcut integration yet. The binary only reports that Windows is required; it opens no interface. |
 | Linux | In progress | Design and early port work only; no capture, clipboard, tray or shortcut integration yet. The binary only reports that Windows is required; it opens no interface. |
 

@@ -4,7 +4,8 @@ El usuario autorizó avanzar de Fase 2 a Fase 5 sin pedir confirmación entre fa
 
 ## Port multiplataforma (2026-12-11)
 
-Port a Linux y macOS sin cambiar el comportamiento en Windows. La aplicación
+Port a Linux y macOS sin cambiar el comportamiento en Windows. La fachada
+`platform` ya compila en todos los SO con el backend `mock`, pero la aplicación
 sigue siendo **Windows-only en ejecución**: `src/main.rs` conserva el stub
 «Fase 1 solo admite Windows» en otros SO hasta que exista un backend real.
 
@@ -12,17 +13,30 @@ sigue siendo **Windows-only en ejecución**: `src/main.rs` conserva el stub
 |---|---|---|
 | F0 · Fachada `platform` | **Completada** | `src/platform.rs` pasó a `src/platform/` (`mod.rs`, `api.rs`, `geometry.rs`, `mock.rs`, `windows/*`, `capture/`). Grep verificado: **ningún uso de `windows_sys` fuera de `src/platform/`**. |
 | F1 · Toolchain y CI | **Completada; workflow sin ejecutar** | `rust-toolchain.toml` con el canal `stable` documentado y `.github/workflows/ci.yml`: job Windows (suite + checks) y cross-check Ubuntu/macOS con `cargo check`. **No se ha ejecutado todavía en GitHub: no está verde.** |
-| F2 · Backends Linux/macOS | **Iniciada** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Sin backend real todavía. |
+| F2 · Backends Linux/macOS | **En curso** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `platform` compila en todos los SO con `mock` (`main.rs` etapa 0; el stub de ejecución no-Windows sigue); `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Sin backend Linux/macOS real todavía. |
 
 **Cifra vigente de la suite** (sustituye a las históricas de este documento):
-`cargo test --locked` → **896 passed, 0 failed, 3 ignored** (899 ejecutadas).
+`cargo test --locked` → **912 passed, 0 failed, 3 ignored** (915 ejecutadas).
 `cargo check --locked` y `cargo check --locked --tests` → 0 errores, **0 avisos**.
 La suite respalda que el comportamiento en Windows no cambió.
 
-**Pendiente (no marcar como hecho):** validación manual de la captura en
-Windows (overlay, picker y GDI) fuera de la suite; ejecutar el workflow de CI en
-GitHub (no hay ninguna ejecución); implementar y validar los backends de Linux
-y macOS (hoy solo diseño e inicio).
+**Avances de F2 ya integrados en `main` (verificados por la suite):**
+- Contrato completo del backend `mock` y prueba de paridad
+  `platform_contract_parity`.
+- `PlatformCapabilities` + `capabilities()` por backend.
+- `HotkeyError` unificado en `api.rs`.
+- `platform` compila en todos los SO con el backend `mock` (`main.rs` etapa 0;
+  el stub de ejecución no-Windows sigue).
+- `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real +
+  host falso en pruebas).
+- Pruebas puras de geometría que corren en cualquier host.
+- `Chord::needs_thread_hotkey()` es `false` fuera de Windows.
+
+**Pendiente (no marcar como hecho):** backend Linux real (X11); retirada del
+gate maestro (etapas 1–2); backend macOS; captura en Linux/macOS; empaquetado;
+validación manual en cada SO; validación manual de la captura en Windows
+(overlay, picker y GDI) fuera de la suite; y ejecutar el workflow de CI en
+GitHub (no hay ninguna ejecución).
 
 ## Estado de la última ejecución (2026-12-11, ronda Impr Pant F1–F5 y cierre documental)
 
