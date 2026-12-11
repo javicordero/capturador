@@ -103,6 +103,29 @@ impl ClipboardBlock {
         }
     }
 
+    /// Ejecuta `read` con el bloque bloqueado en solo lectura durante la
+    /// llamada. Permite derivar un formato del portapapeles de otro ya
+    /// materializado (por ejemplo `CF_DIBV5` desde `CF_DIB`) sin conservar a
+    /// la vez el búfer fuente original.
+    ///
+    /// `len` es la longitud lógica escrita por [`Self::with_len`]: el bloque
+    /// puede ser mayor por el redondeo del asignador.
+    pub fn with_bytes<R>(&self, len: usize, read: impl FnOnce(&[u8]) -> R) -> Result<R, String> {
+        // SAFETY: the handle is owned by this block and stays alive during the
+        // read; the first `len` bytes were initialized by with_len and the lock
+        // covers exactly them.
+        unsafe {
+            let ptr = GlobalLock(self.0).cast::<u8>();
+            if ptr.is_null() {
+                return Err("No se pudo bloquear la memoria global".into());
+            }
+            let bytes = std::slice::from_raw_parts(ptr, len);
+            let result = read(bytes);
+            GlobalUnlock(self.0);
+            Ok(result)
+        }
+    }
+
     /// Copia los bytes del bloque para las pruebas de serialización.
     #[cfg(test)]
     pub fn bytes(&self) -> Vec<u8> {

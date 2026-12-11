@@ -38,7 +38,10 @@ fn block(bytes: &[u8]) -> Result<ClipboardBlock, String> {
 }
 
 /// Reads `path` straight into a movable clipboard block, without a `Vec` copy.
-fn file_block(path: &Path) -> Result<ClipboardBlock, String> {
+///
+/// Returns the block and the logical length read, so the caller can decode the
+/// PNG from the very same bytes instead of opening the file a second time.
+fn file_block(path: &Path) -> Result<(ClipboardBlock, usize), String> {
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let len = file
         .metadata()
@@ -46,108 +49,166 @@ fn file_block(path: &Path) -> Result<ClipboardBlock, String> {
         .len()
         .try_into()
         .map_err(|_| "El PNG es demasiado grande para el portapapeles".to_string())?;
-    ClipboardBlock::with_len(len, |dest| {
+    let block = ClipboardBlock::with_len(len, |dest| {
         use std::io::Read;
         file.read_exact(dest).map_err(|e| e.to_string())
+    })?;
+    Ok((block, len))
+}
+
+/// Builds a `CF_DIB`/`CF_DIBV5` directly in the clipboard block from RGBA.
+fn dib_block(width: u32, height: u32, rgba: &[u8], v5: bool) -> Result<ClipboardBlock, String> {
+    dib_block_from(width, height, rgba, 4, v5)
+}
+
+/// Like [`dib_block`] but accepting RGB (3 bytes per pixel), so an opaque PNG
+/// can be serialized without materializing an intermediate RGBA buffer.
+fn dib_block_from(
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+    pixel_bytes: usize,
+    v5: bool,
+) -> Result<ClipboardBlock, String> {
+    let len = dib_len(width, height, v5)?;
+    ClipboardBlock::with_len(len, |dest| {
+        dib_into(dest, width, height, pixels, pixel_bytes, v5)
     })
 }
 
-/// Builds a `CF_DIB`/`CF_DIBV5` directly in the clipboard block.
-fn dib_block(width: u32, height: u32, rgba: &[u8], v5: bool) -> Result<ClipboardBlock, String> {
-    let len = dib_len(width, height, v5)?;
-    ClipboardBlock::with_len(len, |dest| dib_into(dest, width, height, rgba, v5))
+/// Derives `CF_DIBV5` from an already materialized 24-bit `CF_DIB`: same
+/// bottom-up rows and BGR bytes, with an opaque alpha (captures are opaque and
+/// the direct V5 builder forces 255 too). This releases the decoded pixels
+/// before the second DIB exists, so RGBA + DIBV5 + DIB never coexist.
+fn dib_v5_from_dib(
+    width: u32,
+    height: u32,
+    dib: &ClipboardBlock,
+) -> Result<ClipboardBlock, String> {
+    let src_len = dib_len(width, height, false)?;
+    let dst_len = dib_len(width, height, true)?;
+    ClipboardBlock::with_len(dst_len, |dest| {
+        dib.with_bytes(src_len, |src| dib_v5_into(dest, width, height, src))?
+    })
 }
 
-pub(crate) fn dropfiles(paths: &[PathBuf]) -> Result<Vec<u8>, String> {
-    // DROPFILES on both architectures: DWORD offset, POINT, BOOL fNC, BOOL fWide.
-    let mut bytes = vec![0; 20];
-    bytes[0] = 20;
-    bytes[16] = 1;
+/// Expands a 24-bit `CF_DIB` (header + bottom-up BGR rows) into a 32-bit
+/// `CF_DIBV5` body. Byte-identical to building V5 straight from the RGBA.
+fn dib_v5_into(data: &mut [u8], width: u32, height: u32, dib: &[u8]) -> Result<(), String> {
+    let (wi, hi, src_pitch, src_header) = dib_geometry(width, height, false)?;
+    let (_, _, dst_pitch, dst_header) = dib_geometry(width, height, true)?;
+    let src_len = dib_len(width, height, false)?;
+    if dib.len() != src_len {
+        return Err(format!(
+            "DIB de {} bytes; se esperaban {src_len}",
+            dib.len()
+        ));
+    }
+    if data.len() != dib_len(width, height, true)? {
+        return Err("Búfer DIBV5 de longitud inesperada".into());
+    }
+    write_dib_header(data, width, height, true, (dst_pitch * hi) as u32);
+    for y in 0..hi {
+        let src = &dib[src_header + y * src_pitch..src_header + y * src_pitch + wi * 3];
+        let dst = &mut data[dst_header + y * dst_pitch..dst_header + (y + 1) * dst_pitch];
+        for (source, target) in src.chunks_exact(3).zip(dst.chunks_exact_mut(4)) {
+            target[..3].copy_from_slice(source);
+            target[3] = 255;
+        }
+    }
+    Ok(())
+}
+
+/// Longitud de `CF_HDROP` para `paths`, validando rutas absolutas y sin NUL.
+fn dropfiles_len(paths: &[PathBuf]) -> Result<usize, String> {
+    let mut len = 20usize;
     for path in paths {
         if !path.is_absolute() {
             return Err("CF_HDROP requiere rutas absolutas".into());
         }
+        let mut units = 0usize;
         for unit in path.as_os_str().encode_wide() {
             if unit == 0 {
                 return Err("Ruta con NUL".into());
             }
-            bytes.extend(unit.to_le_bytes());
+            units += 1;
         }
-        bytes.extend([0, 0]);
+        len = len
+            .checked_add(units * 2 + 2)
+            .ok_or("CF_HDROP demasiado grande")?;
     }
-    bytes.extend([0, 0]);
+    len.checked_add(2)
+        .ok_or_else(|| "CF_HDROP demasiado grande".to_string())
+}
+
+/// Escribe `CF_HDROP` en un búfer de exactamente [`dropfiles_len`] bytes.
+fn dropfiles_into(dest: &mut [u8], paths: &[PathBuf]) -> Result<(), String> {
+    if dest.len() != dropfiles_len(paths)? {
+        return Err("Búfer CF_HDROP de longitud inesperada".into());
+    }
+    // DROPFILES on both architectures: DWORD offset, POINT, BOOL fNC, BOOL fWide.
+    dest[0] = 20;
+    dest[16] = 1;
+    let mut at = 20;
+    for path in paths {
+        for unit in path.as_os_str().encode_wide() {
+            dest[at..at + 2].copy_from_slice(&unit.to_le_bytes());
+            at += 2;
+        }
+        dest[at..at + 2].copy_from_slice(&[0, 0]);
+        at += 2;
+    }
+    dest[at..at + 2].copy_from_slice(&[0, 0]);
+    Ok(())
+}
+
+pub(crate) fn dropfiles(paths: &[PathBuf]) -> Result<Vec<u8>, String> {
+    let len = dropfiles_len(paths)?;
+    let mut bytes = vec![0; len];
+    dropfiles_into(&mut bytes, paths)?;
     Ok(bytes)
+}
+
+/// Ancho, alto, pitch de fila y cabecera de un DIB.
+fn dib_geometry(width: u32, height: u32, v5: bool) -> Result<(usize, usize, usize, usize), String> {
+    let w = i32::try_from(width).map_err(|e| e.to_string())?;
+    let h = i32::try_from(height).map_err(|e| e.to_string())?;
+    if w <= 0 || h <= 0 {
+        return Err("Bitmap sin área".into());
+    }
+    let (wi, hi) = (w as usize, h as usize);
+    let pixel = if v5 { 4 } else { 3 };
+    let pitch = (wi
+        .checked_mul(pixel)
+        .and_then(|n| n.checked_add(3))
+        .ok_or("Fila demasiado grande")?)
+        & !3;
+    let header = if v5 { 124 } else { 40 };
+    Ok((wi, hi, pitch, header))
 }
 
 /// Bytes totales de un DIB (cabecera + filas con relleno), sin asignarlos.
 fn dib_len(width: u32, height: u32, v5: bool) -> Result<usize, String> {
-    let w = i32::try_from(width).map_err(|e| e.to_string())?;
-    let h = i32::try_from(height).map_err(|e| e.to_string())?;
-    if w <= 0 || h <= 0 {
-        return Err("Bitmap sin área".into());
-    }
-    let (wi, hi) = (w as usize, h as usize);
-    let pixel = if v5 { 4 } else { 3 };
-    let pitch = (wi
-        .checked_mul(pixel)
-        .and_then(|n| n.checked_add(3))
-        .ok_or("Fila demasiado grande")?)
-        & !3;
+    let (_, hi, pitch, header) = dib_geometry(width, height, v5)?;
     let size = pitch
         .checked_mul(hi)
         .and_then(|n| u32::try_from(n).ok())
         .ok_or("DIB demasiado grande")?;
-    let header = if v5 { 124 } else { 40 };
-    (header as usize)
+    header
         .checked_add(size as usize)
         .ok_or_else(|| "DIB demasiado grande".to_string())
 }
 
-/// Serializa RGBA (arriba→abajo, exactamente `width*height*4` bytes) como
-/// `BITMAPINFOHEADER`/`BITMAPV5HEADER` + filas BGR de abajo arriba con relleno a múltiplo de 4.
-/// Escribe en `data` ya reservado; un búfer de otra longitud o píxeles incompletos se rechazan.
-fn dib_into(data: &mut [u8], width: u32, height: u32, rgba: &[u8], v5: bool) -> Result<(), String> {
-    let w = i32::try_from(width).map_err(|e| e.to_string())?;
-    let h = i32::try_from(height).map_err(|e| e.to_string())?;
-    if w <= 0 || h <= 0 {
-        return Err("Bitmap sin área".into());
-    }
-    let (wi, hi) = (w as usize, h as usize);
-    let expected = wi
-        .checked_mul(hi)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or("DIB demasiado grande")?;
-    if rgba.len() != expected {
-        return Err(format!(
-            "Píxeles incompletos: {} bytes para {w}x{h} RGBA (se esperaban {expected})",
-            rgba.len()
-        ));
-    }
-    let pixel = if v5 { 4 } else { 3 };
-    let pitch = (wi
-        .checked_mul(pixel)
-        .and_then(|n| n.checked_add(3))
-        .ok_or("Fila demasiado grande")?)
-        & !3;
-    let size = pitch
-        .checked_mul(hi)
-        .and_then(|n| u32::try_from(n).ok())
-        .ok_or("DIB demasiado grande")?;
-    let header = if v5 { 124 } else { 40 };
-    let total = (header as usize)
-        .checked_add(size as usize)
-        .ok_or("DIB demasiado grande")?;
-    if data.len() != total {
-        return Err(format!(
-            "Búfer DIB de {} bytes; se esperaban {total}",
-            data.len()
-        ));
-    }
+/// Escribe la cabecera `BITMAPINFOHEADER`/`BITMAPV5HEADER`; los campos que no
+/// se escriben quedan a cero porque el bloque llega zeroado.
+fn write_dib_header(data: &mut [u8], width: u32, height: u32, v5: bool, size: u32) {
+    let header: u32 = if v5 { 124 } else { 40 };
+    let bits: u32 = if v5 { 32 } else { 24 };
     let mut put = |at: usize, n: u32| data[at..at + 4].copy_from_slice(&n.to_le_bytes());
     put(0, header);
     put(4, width);
     put(8, height);
-    put(12, 1 | (pixel as u32 * 8) << 16);
+    put(12, 1 | bits << 16);
     put(20, size);
     if v5 {
         put(16, 3); // BI_BITFIELDS, BGRA bytes; images are opaque.
@@ -158,14 +219,52 @@ fn dib_into(data: &mut [u8], width: u32, height: u32, rgba: &[u8], v5: bool) -> 
         put(56, 0x73524742); // LCS_sRGB
         put(108, 4); // LCS_GM_IMAGES
     }
-    for (out, row) in data[header as usize..]
+}
+
+/// Serializa píxeles (arriba→abajo, `width*height*pixel_bytes` bytes, RGB o
+/// RGBA) como `BITMAPINFOHEADER`/`BITMAPV5HEADER` + filas BGR de abajo arriba
+/// con relleno a múltiplo de 4. Escribe en `data` ya reservado; un búfer de
+/// otra longitud o píxeles incompletos se rechazan.
+fn dib_into(
+    data: &mut [u8],
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+    pixel_bytes: usize,
+    v5: bool,
+) -> Result<(), String> {
+    if !matches!(pixel_bytes, 3 | 4) {
+        return Err("Formato de píxel no soportado".into());
+    }
+    let (wi, hi, pitch, header) = dib_geometry(width, height, v5)?;
+    let expected = wi
+        .checked_mul(hi)
+        .and_then(|n| n.checked_mul(pixel_bytes))
+        .ok_or("DIB demasiado grande")?;
+    if pixels.len() != expected {
+        return Err(format!(
+            "Píxeles incompletos: {} bytes para {width}x{height} ({pixel_bytes} B/px, se esperaban {expected})",
+            pixels.len()
+        ));
+    }
+    let total = dib_len(width, height, v5)?;
+    if data.len() != total {
+        return Err(format!(
+            "Búfer DIB de {} bytes; se esperaban {total}",
+            data.len()
+        ));
+    }
+    let size = u32::try_from(total - header).map_err(|e| e.to_string())?;
+    write_dib_header(data, width, height, v5, size);
+    let dst_pixel = if v5 { 4 } else { 3 };
+    for (out, row) in data[header..]
         .chunks_exact_mut(pitch)
-        .zip(rgba.chunks_exact(wi * 4).rev())
+        .zip(pixels.chunks_exact(wi * pixel_bytes).rev())
     {
         for (out_px, in_px) in out
-            .chunks_exact_mut(pixel)
+            .chunks_exact_mut(dst_pixel)
             .take(wi)
-            .zip(row.as_chunks::<4>().0.iter())
+            .zip(row.chunks_exact(pixel_bytes))
         {
             out_px[..3].copy_from_slice(&[in_px[2], in_px[1], in_px[0]]);
             if v5 {
@@ -183,7 +282,7 @@ fn dib(width: u32, height: u32, rgba: &[u8], v5: bool) -> Result<Vec<u8>, String
     let mut data = Vec::new();
     data.try_reserve_exact(total).map_err(|e| e.to_string())?;
     data.resize(total, 0);
-    dib_into(&mut data, width, height, rgba, v5)?;
+    dib_into(&mut data, width, height, rgba, 4, v5)?;
     Ok(data)
 }
 
@@ -208,22 +307,37 @@ pub fn publish(
     if paths.is_empty() {
         return Err("No hay capturas para copiar".into());
     }
-    let pixels = image::ImageReader::open(last)
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?
-        .into_rgba8();
+    // Una sola lectura del PNG: los mismos bytes alimentan la decodificación y
+    // el bloque `PNG` (antes el archivo se abría dos veces, una por formato).
+    let (png, png_len) = file_block(last)?;
+    let decoded = match png.with_bytes(png_len, image::load_from_memory) {
+        Ok(Ok(decoded)) => decoded,
+        Ok(Err(e)) => return Err(e.to_string()),
+        Err(e) => return Err(e),
+    };
+    let (width, height) = (decoded.width(), decoded.height());
+    // El PNG de captura suele ser RGB8 opaco: se serializa el DIB directo desde
+    // RGB y se evita materializar un RGBA intermedio (33 MB a 4K).
+    let dib = match decoded {
+        image::DynamicImage::ImageRgb8(rgb) => {
+            dib_block_from(width, height, rgb.as_raw(), 3, false)?
+        }
+        other => {
+            let rgba = other.into_rgba8();
+            dib_block(width, height, &rgba, false)?
+        }
+    };
+    // `CF_DIBV5` se deriva del `CF_DIB` ya materializado: los píxeles decodificados
+    // se han soltado y los tres búferes no coinciden en memoria.
+    let dib_v5 = dib_v5_from_dib(width, height, &dib)?;
     let mut formats = [
-        (ClipboardFormat::FileList, block(&dropfiles(paths)?)?),
-        (ClipboardFormat::Png, file_block(last)?),
         (
-            ClipboardFormat::DibV5,
-            dib_block(pixels.width(), pixels.height(), &pixels, true)?,
+            ClipboardFormat::FileList,
+            ClipboardBlock::with_len(dropfiles_len(paths)?, |dest| dropfiles_into(dest, paths))?,
         ),
-        (
-            ClipboardFormat::Dib,
-            dib_block(pixels.width(), pixels.height(), &pixels, false)?,
-        ),
+        (ClipboardFormat::Png, png),
+        (ClipboardFormat::DibV5, dib_v5),
+        (ClipboardFormat::Dib, dib),
         (
             ClipboardFormat::PreferredDropEffect,
             block(&1u32.to_le_bytes())?,
@@ -237,9 +351,6 @@ pub fn publish(
             block(&0u32.to_le_bytes())?,
         ),
     ];
-    // The two DIBs are already in their clipboard blocks; release the decoded
-    // RGBA before the transfer (and any retry) keeps it alive.
-    drop(pixels);
     owner.publish(expected_sequence, &mut formats)
 }
 
@@ -331,9 +442,52 @@ mod tests {
         ));
         let bytes = (0..4096u32).map(|i| (i % 251) as u8).collect::<Vec<_>>();
         std::fs::write(&path, &bytes).unwrap();
-        let direct = file_block(&path).unwrap().bytes();
+        let (block, len) = file_block(&path).unwrap();
         let _ = std::fs::remove_file(&path);
-        assert_eq!(direct, bytes);
+        assert_eq!(len, bytes.len(), "longitud lógica del bloque");
+        assert_eq!(block.bytes(), bytes);
+    }
+
+    #[test]
+    fn derived_v5_matches_the_direct_builder() {
+        for (w, h) in [(1u32, 1u32), (3, 3), (5, 3), (7, 3), (8, 2), (9, 4)] {
+            let rgba = rgba_grid(w, h);
+            let direct = dib(w, h, &rgba, true).unwrap();
+            let dib24 = dib_block(w, h, &rgba, false).unwrap();
+            let derived = dib_v5_from_dib(w, h, &dib24).unwrap().bytes();
+            assert_eq!(derived, direct, "DIBV5 derivado != directo en {w}x{h}");
+        }
+    }
+
+    #[test]
+    fn rgb_source_builds_the_same_dib_as_rgba() {
+        let rgba = rgba_grid(5, 3);
+        let rgb: Vec<u8> = rgba
+            .chunks_exact(4)
+            .flat_map(|px| [px[0], px[1], px[2]])
+            .collect();
+        for v5 in [false, true] {
+            assert_eq!(
+                dib_block_from(5, 3, &rgb, 3, v5).unwrap().bytes(),
+                dib_block(5, 3, &rgba, v5).unwrap().bytes(),
+                "DIB desde RGB != DIB desde RGBA (v5={v5})"
+            );
+        }
+        assert!(dib_block_from(5, 3, &rgb, 2, false).is_err());
+    }
+
+    #[test]
+    fn file_list_block_is_written_directly_with_the_same_bytes() {
+        let names = [PathBuf::from(r"C:\fóto.png"), PathBuf::from(r"D:\東京.png")];
+        let expected = dropfiles(&names).unwrap();
+        let direct =
+            crate::platform::ClipboardBlock::with_len(dropfiles_len(&names).unwrap(), |dest| {
+                dropfiles_into(dest, &names)
+            })
+            .unwrap()
+            .bytes();
+        assert_eq!(direct, expected);
+        assert!(dropfiles_len(&[PathBuf::from("relativo.png")]).is_err());
     }
 
     #[test]
