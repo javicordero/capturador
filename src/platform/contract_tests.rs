@@ -5,6 +5,8 @@
 //! cambia un tipo, un parámetro o un valor de retorno, esta prueba deja de
 //! compilar; añadir un símbolo al contrato obliga a añadirlo aquí.
 
+#[cfg(target_os = "linux")]
+use super::linux;
 use super::mock;
 #[cfg(windows)]
 use super::windows;
@@ -149,6 +151,12 @@ fn assert_capture_contract() {
 #[test]
 fn windows_backend_matches_the_contract() {
     assert_contract!(windows);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_backend_matches_the_contract() {
+    assert_contract!(linux);
 }
 
 #[test]

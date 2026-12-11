@@ -5,8 +5,11 @@
 //!
 //! - [`api`]: contrato compartido (hoy, geometría pura y documentación).
 //! - [`geometry`]: matemática de DPI, tamaño de cliente y región redondeada.
+//! - [`session`]: detección pura X11/Wayland desde el entorno.
+//! - [`paths`]: resolución pura de las rutas base XDG.
 //! - `windows`: backend Win32 real, repartido por responsabilidad.
-//! - `mock`: backend mínimo para pruebas y hosts no Windows.
+//! - `linux`: backend Linux (X11 primero, Wayland después), repartido igual.
+//! - `mock`: backend mínimo para pruebas y hosts sin backend propio.
 //!
 //! La API conserva los mismos nombres que tenía `platform.rs` para que los
 //! llamadores no cambien en esta fase.
@@ -30,9 +33,16 @@ mod windows;
 #[cfg(windows)]
 pub use windows::*;
 
-#[cfg(any(test, not(windows)))]
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::*;
+
+// El mock sigue siendo el backend de macOS (hasta F5) y el doble de las
+// pruebas; en Linux no se reexporta porque el backend real ocupa su lugar.
+#[cfg(any(test, all(not(windows), not(target_os = "linux"))))]
 mod mock;
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "linux")))]
 pub use mock::*;
 
 // El motor de visibilidad de captura es portable (`api`), pero cada host
@@ -40,7 +50,9 @@ pub use mock::*;
 // respuesta para `platform::CaptureVisibility`.
 #[cfg(windows)]
 pub type CaptureVisibility = api::CaptureVisibility<windows::WindowsCaptureHost>;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub type CaptureVisibility = api::CaptureVisibility<linux::LinuxCaptureHost>;
+#[cfg(all(not(windows), not(target_os = "linux")))]
 pub type CaptureVisibility = api::CaptureVisibility<mock::MockCaptureHost>;
 
 #[cfg(test)]
