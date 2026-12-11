@@ -174,7 +174,7 @@ impl State {
         let expected_sequence = crate::clipboard::sequence();
         let hud = self.hud_native.as_ref().filter(|_| self.batch.in_session());
         let gallery = self.gallery_native.as_ref();
-        crate::capture::diag_mark_external("t_hide_start");
+        crate::platform::capture::diag_mark_external("t_hide_start");
         let visibility = match platform::CaptureVisibility::hide_windows(
             std::iter::once(panel).chain(hud).chain(gallery),
         ) {
@@ -184,7 +184,7 @@ impl State {
                 return;
             }
         };
-        crate::capture::diag_mark_external("t_hide_done");
+        crate::platform::capture::diag_mark_external("t_hide_done");
         self.capture_generation = self.capture_generation.wrapping_add(1);
         let generation = self.capture_generation;
         let liveness = CaptureLiveness::new();
@@ -220,7 +220,7 @@ impl State {
                 let _worker = CaptureWorker(liveness);
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let result = platform::sync_compositor()
-                        .inspect(|()| crate::capture::diag_mark_external("t_flush_done"))
+                        .inspect(|()| crate::platform::capture::diag_mark_external("t_flush_done"))
                         .and_then(|()| capture(mode));
                     // Restore surfaces before PNG/clipboard work; the snapshot no longer needs them hidden.
                     handle.update(move |s, _| {

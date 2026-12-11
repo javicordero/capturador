@@ -33,9 +33,9 @@
 //! cabecera (zona de arrastre) ni a la X.
 
 use crate::{
-    capture::capture_modes::CaptureMode,
     i18n, icons,
     panel_theme::{Metrics, Palette, mix, palette},
+    platform::capture::CaptureMode,
     ui::State,
 };
 use rune::{Cx, El, Icon, PointerButton, TextStyle, col, el, icon, row, text};

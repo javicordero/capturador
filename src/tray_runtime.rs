@@ -57,7 +57,7 @@
 //!     TrayRequest::OpenPanel => panel.open(),
 //!     TrayRequest::ToggleSession => panel.update(|s, _| s.toggle_session()),
 //!     TrayRequest::CaptureRegion => panel.update(|s, _| {
-//!         s.capture_mode(crate::capture::CaptureMode::Region)
+//!         s.capture_mode(crate::platform::capture::CaptureMode::Region)
 //!     }),
 //!     TrayRequest::OpenSettings => panel.update(|s, _| s.open_settings()),
 //!     TrayRequest::OpenHistory => panel.update(|s, _| s.open_history()),

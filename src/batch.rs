@@ -196,7 +196,7 @@ impl Store {
         // Codificador compartido con la captura: Level(3) + Adaptive y RGB8
         // solo cuando todos los píxeles son opacos. El decodificado es
         // idéntico píxel a píxel (el alfa omitido era 255 en todos).
-        let saved = crate::capture::encode_capture_png(&mut writer, rgba, width, height)
+        let saved = crate::platform::capture::encode_capture_png(&mut writer, rgba, width, height)
             .and_then(|()| writer.flush().map_err(|e| e.to_string()))
             // `flush` only empties the in-process buffer: the bytes may still
             // sit in the OS cache. Without `sync_all` a power cut can leave a

@@ -26,14 +26,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect,
 };
 
+use super::super::check_snapshot_size;
 #[cfg(test)]
-use super::super::capture_modes::rect_from_exclusive;
-use super::super::capture_modes::{
+use super::modes::rect_from_exclusive;
+use super::modes::{
     KeyDecision, ScreenRect, key_down_action, os_error, virtual_desktop_rect,
     win_rect_from_exclusive, win_rect_is_non_empty, window_is_own_or_unknown_process,
     window_is_shell_class,
 };
-use super::super::check_snapshot_size;
 
 // ---------------------------------------------------------------------------
 // Window picking: Win32 only; no own overlay / no focus / no global keyboard

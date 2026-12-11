@@ -1,10 +1,10 @@
 use crate::{
     batch::{self, Batch, Store},
-    capture::capture_modes::{CaptureMode, capture},
     gallery::{self, Gallery},
     history::{ConfirmExplicitDeletion, HistoryEntry},
     history_runtime::{CleanupPreview, HistoryFilter, HistoryService},
     hotkey_host, pin_runtime, platform,
+    platform::capture::{CaptureMode, capture},
     preferences::{self, Preferences, Theme},
     printscreen, settings, toast, tray_runtime,
 };

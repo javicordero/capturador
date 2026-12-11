@@ -93,7 +93,7 @@ impl State {
             }
         };
         let mut bytes = Vec::new();
-        if let Err(error) = crate::capture::encode_capture_png(
+        if let Err(error) = crate::platform::capture::encode_capture_png(
             &mut bytes,
             image.as_raw(),
             image.width(),

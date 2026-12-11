@@ -1,9 +1,8 @@
 //! Additional capture modes for the existing physical-pixel Windows pipeline.
 //!
-//! This module is intended to be registered as a child of `capture` (for
-//! example, `#[path = "capture_modes.rs"] pub mod capture_modes;` inside
-//! `src/capture.rs`) so it can reuse the parent's GDI engine. It does not
-//! contain a second screen-capture or color-conversion implementation.
+//! It lives as a child of `platform::capture::windows` so it can reuse the
+//! parent's GDI engine. It does not contain a second screen-capture or
+//! color-conversion implementation.
 //!
 //! # Modes
 //!
@@ -145,7 +144,7 @@ pub use super::super::CaptureMode;
 /// no source origin is added. `Region` does not contain PNG-encoded data.
 pub fn capture(mode: CaptureMode) -> Result<Option<super::super::Region>, String> {
     match mode {
-        CaptureMode::Region => super::select_region(),
+        CaptureMode::Region => super::super::select_region(),
         CaptureMode::Window => {
             // Hard requirement, exactly as region capture: physical-pixel
             // geometry. `Err` (fail closed) instead of a DPI-virtualised
@@ -809,7 +808,7 @@ mod tests {
         );
         assert_eq!(
             modes_src
-                .matches("CaptureMode::Region => super::select_region(),")
+                .matches("CaptureMode::Region => super::super::select_region(),")
                 .count(),
             1,
             "Region debe seguir delegando en select_region (sin segunda ruta)"

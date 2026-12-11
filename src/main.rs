@@ -51,10 +51,6 @@ mod pin_runtime;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod platform;
-// Alias temporal para que `crate::capture::…` siga resolviendo durante la
-// migración a `platform::capture` (se elimina en el paso final).
-#[cfg(windows)]
-pub(crate) use platform::capture;
 #[cfg(windows)]
 mod preferences;
 #[cfg(windows)]

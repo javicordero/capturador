@@ -171,12 +171,7 @@ mod windows;
 #[cfg(windows)]
 pub(crate) use windows::gdi::*;
 #[cfg(windows)]
-#[allow(unused_imports)] // La fachada se consume desde los llamadores en el paso 9.
 pub use windows::{capture, diag_mark_external, select_region};
-// Alias temporal del módulo de modos para los llamadores que aún usan
-// `capture::capture_modes::…` (se retira en el paso 9).
-#[cfg(windows)]
-pub(crate) use windows::modes as capture_modes;
 
 #[cfg(any(test, not(windows)))]
 mod mock;
