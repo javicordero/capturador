@@ -25,6 +25,14 @@
 //! Consecuencia honesta: si el backend/GPU no compone una superficie transparente (por ejemplo
 //! un swap chain HWND opaco), el fondo no deja ver el escritorio y el 50 %/25 % sólo atenúa el
 //! contenido sobre el fondo opaco de la ventana. Ver `docs/swarm/reports/W2-pin.md`.
+//!
+//! # Presupuesto de previsualizaciones
+//!
+//! Todas las ventanas fijadas comparten un presupuesto LRU de RGBA decodificados
+//! ([`MAX_DECODED_PREVIEWS`]): al abrir más pins que el tope, la previsualización menos usada
+//! suelta sus píxeles y se vuelve a decodificar del PNG en disco cuando su vista la necesita.
+//! La ventana no se cierra ni pierde foco, controles o identidad; la apertura normal sigue
+//! decodificando en un hilo worker.
 
 #![cfg_attr(
     not(test),
@@ -34,8 +42,9 @@
     )
 )]
 use std::{
-    path::Path,
-    sync::{Arc, Mutex},
+    collections::{HashMap, VecDeque},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, Weak},
 };
 
 use rune::{
@@ -57,39 +66,270 @@ pub const NUDGE_POINTS_FAST: f32 = 32.0;
 /// ventana, no la de un botón.
 pub const WINDOW_RADIUS: f32 = 12.0;
 
+/// Máximo de previsualizaciones RGBA retenidas a la vez entre todas las
+/// ventanas fijadas. Cada una está acotada a 1080×1080 (≤ ~4,6 MB), así que el
+/// presupuesto completo ronda los 28 MB en vez de crecer con cada pin abierto.
+pub const MAX_DECODED_PREVIEWS: usize = 6;
+
+/// Presupuesto compartido de previsualizaciones decodificadas, con desalojo
+/// LRU (la menos reciente primero).
+///
+/// Las ventanas fijadas no retienen su RGBA directamente: [`PinContent`] lo
+/// pide a su [`PreviewSlot`] y este presupuesto decide cuántos hay vivos. Al
+/// desalojar, el slot suelta sus píxeles y la próxima vista los vuelve a
+/// decodificar del PNG en disco. La ventana sigue abierta: no se cierra ningún
+/// pin ni cambian sus controles, foco o identidad.
+pub struct PreviewCache {
+    max: usize,
+    entries: HashMap<PathBuf, Arc<PreviewSlot>>,
+    /// Orden de uso: el frente es la entrada menos reciente.
+    order: VecDeque<PathBuf>,
+}
+
+impl PreviewCache {
+    /// Presupuesto de `max` entradas (0 = no retiene ninguna).
+    pub fn new(max: usize) -> Self {
+        Self {
+            max,
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    /// Presupuesto compartible entre las ventanas y el `PinHost`.
+    pub fn shared(max: usize) -> Arc<Mutex<Self>> {
+        Arc::new(Mutex::new(Self::new(max)))
+    }
+
+    /// Entradas retenidas ahora mismo.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// `true` si no hay ninguna entrada retenida.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Tope configurado.
+    pub fn max(&self) -> usize {
+        self.max
+    }
+
+    /// `true` si `path` está retenida.
+    pub fn contains(&self, path: &Path) -> bool {
+        self.entries.contains_key(path)
+    }
+
+    /// Entrada de `path`, marcándola como la más reciente.
+    pub fn get(&mut self, path: &Path) -> Option<Arc<PreviewSlot>> {
+        let slot = self.entries.get(path).cloned()?;
+        self.touch(path);
+        Some(slot)
+    }
+
+    /// Registra `slot` para `path` y desaloja las entradas menos recientes si
+    /// el presupuesto se supera. Devuelve la entrada canónica de `path`.
+    pub fn insert(&mut self, path: PathBuf, slot: Arc<PreviewSlot>) -> Arc<PreviewSlot> {
+        if let Some(existing) = self.entries.get(&path).cloned() {
+            self.touch(&path);
+            return existing;
+        }
+        self.entries.insert(path.clone(), Arc::clone(&slot));
+        self.order.push_back(path);
+        self.enforce_budget();
+        slot
+    }
+
+    fn touch(&mut self, path: &Path) {
+        if let Some(index) = self.order.iter().position(|candidate| candidate == path) {
+            if let Some(path) = self.order.remove(index) {
+                self.order.push_back(path);
+            }
+        }
+    }
+
+    fn enforce_budget(&mut self) {
+        while self.entries.len() > self.max {
+            let Some(path) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(slot) = self.entries.remove(&path) {
+                // Nada en uso se retiene: el slot suelta su RGBA; un frame que
+                // lo esté pintando conserva su propio clon de `Pixels`.
+                slot.evict();
+            }
+        }
+    }
+}
+
+/// Previsualización decodificada de una captura fijada, compartida entre su
+/// ventana y el presupuesto global.
+pub struct PreviewSlot {
+    path: PathBuf,
+    original_size: (u32, u32),
+    rgba: Mutex<Option<Pixels>>,
+    cache: Weak<Mutex<PreviewCache>>,
+}
+
+impl PreviewSlot {
+    fn new(
+        path: PathBuf,
+        original_size: (u32, u32),
+        pixels: Pixels,
+        cache: Weak<Mutex<PreviewCache>>,
+    ) -> Self {
+        Self {
+            path,
+            original_size,
+            rgba: Mutex::new(Some(pixels)),
+            cache,
+        }
+    }
+
+    /// Tamaño original del PNG (el de la captura, no el de la previsualización).
+    pub fn original_size(&self) -> (u32, u32) {
+        self.original_size
+    }
+
+    /// `true` si los píxeles siguen retenidos (pruebas y diagnóstico).
+    pub fn is_decoded(&self) -> bool {
+        lock(&self.rgba).is_some()
+    }
+
+    /// Handle actual a los píxeles; si el presupuesto los desalojó, los vuelve
+    /// a decodificar del PNG en disco y los registra otra vez.
+    ///
+    /// Solo decodifica tras un desalojo (no en la apertura normal, que ocurre
+    /// en un hilo worker): la previsualización está acotada a 1080×1080.
+    pub fn pixels(self: &Arc<Self>) -> Option<Pixels> {
+        if let Some(pixels) = lock(&self.rgba).clone() {
+            return Some(pixels);
+        }
+        let (_, pixels) = decode_preview(&self.path).ok()?;
+        {
+            let mut guard = lock(&self.rgba);
+            if let Some(current) = guard.as_ref() {
+                return Some(current.clone());
+            }
+            *guard = Some(pixels.clone());
+        }
+        if let Some(cache) = self.cache.upgrade() {
+            let canonical = lock(&cache).insert(self.path.clone(), Arc::clone(self));
+            if !Arc::ptr_eq(&canonical, self) {
+                // Otra ventana registró la misma ruta mientras decodificábamos:
+                // no retengas una segunda copia, usa la canónica.
+                self.evict();
+                return canonical.pixels();
+            }
+        }
+        Some(pixels)
+    }
+
+    /// Marca esta previsualización como la más reciente del presupuesto.
+    fn touch(&self) {
+        if let Some(cache) = self.cache.upgrade() {
+            let _ = lock(&cache).get(&self.path);
+        }
+    }
+
+    /// Suelta los píxeles al desalojar.
+    fn evict(&self) {
+        *lock(&self.rgba) = None;
+    }
+}
+
+/// Decodifica `path` a una previsualización RGBA de lado máximo 1080.
+///
+/// Es la misma lectura acotada que hacía `PinContent`: límites de memoria y
+/// dimensiones explícitos, reducción antes de materializar el RGBA final.
+fn decode_preview(path: &Path) -> Result<((u32, u32), Pixels), String> {
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut reader =
+        image::ImageReader::with_format(std::io::BufReader::new(file), image::ImageFormat::Png);
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    limits.max_image_width = Some(32768);
+    limits.max_image_height = Some(32768);
+    reader.limits(limits);
+    let original = reader.decode().map_err(|error| error.to_string())?;
+    let original_size = (original.width(), original.height());
+    let preview = if original_size.0 > 1080 || original_size.1 > 1080 {
+        original.thumbnail(1080, 1080).into_rgba8()
+    } else {
+        original.into_rgba8()
+    };
+    Ok((
+        original_size,
+        Pixels::from_rgba(preview.width(), preview.height(), preview.into_raw()),
+    ))
+}
+
 pub struct PinContent {
     name: String,
-    original_size: (u32, u32),
-    image: Pixels,
+    preview: Arc<PreviewSlot>,
 }
 
 impl PinContent {
-    /// Do not decode on Rune's UI thread or inside a view.
-    pub fn from_png(path: &Path) -> Result<Self, String> {
-        let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
-        let mut reader =
-            image::ImageReader::with_format(std::io::BufReader::new(file), image::ImageFormat::Png);
-        let mut limits = image::Limits::default();
-        limits.max_alloc = Some(256 * 1024 * 1024);
-        limits.max_image_width = Some(32768);
-        limits.max_image_height = Some(32768);
-        reader.limits(limits);
-        let original = reader.decode().map_err(|error| error.to_string())?;
-        let original_size = (original.width(), original.height());
-        let preview = if original_size.0 > 1080 || original_size.1 > 1080 {
-            original.thumbnail(1080, 1080).into_rgba8()
-        } else {
-            original.into_rgba8()
-        };
-        Ok(Self {
-            name: path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned(),
+    /// Decodifica el PNG (previsualización ≤1080×1080) y lo registra en
+    /// `cache`. Llamar desde un hilo worker, nunca desde la vista.
+    pub fn from_png(path: &Path, cache: &Arc<Mutex<PreviewCache>>) -> Result<Self, String> {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        if let Some(preview) = lock(cache).get(path) {
+            return Ok(Self { name, preview });
+        }
+        let (original_size, pixels) = decode_preview(path)?;
+        let preview = Arc::new(PreviewSlot::new(
+            path.to_path_buf(),
             original_size,
-            image: Pixels::from_rgba(preview.width(), preview.height(), preview.into_raw()),
-        })
+            pixels,
+            Arc::downgrade(cache),
+        ));
+        let preview = lock(cache).insert(path.to_path_buf(), preview);
+        Ok(Self { name, preview })
+    }
+
+    /// Contenido ya decodificado, para escenas y pruebas: no participa de
+    /// ningún presupuesto compartido.
+    pub fn from_pixels(name: impl Into<String>, original_size: (u32, u32), image: Pixels) -> Self {
+        Self {
+            name: name.into(),
+            preview: Arc::new(PreviewSlot {
+                path: PathBuf::new(),
+                original_size,
+                rgba: Mutex::new(Some(image)),
+                cache: Weak::new(),
+            }),
+        }
+    }
+
+    /// Nombre del archivo de la captura fijada.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Tamaño original del PNG.
+    pub fn original_size(&self) -> (u32, u32) {
+        self.preview.original_size()
+    }
+
+    /// Handle a la previsualización; tras un desalojo la vuelve a decodificar.
+    pub fn image(&self) -> Option<Pixels> {
+        self.preview.pixels()
+    }
+
+    /// Marca la previsualización como la más reciente del presupuesto.
+    pub fn touch(&self) {
+        self.preview.touch();
+    }
+
+    /// Entrada compartida (pruebas del presupuesto).
+    pub fn preview(&self) -> &Arc<PreviewSlot> {
+        &self.preview
     }
 }
 
@@ -357,7 +597,16 @@ impl Pin {
         self.window.nudge(direction, step_points)
     }
 
+    /// Marca la previsualización como usada: el presupuesto LRU desaloja
+    /// primero las que llevan más tiempo sin tocarse.
+    pub fn touch_content(&self) {
+        if let Some(content) = &self.content {
+            content.touch();
+        }
+    }
+
     fn nudge_once(&self, direction: Nudge, fast: bool) -> bool {
+        self.touch_content();
         let step = if fast {
             NUDGE_POINTS_FAST
         } else {
@@ -370,11 +619,11 @@ impl Pin {
 
 fn scene_pinned(pin: &mut Pin) {
     let rgba = crate::screenshots::sample_rgba(640, 400, 3);
-    pin.content = Some(PinContent {
-        name: "Captura fijada.png".into(),
-        original_size: (640, 400),
-        image: Pixels::from_rgba(640, 400, rgba),
-    });
+    pin.content = Some(PinContent::from_pixels(
+        "Captura fijada.png",
+        (640, 400),
+        Pixels::from_rgba(640, 400, rgba),
+    ));
 }
 
 pub fn spec() -> AppSpec<Pin> {
@@ -403,26 +652,32 @@ fn handle_key(state: &mut Pin, event: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Text(value) => match value.as_str() {
             "o" | "O" => {
                 state.opacity = state.opacity.next();
+                state.touch_content();
                 true
             }
             "+" | "=" => {
                 state.zoom = state.zoom.next();
+                state.touch_content();
                 true
             }
             "-" => {
                 state.zoom = state.zoom.prev();
+                state.touch_content();
                 true
             }
             "f" | "F" => {
                 state.zoom = Zoom::Fit;
+                state.touch_content();
                 true
             }
             "1" => {
                 state.zoom = Zoom::Actual;
+                state.touch_content();
                 true
             }
             "2" => {
                 state.zoom = Zoom::Double;
+                state.touch_content();
                 true
             }
             _ => false,
@@ -451,7 +706,10 @@ fn control(theme: &tok::Theme, key: &str, label: &str, selected: bool) -> El {
 fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
     let theme = tok::theme(cx.system_dark());
     let title = match &s.content {
-        Some(c) => format!("Fijada · {} × {}", c.original_size.0, c.original_size.1),
+        Some(c) => {
+            let (width, height) = c.original_size();
+            format!("Fijada · {width} × {height}")
+        }
         None => "Captura fijada".into(),
     };
     let bar = row()
@@ -476,7 +734,10 @@ fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
                 .padding(6.0)
                 .radius(5.0)
                 .fill(theme.control_off)
-                .on_press_tx(|s: &mut Pin, _: &mut Tx| s.opacity = s.opacity.next())
+                .on_press_tx(|s: &mut Pin, _: &mut Tx| {
+                    s.opacity = s.opacity.next();
+                    s.touch_content();
+                })
                 .child(text(s.opacity.label()).color(theme.text)),
         )
         .child(
@@ -495,7 +756,10 @@ fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
     for mode in Zoom::ALL {
         let selected = s.zoom == mode;
         let mut button = control(&theme, mode.key(), mode.label(), selected).grow(1.0);
-        button = button.on_press_tx(move |s: &mut Pin, _: &mut Tx| s.zoom = mode);
+        button = button.on_press_tx(move |s: &mut Pin, _: &mut Tx| {
+            s.zoom = mode;
+            s.touch_content();
+        });
         zoom = zoom.child(button);
     }
 
@@ -514,15 +778,17 @@ fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
         .layer_opacity(s.opacity.alpha())
         .child(bar)
         .child(zoom);
-    if let Some(content) = &s.content {
+    if let Some(content) = &s.content
+        && let Some(pixels) = content.image()
+    {
         let image = el()
             .key("pin-image")
             .w_full()
             .h_full()
-            .pixels_fit(&content.image, SurfaceFit::Fit)
+            .pixels_fit(&pixels, SurfaceFit::Fit)
             .surface_unscaled(s.zoom.unscaled())
             .scale(s.zoom.scale())
-            .label(content.name.clone())
+            .label(content.name().to_owned())
             .window_drag();
         panel = panel.child(
             el().key("pin-viewport")
@@ -544,11 +810,11 @@ mod tests {
     #[test]
     fn synthetic_pin_has_accessible_close_control() {
         let pin = Pin {
-            content: Some(PinContent {
-                name: "Prueba.png".into(),
-                original_size: (1, 1),
-                image: Pixels::from_rgba(1, 1, vec![8, 0, 0, 255]),
-            }),
+            content: Some(PinContent::from_pixels(
+                "Prueba.png",
+                (1, 1),
+                Pixels::from_rgba(1, 1, vec![8, 0, 0, 255]),
+            )),
             ..Pin::default()
         };
         let env = rune::Env {
@@ -563,17 +829,82 @@ mod tests {
 
     #[test]
     fn refuses_missing_pin_source_without_starting_a_window() {
-        assert!(PinContent::from_png(Path::new("?:\\no-es-un-archivo.png")).is_err());
+        let cache = PreviewCache::shared(MAX_DECODED_PREVIEWS);
+        assert!(PinContent::from_png(Path::new("?:\\no-es-un-archivo.png"), &cache).is_err());
+        assert!(cache.lock().unwrap().is_empty());
+    }
+
+    // --- Presupuesto de previsualizaciones -------------------------------
+
+    /// PNG de prueba propio (varios tests corren en paralelo y no deben
+    /// compartir archivo ni truncarlo a medio escribir).
+    fn preview_png(tag: &str) -> PathBuf {
+        let directory = std::env::temp_dir()
+            .join("opencode")
+            .join(format!("pin-previews-{}-{tag}", std::process::id()));
+        crate::screenshots::sample_png(&directory, 1).expect("PNG sintético")
+    }
+
+    fn lock_cache(cache: &Arc<Mutex<PreviewCache>>) -> std::sync::MutexGuard<'_, PreviewCache> {
+        cache.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Abrir más pins que el presupuesto desaloja el menos reciente: su RGBA se
+    /// suelta de verdad (no solo del mapa) y la siguiente vista lo re-decodifica
+    /// del PNG en disco, sin cerrar la ventana.
+    #[test]
+    fn preview_budget_evicts_least_recently_used_and_redecodes_on_demand() {
+        let cache = PreviewCache::shared(2);
+        assert_eq!(lock_cache(&cache).max(), 2);
+        let first_path = preview_png("first");
+        let second_path = preview_png("second");
+        let third_path = preview_png("third");
+        let first = PinContent::from_png(&first_path, &cache).expect("PNG válido");
+        let second = PinContent::from_png(&second_path, &cache).expect("PNG válido");
+        assert_eq!(lock_cache(&cache).len(), 2);
+
+        // Usar la primera la vuelve la más reciente.
+        first.touch();
+        let third = PinContent::from_png(&third_path, &cache).expect("PNG válido");
+        assert_eq!(lock_cache(&cache).len(), 2, "el presupuesto se respeta");
+        assert!(
+            !lock_cache(&cache).contains(&second_path),
+            "se desaloja la menos reciente, no la que se acaba de usar"
+        );
+        assert!(!second.preview().is_decoded(), "el RGBA desalojado se suelta");
+        assert!(second.image().is_some(), "se re-decodifica del PNG en disco");
+        assert!(lock_cache(&cache).contains(&second_path), "vuelve al presupuesto");
+        assert!(lock_cache(&cache).len() <= 2);
+
+        // El mismo PNG retenido se comparte: no hay dos RGBA para la misma ruta.
+        let third_again = PinContent::from_png(&third_path, &cache).expect("PNG válido");
+        assert!(Arc::ptr_eq(third.preview(), third_again.preview()));
+        assert_eq!(third.original_size(), (640, 400));
+    }
+
+    /// Un presupuesto vacío no retiene nada; los píxeles se pueden pedir igual
+    /// (bajo demanda) y vuelven a quedar retenidos.
+    #[test]
+    fn zero_budget_releases_everything_but_the_pin_still_draws() {
+        let cache = PreviewCache::shared(0);
+        let path = preview_png("zero");
+        let content = PinContent::from_png(&path, &cache).expect("PNG válido");
+        assert!(lock_cache(&cache).is_empty());
+        assert!(!content.preview().is_decoded());
+        let image = content.image().expect("re-decodificada bajo demanda");
+        let (width, height, _) = image.to_rgba().expect("RGBA válido");
+        assert_eq!((width, height), (640, 400));
+        assert!(lock_cache(&cache).is_empty(), "con tope 0 no se retiene");
     }
 
     #[test]
     fn view_renders_opacity_and_zoom_controls_in_headless() {
         let pin = Pin {
-            content: Some(PinContent {
-                name: "Controles.png".into(),
-                original_size: (4, 3),
-                image: Pixels::from_rgba(4, 3, vec![16; 4 * 3 * 4]),
-            }),
+            content: Some(PinContent::from_pixels(
+                "Controles.png",
+                (4, 3),
+                Pixels::from_rgba(4, 3, vec![16; 4 * 3 * 4]),
+            )),
             ..Pin::default()
         };
         let env = rune::Env {

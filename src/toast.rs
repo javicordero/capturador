@@ -946,6 +946,11 @@ impl ToastStack {
     /// la coloca abajo a la derecha. Sin ventana nativa solo recuerda la
     /// intención (la crea `AppHandle::show` y [`Self::set_window`] la aplica).
     pub fn show(&mut self) {
+        // Tras ocultar, la caché quedó vacía: al volver a mostrarse se piden
+        // otra vez las miniaturas que la pila necesita (bajo demanda).
+        if !self.cards.is_empty() {
+            self.sync_thumbs();
+        }
         let window = self.window.clone();
         let Some(window) = window else {
             self.show_wanted = !self.cards.is_empty();
@@ -966,12 +971,18 @@ impl ToastStack {
     }
 
     /// Oculta la ventana sin cerrarla (el estado y las tarjetas se conservan).
+    ///
+    /// Las miniaturas decodificadas **sí** se sueltan: un aviso oculto no debe
+    /// retener RGBA (hasta [`MAX_CACHED_THUMBS`] capturas). Al volver a
+    /// mostrarse, [`Self::show`] las pide otra vez bajo demanda a la caché de
+    /// Rune; el tope visible sigue siendo el mismo.
     pub fn hide_window(&mut self) {
         if let Some(window) = &self.window {
             window.hide();
         }
         self.window_visible = false;
         self.show_wanted = false;
+        self.thumbs.clear();
     }
 
     /// `true` si la ventana se cree visible.
@@ -2617,6 +2628,33 @@ mod tests {
         assert!(width < 640 && height < 400);
         s.dismiss(1);
         assert!(s.thumbnail(1).is_none(), "al cerrar se suelta la miniatura");
+    }
+
+    /// Ocultar el aviso suelta sus miniaturas (no retiene RGBA fuera de
+    /// pantalla) y volver a mostrarlo las decodifica otra vez bajo demanda,
+    /// conservando el tope visible.
+    #[test]
+    fn hiding_releases_thumbs_and_showing_decodes_them_again() {
+        let mut s = stack();
+        for id in 1..=3 {
+            push(&mut s, id, true);
+        }
+        assert_eq!(s.cached_thumbs(), 3);
+        s.thumbnail(1)
+            .expect("handle")
+            .wait()
+            .expect("PNG sintético válido");
+        s.hide_window();
+        assert_eq!(s.cached_thumbs(), 0, "oculto no retiene miniaturas");
+        assert!(s.thumbnail(1).is_none(), "el handle decodificado se suelta");
+        s.show();
+        assert_eq!(
+            s.cached_thumbs(),
+            3,
+            "al mostrarse se piden otra vez bajo demanda"
+        );
+        assert!(s.cached_thumbs() <= MAX_CACHED_THUMBS);
+        assert!(s.thumbnail(1).is_some());
     }
 
     #[test]

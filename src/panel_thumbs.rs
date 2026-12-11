@@ -37,7 +37,10 @@
         reason = "caché de miniaturas ejercitada por las pruebas; el panel usa un subconjunto"
     )
 )]
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::PathBuf,
+};
 
 use rune::{Image, ImageCache, Waker};
 
@@ -47,6 +50,10 @@ use rune::{Image, ImageCache, Waker};
 /// máximo es `THUMB_EDGE_PT * scale` píxeles. Con la escala saneada (1–3) nunca
 /// supera los 336 px de lado, muy por debajo del límite de Rune.
 pub const THUMB_EDGE_PT: f32 = 112.0;
+
+/// Presupuesto de miniaturas con el panel **oculto**: en frío no se retiene
+/// ninguna. Al volver a mostrarse, `sync_thumbs` las pide otra vez.
+pub const COLD_BUDGET: usize = 0;
 
 /// Escala mínima aceptada: nunca se piden miniaturas por debajo de 1 px/pt.
 const MIN_SCALE: f32 = 1.0;
@@ -61,6 +68,14 @@ const MAX_SCALE: f32 = 3.0;
 pub struct Thumbs {
     cache: ImageCache,
     entries: HashMap<u64, Thumbnail>,
+    /// Ids en orden de la última reconciliación (los primeros son los que la
+    /// tira enseña primero). Lo usa [`Self::trim`] para recortar en frío sin
+    /// quedarse con una entrada arbitraria.
+    order: VecDeque<u64>,
+    /// Panel oculto: no se retiene ni se pide nada hasta [`Self::warm`]. Evita
+    /// que un `sync` disparado por un evento del lote repueble la caché
+    /// mientras no hay nada que dibujar.
+    cold: bool,
     scale: f32,
 }
 
@@ -84,6 +99,8 @@ impl Thumbs {
         Self {
             cache: ImageCache::new(std::sync::Arc::new(|| {})),
             entries: HashMap::new(),
+            order: VecDeque::new(),
+            cold: false,
             scale: 1.0,
         }
     }
@@ -117,12 +134,23 @@ impl Thumbs {
     pub fn sync(&mut self, items: impl IntoIterator<Item = (u64, PathBuf)>, scale: f32) -> bool {
         let scale = sanitize_scale(scale);
         self.scale = scale;
+        if self.cold {
+            // En frío no hay nada que dibujar: soltar lo que quedara y no
+            // programar decodificaciones. `warm` reactiva al mostrarse.
+            let changed = !self.entries.is_empty();
+            self.entries.clear();
+            self.order.clear();
+            return changed;
+        }
 
         let mut wanted = HashMap::new();
+        let mut order = VecDeque::new();
         for (id, path) in items {
             // Un id repetido es un error del llamador: no dupliques trabajo,
             // quédate con la última ruta y deja que la reconciliación decida.
-            wanted.insert(id, path);
+            if wanted.insert(id, path).is_none() {
+                order.push_back(id);
+            }
         }
 
         let mut old = std::mem::take(&mut self.entries);
@@ -152,7 +180,46 @@ impl Thumbs {
         // Lo que quedó en `old` son ids que ya no están en la tira.
         changed |= !old.is_empty();
         self.entries = next;
+        self.order = order;
         changed
+    }
+
+    /// Recorta la caché a `budget` entradas (0 = vaciarla), conservando las
+    /// primeras de la tira. Devuelve cuántas entradas se soltaron.
+    ///
+    /// Es el presupuesto **en frío**: con el panel oculto no hay nada que
+    /// dibujar, así que retener RGBA decodificado solo desperdicia memoria. La
+    /// próxima reconciliación visible vuelve a pedirlas bajo demanda.
+    pub fn trim(&mut self, budget: usize) -> usize {
+        self.cold = true;
+        let mut removed = 0;
+        while self.entries.len() > budget {
+            let Some(id) = self.order.pop_back() else {
+                // Sin orden conocido (no debería pasar tras `sync`): suelta
+                // cualquier entrada para que el presupuesto se cumpla igual.
+                let Some(id) = self.entries.keys().copied().next() else {
+                    break;
+                };
+                self.entries.remove(&id);
+                removed += 1;
+                continue;
+            };
+            if self.entries.remove(&id).is_some() {
+                removed += 1;
+            }
+        }
+        removed
+    }
+
+    /// Vuelve a modo visible: el siguiente `sync` pide las miniaturas otra vez
+    /// tras el recorte en frío.
+    pub fn warm(&mut self) {
+        self.cold = false;
+    }
+
+    /// `true` si la caché está en frío (panel oculto).
+    pub fn is_cold(&self) -> bool {
+        self.cold
     }
 
     /// Handle compartido de la miniatura de `id`, o `None` si no está en la
@@ -368,6 +435,46 @@ mod tests {
         assert_eq!(thumbs.get(2).unwrap().id(), broken_id);
 
         cleanup(&good);
+    }
+
+    /// El presupuesto en frío recorta por el orden de la tira: conserva las
+    /// primeras y suelta el resto, y un `sync` posterior las vuelve a pedir.
+    #[test]
+    fn trim_keeps_the_first_ids_and_releases_the_rest() {
+        let first = write_png("trim-first", 8, 8, [1, 2, 3, 255]);
+        let second = write_png("trim-second", 8, 8, [4, 5, 6, 255]);
+        let third = write_png("trim-third", 8, 8, [7, 8, 9, 255]);
+        let mut thumbs = Thumbs::new();
+        assert!(thumbs.sync(
+            vec![(1, first.clone()), (2, second.clone()), (3, third.clone())],
+            1.0
+        ));
+
+        assert_eq!(thumbs.trim(2), 1, "solo sobraba la tercera");
+        assert_eq!(thumbs.len(), 2);
+        assert!(thumbs.get(1).is_some(), "conserva las primeras de la tira");
+        assert!(thumbs.get(2).is_some());
+        assert!(thumbs.get(3).is_none(), "suelta la última");
+
+        assert_eq!(thumbs.trim(0), 2, "el presupuesto en frío es vaciarla");
+        assert!(thumbs.is_empty());
+        assert_eq!(thumbs.trim(0), 0, "recortar de nuevo no hace nada");
+
+        // En frío, un sync disparado por un evento del lote no repuebla.
+        assert!(!thumbs.sync(vec![(2, second.clone()), (1, first.clone())], 1.0));
+        assert!(thumbs.is_empty(), "oculto no vuelve a pedir miniaturas");
+        assert!(thumbs.is_cold());
+
+        // Mostrar el panel otra vez re-sincroniza y vuelve a decodificar.
+        thumbs.warm();
+        assert!(!thumbs.is_cold());
+        assert!(thumbs.sync(vec![(2, second.clone()), (1, first.clone())], 1.0));
+        assert_eq!(thumbs.len(), 2);
+        assert_eq!(thumbs.get(1).unwrap().wait().unwrap(), [8, 8]);
+
+        for path in [&first, &second, &third] {
+            cleanup(path);
+        }
     }
 
     #[test]

@@ -37,6 +37,11 @@ impl State {
     pub(super) fn run_panel_effect(&mut self, effect: crate::panel_state::Effect, keyboard: bool) {
         match effect {
             crate::panel_state::Effect::Show => {
+                // La caché de miniaturas se recortó al ocultar: al mostrarse
+                // vuelve a modo visible y se puebla bajo demanda (sin cambiar
+                // el lote).
+                self.thumbs.borrow_mut().warm();
+                self.sync_thumbs();
                 // A show always restores the non-activatable baseline; a show
                 // the user asked for may then take the keyboard without a
                 // click (PANEL-I18N-01).
@@ -90,6 +95,12 @@ impl State {
                 }
                 #[cfg(windows)]
                 crate::panel_click_diag::log_visibility(false, "effect:hide");
+                // En frío no hay nada que dibujar: suelta el RGBA decodificado
+                // de las miniaturas. El lote, la selección y la sesión siguen
+                // intactos; mostrar de nuevo las pide otra vez.
+                self.thumbs
+                    .borrow_mut()
+                    .trim(crate::panel_thumbs::COLD_BUDGET);
             }
             crate::panel_state::Effect::Exit => {
                 let activation = self
@@ -307,6 +318,48 @@ pub(super) fn panel_visibility(s: &mut State, visible: bool, _tx: &mut Tx) {
     };
     let effect = s.panel_activation.apply(event);
     s.run_panel_activation_effect(effect);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// El panel oculto no retiene miniaturas decodificadas; al mostrarse otra
+    /// vez la caché se vuelve a poblar desde el lote intacto.
+    #[test]
+    fn hiding_the_panel_trims_thumbs_and_showing_picks_them_up_again() {
+        let mut state = State::default();
+        for capture in crate::screenshots::sample_batch(3) {
+            state.batch.complete(capture, true);
+        }
+        state.apply_panel(crate::panel_state::Event::ShowRequested(
+            crate::panel_state::Reason::Tray,
+        ));
+        assert_eq!(state.thumbs.borrow().len(), 3);
+
+        state.apply_panel(crate::panel_state::Event::HideRequested(
+            crate::panel_state::Reason::CloseButton,
+        ));
+        assert_eq!(
+            state.thumbs.borrow().len(),
+            crate::panel_thumbs::COLD_BUDGET,
+            "oculto no retiene RGBA de miniaturas"
+        );
+        assert_eq!(state.batch.len(), 3, "el lote no se toca");
+
+        // Un evento del lote mientras está oculto no repuebla la caché.
+        state.sync_thumbs();
+        assert_eq!(state.thumbs.borrow().len(), 0);
+
+        state.apply_panel(crate::panel_state::Event::ShowRequested(
+            crate::panel_state::Reason::Tray,
+        ));
+        assert_eq!(
+            state.thumbs.borrow().len(),
+            3,
+            "al mostrarse se vuelven a pedir bajo demanda"
+        );
+    }
 }
 
 pub(super) fn bottom_right_position(

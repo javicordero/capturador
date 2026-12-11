@@ -119,7 +119,7 @@ use rune::{
     WindowsWindowOptions, open_window,
 };
 
-use crate::pin::{Pin, PinContent, PinWindow, spec as pin_spec};
+use crate::pin::{MAX_DECODED_PREVIEWS, Pin, PinContent, PinWindow, PreviewCache, spec as pin_spec};
 
 /// Prefijo de las claves de ventana fijada (`captura-fijada-<id>`).
 ///
@@ -297,6 +297,10 @@ pub struct PinHost<H: 'static> {
     ui: AppHandle<H>,
     events: OnPinEvent,
     registry: Arc<Registry>,
+    /// Presupuesto global de previsualizaciones RGBA de todas las ventanas
+    /// fijadas de este host (LRU). Al desalojar, el pin sigue abierto y su
+    /// vista re-decodifica el PNG bajo demanda.
+    previews: Arc<Mutex<PreviewCache>>,
 }
 
 impl<H: 'static> Clone for PinHost<H> {
@@ -305,6 +309,7 @@ impl<H: 'static> Clone for PinHost<H> {
             ui: self.ui.clone(),
             events: Arc::clone(&self.events),
             registry: Arc::clone(&self.registry),
+            previews: Arc::clone(&self.previews),
         }
     }
 }
@@ -317,6 +322,7 @@ impl<H: 'static> PinHost<H> {
             ui,
             events,
             registry: Arc::new(Registry::default()),
+            previews: PreviewCache::shared(MAX_DECODED_PREVIEWS),
         }
     }
 
@@ -330,9 +336,10 @@ impl<H: 'static> PinHost<H> {
         let id = self.registry.allocate();
         let host = self.clone();
         let failure_path = path.clone();
+        let previews = Arc::clone(&self.previews);
         let worker = thread::Builder::new()
             .name("capturador-pin-decode".into())
-            .spawn(move || match decode_pin(&path) {
+            .spawn(move || match decode_pin(&path, &previews) {
                 Ok(content) => host.schedule_open(id, content),
                 Err(error) => host.report(PinEvent::Failed { id, path, error }),
             });
@@ -394,9 +401,13 @@ fn tracked_window(
     })
 }
 
-/// Decodifica el PNG en el hilo llamante (nunca debe ser el de UI).
-fn decode_pin(path: &Path) -> Result<PinContent, String> {
-    PinContent::from_png(path)
+/// Decodifica el PNG en el hilo llamante (nunca debe ser el de UI) y lo
+/// registra en el presupuesto compartido de previsualizaciones.
+fn decode_pin(
+    path: &Path,
+    cache: &Arc<Mutex<PreviewCache>>,
+) -> Result<PinContent, String> {
+    PinContent::from_png(path, cache)
 }
 
 #[cfg(test)]
@@ -437,7 +448,8 @@ mod tests {
     #[test]
     fn pin_window_is_borderless_always_on_top_and_keeps_the_pin_key() {
         let path = write_test_png("pinned-window");
-        let content = decode_pin(&path).expect("PNG de prueba válido");
+        let content = decode_pin(&path, &PreviewCache::shared(MAX_DECODED_PREVIEWS))
+            .expect("PNG de prueba válido");
         let window = pinned_window(7, content);
         let _ = std::fs::remove_file(&path);
 
@@ -485,8 +497,9 @@ mod tests {
     fn two_pins_get_distinct_keys_and_independent_window_slots() {
         let first = write_test_png("two-pins-first");
         let second = write_test_png("two-pins-second");
-        let first_content = decode_pin(&first).expect("primer PNG");
-        let second_content = decode_pin(&second).expect("segundo PNG");
+        let cache = PreviewCache::shared(MAX_DECODED_PREVIEWS);
+        let first_content = decode_pin(&first, &cache).expect("primer PNG");
+        let second_content = decode_pin(&second, &cache).expect("segundo PNG");
         let first_window = pinned_window(1, first_content);
         let second_window = pinned_window(2, second_content);
         let _ = std::fs::remove_file(&first);
@@ -501,13 +514,19 @@ mod tests {
 
     #[test]
     fn refuses_missing_pin_source() {
-        assert!(decode_pin(Path::new("?:\\no-es-un-archivo.png")).is_err());
+        assert!(
+            decode_pin(
+                Path::new("?:\\no-es-un-archivo.png"),
+                &PreviewCache::shared(MAX_DECODED_PREVIEWS)
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn decodes_a_minimal_rgba_png_on_the_calling_thread() {
         let path = write_test_png("decode");
-        let decoded = decode_pin(&path);
+        let decoded = decode_pin(&path, &PreviewCache::shared(MAX_DECODED_PREVIEWS));
         let _ = std::fs::remove_file(&path);
         assert!(
             decoded.is_ok(),
