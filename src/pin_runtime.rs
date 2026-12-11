@@ -59,6 +59,10 @@
 //! * [`PinHost::open`] no lee ni decodifica en el hilo de UI: lanza el hilo
 //!   `capturador-pin-decode`, llama a [`crate::pin::PinContent::from_png`] allí y sólo mueve el
 //!   [`crate::pin::PinContent`] ya decodificado al hilo de UI.
+//! * La re-decodificación bajo demanda de una preview desalojada también ocurre en un hilo
+//!   worker (`capturador-pin-preview`): la vista sólo pide y dibuja un placeholder; el
+//!   resultado se aplica si su generación sigue vigente y el pin no se cerró (ver
+//!   `crate::pin`).
 //! * [`PinEvent`] se emite desde el hilo worker (`Failed`) o desde el hilo de UI
 //!   (`Opened`/`Closed`, vía `on_created`/`on_window_released`). El callback debe ser
 //!   `Send + Sync`; lo normal es reenviarlo con `AppHandle::update` al `State` del hub.
@@ -299,7 +303,7 @@ pub struct PinHost<H: 'static> {
     registry: Arc<Registry>,
     /// Presupuesto global de previsualizaciones RGBA de todas las ventanas
     /// fijadas de este host (LRU). Al desalojar, el pin sigue abierto y su
-    /// vista re-decodifica el PNG bajo demanda.
+    /// vista pide la re-decodificación a un hilo worker.
     previews: Arc<Mutex<PreviewCache>>,
 }
 
