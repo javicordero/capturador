@@ -32,3 +32,6 @@ pub use windows::*;
 mod mock;
 #[cfg(not(windows))]
 pub use mock::*;
+
+#[cfg(test)]
+mod contract_tests;
