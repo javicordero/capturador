@@ -167,6 +167,10 @@
 //! ├── pixels.rs          recorte, canales, oscurecido y PNG
 //! ├── limits.rs          presupuesto de memoria del snapshot
 //! ├── mock.rs            backend sin captura: Err explícito, diagnóstico no-op
+//! ├── linux/
+//! │   ├── mod.rs         helpers puros X11 (RandR, EWMH, imagen) + dispatch
+//! │   ├── x11.rs         backend X11: snapshot del root, modos y overlay
+//! │   └── wayland.rs     detección de sesión y límites honestos (Err)
 //! └── windows/
 //!     ├── mod.rs         reexport interno del backend Win32
 //!     ├── gdi.rs         propietarios RAII (ScreenDC, Dib, PaintBuffer, GdiObject)
@@ -193,9 +197,15 @@ use windows::gdi::{Dib, ScreenDC};
 #[cfg(windows)]
 pub use windows::{capture, diag_mark_external, select_region};
 
-#[cfg(any(test, not(windows)))]
+// Backend Linux: X11 real y Wayland con límites honestos. En pruebas se
+// compila también en Windows para correr su lógica pura y la paridad.
+#[cfg(test)]
+mod linux;
+
+// Doble de pruebas y backend de los hosts sin backend propio (macOS hasta F5).
+#[cfg(any(test, all(not(windows), not(target_os = "linux"))))]
 mod mock;
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "linux")))]
 pub use mock::{capture, diag_mark_external, select_region};
 
 pub(crate) use geometry::*;
