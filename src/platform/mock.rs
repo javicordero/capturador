@@ -253,38 +253,154 @@ pub fn active_display() -> rune::DisplayTarget {
     rune::DisplayTarget::UnderPointer
 }
 
-/// Ventanas propias ocultadas antes de una captura.
-///
-/// En el mock no hay ventanas nativas ni compositor: se registra lo que el
-/// llamador habría ocultado y se descarta, sin tocar ninguna ventana real.
-#[derive(Clone, Default)]
-pub struct CaptureVisibility {
-    hidden: Vec<rune::WindowHandle>,
+/// Host del backend mock: no hay ventanas nativas ni compositor, así que
+/// cada operación se resuelve sin tocar el sistema.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MockCaptureHost;
+
+impl super::api::CaptureHost for MockCaptureHost {
+    type Window = rune::WindowHandle;
+
+    fn foreground(&self) -> isize {
+        0
+    }
+
+    fn hide(&self, _window: &rune::WindowHandle) -> Result<Option<bool>, String> {
+        // Nada que ocultar de verdad: se trata como ocultada sin foco.
+        Ok(Some(false))
+    }
+
+    fn show(&self, _window: &rune::WindowHandle, _focus: bool) -> bool {
+        true
+    }
 }
 
-impl CaptureVisibility {
-    /// Registra las ventanas que se habrían ocultado antes de capturar.
-    pub fn hide_windows<'a>(
-        windows: impl IntoIterator<Item = &'a rune::WindowHandle>,
-    ) -> Result<Self, String> {
-        Ok(Self {
-            hidden: windows.into_iter().cloned().collect(),
-        })
-    }
+/// Ventanas propias ocultadas antes de una captura en el mock.
+///
+/// Usa el mismo motor portable que Windows con [`MockCaptureHost`]: no hay
+/// ventana nativa ni foco, pero el orden, la reversión y el permiso de
+/// restauración se comportan igual.
+pub type CaptureVisibility = super::api::CaptureVisibility<MockCaptureHost>;
 
-    /// No hay foco nativo que devolver: `true` como en Windows cuando ninguna
-    /// ventana ocultada tenía el primer plano.
-    pub fn restore(self) -> bool {
-        self.restore_if(|_| true)
-    }
+/// Ventana sintética de las pruebas del motor de visibilidad.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct FakeWindow(pub u32);
 
-    /// Consulta el permiso para cada ventana como el backend real, pero no
-    /// muestra nada: no hay ventana nativa ni foco que recuperar.
-    pub fn restore_if(self, permitted: impl Fn(&rune::WindowHandle) -> bool) -> bool {
-        for window in self.hidden {
-            let _ = permitted(&window);
+/// Qué hace el host falso en cada `hide`, en orden.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FakeHide {
+    /// Oculta la ventana; `focused` es si tenía el primer plano.
+    Hidden { focused: bool },
+    /// La ventana ya no existe: se salta.
+    Closed,
+    /// La ocultación falla.
+    Fail,
+}
+
+/// Llamada registrada por el host falso.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FakeCall {
+    Hide(u32),
+    Show { window: u32, focus: bool },
+}
+
+#[cfg(test)]
+#[derive(Default)]
+struct FakeState {
+    foreground: isize,
+    settled: isize,
+    pending: std::collections::VecDeque<FakeHide>,
+    focus_granted: bool,
+    calls: Vec<FakeCall>,
+}
+
+/// Host de captura falso para las pruebas puras del motor portable.
+///
+/// Registra cada llamada y permite guionizar el resultado de cada ocultación
+/// (éxito con o sin foco, ventana cerrada o fallo), el primer plano que queda
+/// tras ocultar y si el sistema concede el foco al mostrar. El estado se
+/// comparte entre clones, así que la prueba conserva una copia para consultar
+/// el registro y cambiar el foco mientras el motor posee otra.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub struct FakeCaptureHost {
+    state: std::rc::Rc<std::cell::RefCell<FakeState>>,
+}
+
+#[cfg(test)]
+impl FakeCaptureHost {
+    /// Host con este primer plano inicial y el que queda tras ocultar.
+    pub fn new(foreground: isize, settled: isize) -> Self {
+        let host = Self::default();
+        {
+            let mut state = host.state.borrow_mut();
+            state.foreground = foreground;
+            state.settled = settled;
+            state.focus_granted = true;
         }
-        true
+        host
+    }
+
+    /// Guioniza las siguientes ocultaciones, en orden.
+    pub fn plan(self, hides: impl IntoIterator<Item = FakeHide>) -> Self {
+        self.state.borrow_mut().pending = hides.into_iter().collect();
+        self
+    }
+
+    /// Hace que el sistema rechace el foco al mostrar.
+    pub fn refuse_focus(self) -> Self {
+        self.state.borrow_mut().focus_granted = false;
+        self
+    }
+
+    /// Cambia el primer plano actual (p. ej. el usuario cambió de aplicación
+    /// durante la selección).
+    pub fn set_foreground(&self, foreground: isize) {
+        self.state.borrow_mut().foreground = foreground;
+    }
+
+    /// Llamadas registradas hasta ahora, en orden.
+    pub fn calls(&self) -> Vec<FakeCall> {
+        self.state.borrow().calls.clone()
+    }
+}
+
+#[cfg(test)]
+impl super::api::CaptureHost for FakeCaptureHost {
+    type Window = FakeWindow;
+
+    fn foreground(&self) -> isize {
+        self.state.borrow().foreground
+    }
+
+    fn hide(&self, window: &FakeWindow) -> Result<Option<bool>, String> {
+        let mut state = self.state.borrow_mut();
+        state.calls.push(FakeCall::Hide(window.0));
+        match state
+            .pending
+            .pop_front()
+            .unwrap_or(FakeHide::Hidden { focused: false })
+        {
+            FakeHide::Hidden { focused } => {
+                let settled = state.settled;
+                state.foreground = settled;
+                Ok(Some(focused))
+            }
+            FakeHide::Closed => Ok(None),
+            FakeHide::Fail => Err("fallo de ocultación simulado".into()),
+        }
+    }
+
+    fn show(&self, window: &FakeWindow, focus: bool) -> bool {
+        let mut state = self.state.borrow_mut();
+        state.calls.push(FakeCall::Show {
+            window: window.0,
+            focus,
+        });
+        !focus || state.focus_granted
     }
 }
 
@@ -377,6 +493,154 @@ mod tests {
                 system_theme: false,
                 sound: false,
             }
+        );
+    }
+
+    // --- motor portable de visibilidad ---
+
+    use super::super::api::CaptureVisibility as Visibility;
+
+    fn window(id: u32) -> FakeWindow {
+        FakeWindow(id)
+    }
+
+    #[test]
+    fn capture_visibility_hides_in_order_and_restores_in_reverse() {
+        let host = FakeCaptureHost::new(10, 20).plan([
+            FakeHide::Hidden { focused: false },
+            FakeHide::Hidden { focused: false },
+            FakeHide::Hidden { focused: false },
+        ]);
+        let (a, b, c) = (window(1), window(2), window(3));
+        let visibility = Visibility::hide_windows_with(host.clone(), [&a, &b, &c]).unwrap();
+        assert_eq!(
+            host.calls(),
+            vec![FakeCall::Hide(1), FakeCall::Hide(2), FakeCall::Hide(3)]
+        );
+        assert!(visibility.restore());
+        assert_eq!(
+            host.calls(),
+            vec![
+                FakeCall::Hide(1),
+                FakeCall::Hide(2),
+                FakeCall::Hide(3),
+                FakeCall::Show {
+                    window: 3,
+                    focus: false
+                },
+                FakeCall::Show {
+                    window: 2,
+                    focus: false
+                },
+                FakeCall::Show {
+                    window: 1,
+                    focus: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn capture_visibility_rolls_back_the_windows_already_hidden() {
+        let host =
+            FakeCaptureHost::new(10, 20).plan([FakeHide::Hidden { focused: true }, FakeHide::Fail]);
+        let (a, b) = (window(1), window(2));
+        let error = Visibility::hide_windows_with(host.clone(), [&a, &b])
+            .err()
+            .expect("la ocultación debía fallar");
+        assert_eq!(error, "fallo de ocultación simulado");
+        // Solo vuelve la que llegó a ocultarse, y con el foco que tenía.
+        assert_eq!(
+            host.calls(),
+            vec![
+                FakeCall::Hide(1),
+                FakeCall::Hide(2),
+                FakeCall::Show {
+                    window: 1,
+                    focus: true
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn capture_visibility_skips_closed_windows() {
+        let host = FakeCaptureHost::new(10, 10)
+            .plan([FakeHide::Closed, FakeHide::Hidden { focused: false }]);
+        let (a, b) = (window(1), window(2));
+        let visibility = Visibility::hide_windows_with(host.clone(), [&a, &b]).unwrap();
+        assert!(visibility.restore());
+        assert_eq!(
+            host.calls(),
+            vec![
+                FakeCall::Hide(1),
+                FakeCall::Hide(2),
+                FakeCall::Show {
+                    window: 2,
+                    focus: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn capture_visibility_restores_focus_when_foreground_is_unchanged() {
+        // El panel era el primer plano: al ocultarlo el escritorio queda en 20.
+        let host = FakeCaptureHost::new(10, 20).plan([FakeHide::Hidden { focused: true }]);
+        let a = window(1);
+        let visibility = Visibility::hide_windows_with(host.clone(), [&a]).unwrap();
+        assert!(visibility.restore());
+        assert_eq!(
+            host.calls().last(),
+            Some(&FakeCall::Show {
+                window: 1,
+                focus: true
+            })
+        );
+    }
+
+    #[test]
+    fn capture_visibility_does_not_restore_focus_after_the_user_switches_apps() {
+        let host = FakeCaptureHost::new(10, 20).plan([FakeHide::Hidden { focused: true }]);
+        let a = window(1);
+        let visibility = Visibility::hide_windows_with(host.clone(), [&a]).unwrap();
+        host.set_foreground(99); // otra aplicación durante la selección
+        assert!(visibility.restore());
+        assert_eq!(
+            host.calls().last(),
+            Some(&FakeCall::Show {
+                window: 1,
+                focus: false
+            })
+        );
+    }
+
+    #[test]
+    fn capture_visibility_reports_a_refused_foreground() {
+        let host = FakeCaptureHost::new(10, 10)
+            .plan([FakeHide::Hidden { focused: true }])
+            .refuse_focus();
+        let a = window(1);
+        let visibility = Visibility::hide_windows_with(host.clone(), [&a]).unwrap();
+        assert!(!visibility.restore(), "el foco pedido no se concedió");
+    }
+
+    #[test]
+    fn capture_visibility_restore_if_skips_denied_windows() {
+        let host = FakeCaptureHost::new(10, 10).plan([
+            FakeHide::Hidden { focused: false },
+            FakeHide::Hidden { focused: false },
+        ]);
+        let (a, b) = (window(1), window(2));
+        let visibility = Visibility::hide_windows_with(host.clone(), [&a, &b]).unwrap();
+        assert!(visibility.restore_if(|w| w.0 == 1));
+        // Se recorre en orden inverso: la 2 se deniega y solo vuelve la 1.
+        assert_eq!(
+            host.calls().last(),
+            Some(&FakeCall::Show {
+                window: 1,
+                focus: false
+            })
         );
     }
 }

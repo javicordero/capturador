@@ -74,6 +74,154 @@ pub struct CivilTime {
     pub second: u32,
 }
 
+/// Host nativo que oculta y vuelve a mostrar ventanas para una captura.
+///
+/// El motor [`CaptureVisibility`] es portable; cada backend aporta solo estas
+/// tres operaciones sobre su propio tipo de ventana. `Window` nunca cruza la
+/// fachada: es el `HWND` envuelto de Windows, un XID o un `NSWindow`.
+pub trait CaptureHost {
+    /// Ventana del backend.
+    type Window: Clone;
+
+    /// Identificador opaco del primer plano actual.
+    ///
+    /// Solo se compara con otro valor del mismo host; no se interpreta ni se
+    /// desreferencia.
+    fn foreground(&self) -> isize;
+
+    /// Oculta `window` de inmediato.
+    ///
+    /// - `Ok(Some(focused))`: se ocultó; `focused` dice si tenía el primer
+    ///   plano antes.
+    /// - `Ok(None)`: no había nada que ocultar (ventana cerrada, minimizada o
+    ///   ya oculta); se salta sin abortar la captura.
+    /// - `Err`: la ventana sigue viva y visible; la instantánea la incluiría.
+    fn hide(&self, window: &Self::Window) -> Result<Option<bool>, String>;
+
+    /// Muestra `window` y, si `focus`, intenta devolverle el primer plano.
+    ///
+    /// Devuelve si se mostró y, cuando se pidió foco, si lo consiguió.
+    fn show(&self, window: &Self::Window, focus: bool) -> bool;
+}
+
+/// Ventanas propias ocultas durante una captura, con su estado de foco.
+///
+/// Conserva la semántica que tenía el backend Win32 y la hace probable en
+/// cualquier host con un [`CaptureHost`] de prueba:
+///
+/// - Se muestrea el primer plano **antes** de ocultar: ocultar nuestras
+///   ventanas cambia el foco, así que muestrear después mediría nuestra
+///   ocultación y no la elección del usuario.
+/// - Las ventanas se ocultan en orden; si una falla, se revierte lo ya
+///   ocultado (en orden inverso) y se propaga el error.
+/// - Al restaurar se vuelve a muestrear el foco: solo se devuelve el primer
+///   plano si sigue siendo el de antes de ocultar (o el que quedó al
+///   ocultarlas). Si el usuario cambió de aplicación durante la selección,
+///   las ventanas se muestran sin activarse.
+/// - Las ventanas cerradas se saltan tanto al ocultar como al restaurar.
+#[derive(Clone)]
+pub struct CaptureVisibility<H: CaptureHost> {
+    host: H,
+    hidden: Vec<(H::Window, bool)>,
+    /// Primer plano antes de ocultar: donde trabajaba el usuario.
+    fallback_focus: isize,
+    /// Primer plano con nuestras ventanas ya ocultas. Reconoce el caso en que
+    /// nuestro panel era el primer plano ocultado; un valor distinto de ambos
+    /// significa que el usuario cambió de aplicación durante la selección.
+    settled_foreground: isize,
+}
+
+impl<H: CaptureHost + Default> CaptureVisibility<H> {
+    /// Oculta `windows` con el host por defecto del backend.
+    ///
+    /// Debe ejecutarse en el hilo de UI del host, antes de ocultar la primera
+    /// ventana: el primer plano del usuario se muestrea primero.
+    pub fn hide_windows<'a>(
+        windows: impl IntoIterator<Item = &'a H::Window>,
+    ) -> Result<Self, String>
+    where
+        H::Window: 'a,
+    {
+        Self::hide_windows_with(H::default(), windows)
+    }
+}
+
+impl<H: CaptureHost> CaptureVisibility<H> {
+    /// Oculta `windows` con un host explícito (los backends pasan el suyo y
+    /// las pruebas uno falso que registra las llamadas).
+    pub fn hide_windows_with<'a>(
+        host: H,
+        windows: impl IntoIterator<Item = &'a H::Window>,
+    ) -> Result<Self, String>
+    where
+        H::Window: 'a,
+    {
+        let mut visibility = Self {
+            fallback_focus: host.foreground(),
+            settled_foreground: 0,
+            hidden: Vec::new(),
+            host,
+        };
+        for window in windows {
+            match visibility.host.hide(window) {
+                Ok(Some(focused)) => visibility.hidden.push((window.clone(), focused)),
+                Ok(None) => {}
+                Err(error) => {
+                    visibility.roll_back();
+                    return Err(error);
+                }
+            }
+        }
+        visibility.settled_foreground = visibility.host.foreground();
+        Ok(visibility)
+    }
+
+    /// Revierte tras una ocultación fallida: no habrá instantánea, así que las
+    /// ventanas vuelven a su sitio, con la que tenía foco activada otra vez.
+    fn roll_back(self) {
+        let Self { host, hidden, .. } = self;
+        for (window, focused) in hidden.into_iter().rev() {
+            host.show(&window, focused);
+        }
+    }
+
+    /// Restaura todas las ventanas ocultas. Debe ejecutarse en el hilo de UI.
+    ///
+    /// Devuelve si una ventana que tenía el primer plano lo recuperó.
+    pub fn restore(self) -> bool {
+        self.restore_if(|_| true)
+    }
+
+    /// Restaura solo las ventanas que `permitted` acepte.
+    ///
+    /// Devuelve si una ventana que tenía el primer plano lo recuperó. Un
+    /// `false` también cubre un `SetForegroundWindow` rechazado (el host
+    /// conserva el primer plano en la aplicación que el usuario acaba de usar):
+    /// las ventanas se muestran igual, solo que sin activarse.
+    pub fn restore_if(self, permitted: impl Fn(&H::Window) -> bool) -> bool {
+        let Self {
+            host,
+            hidden,
+            fallback_focus,
+            settled_foreground,
+        } = self;
+        let now = host.foreground();
+        let restore_focus = now == fallback_focus || now == settled_foreground;
+        let mut focus_restored = true;
+        for (window, focused) in hidden.into_iter().rev() {
+            if !permitted(&window) {
+                continue;
+            }
+            let wanted = restore_focus && focused;
+            let focused_now = host.show(&window, wanted);
+            if wanted {
+                focus_restored &= focused_now;
+            }
+        }
+        focus_restored
+    }
+}
+
 /// Resultado de un servicio de plataforma.
 ///
 /// El backend devuelve el mensaje ya redactado para el usuario, de modo que el

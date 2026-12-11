@@ -150,85 +150,31 @@ pub fn active_display() -> rune::DisplayTarget {
     }
 }
 
-#[derive(Clone, Default)]
-pub struct CaptureVisibility {
-    hidden: Vec<(WindowHandle, bool)>,
-    /// Foreground before the first hide: the window the user was working in, sampled while our
-    /// surfaces are still on screen. Hiding our own window hands the foreground to whatever
-    /// Windows picks, so sampling afterwards measures our hide, not the user's choice.
-    fallback_focus: isize,
-    /// Foreground once our windows are hidden, i.e. where the desktop settles by itself. Used only
-    /// to recognise the unchanged case in which our own window was the foreground we hid; a
-    /// foreground that matches neither value means the user switched apps during the selection.
-    settled_foreground: isize,
-}
+/// Host Win32 del motor portable de visibilidad de captura.
+///
+/// Aporta las tres operaciones nativas; la máquina de estados (orden,
+/// reversión y foco) vive en el motor portable de `platform::api`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WindowsCaptureHost;
 
-impl CaptureVisibility {
-    /// Hide only windows owned and named by the app, before the grab, each one at once (see the
-    /// `hide` helper, which turns DWM's fade off rather than trusting `IsWindowVisible` alone). A
-    /// live window that cannot be hidden rolls back the windows already hidden, rather than taking
-    /// a possibly contaminated snapshot; a window that is already closed is skipped, so a panel
-    /// closed mid-selection does not abort the capture.
-    ///
-    /// Must run on Rune's UI thread, before the first window is hidden: the user's foreground is
-    /// sampled first.
-    pub fn hide_windows<'a>(
-        windows: impl IntoIterator<Item = &'a WindowHandle>,
-    ) -> Result<Self, String> {
-        let mut visibility = Self {
-            fallback_focus: foreground(),
-            ..Self::default()
-        };
-        for window in windows {
-            match hide(window) {
-                Ok(Some(focused)) => visibility.hidden.push((window.clone(), focused)),
-                Ok(None) => {}
-                Err(error) => {
-                    visibility.roll_back();
-                    return Err(error);
-                }
-            }
-        }
-        visibility.settled_foreground = foreground();
-        Ok(visibility)
+impl crate::platform::api::CaptureHost for WindowsCaptureHost {
+    type Window = WindowHandle;
+
+    fn foreground(&self) -> isize {
+        foreground()
     }
 
-    /// Rollback after a failed hide: no snapshot will be taken, so the windows come back as they
-    /// were, with the focused one taking the foreground again.
-    fn roll_back(self) {
-        for (window, focused) in self.hidden.into_iter().rev() {
-            show(&window, focused);
-        }
+    fn hide(&self, window: &WindowHandle) -> Result<Option<bool>, String> {
+        hide(window)
     }
 
-    /// Must run on Rune's UI thread. If the user switched apps during the selection, don't
-    /// restore focus to one of ours when making it visible again.
-    ///
-    /// Returns whether a window that had the foreground got it back.
-    pub fn restore(self) -> bool {
-        self.restore_if(|_| true)
-    }
-
-    /// Returns whether a window that had the foreground got it back. False also covers a refused
-    /// `SetForegroundWindow` (Windows keeps the foreground with the app the user just used), in
-    /// which case the windows are still shown, just not activated.
-    pub fn restore_if(self, permitted: impl Fn(&WindowHandle) -> bool) -> bool {
-        let now = foreground();
-        let restore_focus = now == self.fallback_focus || now == self.settled_foreground;
-        let mut focus_restored = true;
-        for (window, focused) in self.hidden.into_iter().rev() {
-            if !permitted(&window) {
-                continue;
-            }
-            let wanted = restore_focus && focused;
-            let focused_now = show(&window, wanted);
-            if wanted {
-                focus_restored &= focused_now;
-            }
-        }
-        focus_restored
+    fn show(&self, window: &WindowHandle, focus: bool) -> bool {
+        show(window, focus)
     }
 }
+
+/// Ventanas propias ocultadas antes de una captura (motor portable + host Win32).
+pub type CaptureVisibility = crate::platform::api::CaptureVisibility<WindowsCaptureHost>;
 
 /// Posición del cursor en coordenadas de pantalla, si el sistema la da.
 pub fn cursor_position() -> Option<(i32, i32)> {

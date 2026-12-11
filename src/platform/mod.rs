@@ -33,5 +33,13 @@ mod mock;
 #[cfg(not(windows))]
 pub use mock::*;
 
+// El motor de visibilidad de captura es portable (`api`), pero cada host
+// necesita el suyo: este alias explícito sombrea los glob y deja una sola
+// respuesta para `platform::CaptureVisibility`.
+#[cfg(windows)]
+pub type CaptureVisibility = api::CaptureVisibility<windows::WindowsCaptureHost>;
+#[cfg(not(windows))]
+pub type CaptureVisibility = api::CaptureVisibility<mock::MockCaptureHost>;
+
 #[cfg(test)]
 mod contract_tests;
