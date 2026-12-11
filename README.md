@@ -23,8 +23,6 @@ Capturador is built around a simple idea: take as many screenshots as you need, 
 
 No accounts. No telemetry. No cloud. Everything stays on your computer.
 
-<p align="center"><img src="docs/capturas/real/panel-despues-lote-oscuro.png" alt="Capturador panel with a batch of screenshots" width="720"></p>
-
 ## Features
 
 - Five capture modes: region, window, monitor under cursor, primary monitor, entire desktop.
@@ -41,24 +39,6 @@ No accounts. No telemetry. No cloud. Everything stays on your computer.
 ## Capture sessions
 
 Take a screenshot, keep working, take another, and save everything when you're done. A floating indicator shows how many captures the session holds. Afterwards you can reorder, combine, copy or save them individually or as a group.
-
-<p align="center"><img src="docs/capturas/headless/hud-sesion.png" alt="Capture session indicator" width="420"></p>
-
-## Screenshots
-
-### Light and dark themes
-
-<p align="center">
-  <img src="docs/capturas/real/panel-despues-una-oscuro.png" alt="Capturador panel in dark theme" width="49%">
-  <img src="docs/capturas/real/panel-despues-una-claro.png" alt="Capturador panel in light theme" width="49%">
-</p>
-
-### Gallery & Settings
-
-<p align="center">
-  <img src="docs/capturas/real/galeria-despues-lote-oscuro.png" alt="Gallery with a batch of screenshots" width="49%">
-  <img src="docs/capturas/real/ajustes-despues-oscuro.png" alt="Capturador settings" width="49%">
-</p>
 
 ## Installation
 

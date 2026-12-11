@@ -23,8 +23,6 @@ Capturador nace de una idea sencilla: hacer todas las capturas que necesites, or
 
 Sin cuentas. Sin telemetría. Sin nube. Todo se queda en tu ordenador.
 
-<p align="center"><img src="docs/capturas/real/panel-despues-lote-oscuro.png" alt="Panel de Capturador con un lote de capturas" width="720"></p>
-
 ## Características
 
 - Cinco modos de captura: región, ventana, monitor bajo el cursor, monitor principal y escritorio completo.
@@ -41,24 +39,6 @@ Sin cuentas. Sin telemetría. Sin nube. Todo se queda en tu ordenador.
 ## Sesiones de captura
 
 Haz una captura, sigue trabajando, haz otra y guárdalo todo al terminar. Un indicador flotante muestra cuántas capturas tiene la sesión. Después puedes reordenarlas, combinarlas, copiarlas o guardarlas por separado o en grupo.
-
-<p align="center"><img src="docs/capturas/headless/hud-sesion.png" alt="Indicador de sesión de captura" width="420"></p>
-
-## Capturas
-
-### Temas claro y oscuro
-
-<p align="center">
-  <img src="docs/capturas/real/panel-despues-una-oscuro.png" alt="Panel de Capturador en tema oscuro" width="49%">
-  <img src="docs/capturas/real/panel-despues-una-claro.png" alt="Panel de Capturador en tema claro" width="49%">
-</p>
-
-### Galería y ajustes
-
-<p align="center">
-  <img src="docs/capturas/real/galeria-despues-lote-oscuro.png" alt="Galería con un lote de capturas" width="49%">
-  <img src="docs/capturas/real/ajustes-despues-oscuro.png" alt="Ajustes de Capturador" width="49%">
-</p>
 
 ## Instalación
 
