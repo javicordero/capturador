@@ -1,46 +1,77 @@
-# Capturador
+<div align="center">
 
-<p align="center"><strong>Captura, acumula y guarda, sin salir del escritorio.</strong></p>
+<h1>Capturador</h1>
 
-<p align="center">Aplicación de escritorio para Windows: captura una región, una ventana o un monitor, trabaja por lotes y sesiones, y guarda PNG en local.</p>
+<p><strong>Capture more. Save when you're ready.</strong></p>
 
-<p align="center">
-  <a href="docs/pruebas.md"><img alt="Plataforma: Windows" src="https://img.shields.io/badge/plataforma-Windows-242424?style=flat-square&labelColor=161616"></a>
-  <a href="docs/plan.md"><img alt="Estado: en desarrollo" src="https://img.shields.io/badge/estado-en%20desarrollo-242424?style=flat-square&labelColor=161616"></a>
-  <a href="Cargo.toml"><img alt="Versión 0.1.0" src="https://img.shields.io/badge/versi%C3%B3n-0.1.0-242424?style=flat-square&labelColor=161616"></a>
-  <a href="Cargo.toml"><img alt="Rust: edition 2024" src="https://img.shields.io/badge/rust-edition%202024-242424?style=flat-square&labelColor=161616"></a>
-  <a href="https://github.com/anomalyco/rune"><img alt="Interfaz: Rune" src="https://img.shields.io/badge/interfaz-Rune-242424?style=flat-square&labelColor=161616"></a>
+<p>A screenshot tool designed for cross-platform desktop use, built with Rust and <a href="https://github.com/anomalyco/rune">Rune</a>.</p>
+
+<p>
+  <a href="https://www.rust-lang.org/"><img alt="Rust: Edition 2024" src="https://img.shields.io/badge/rust-edition%202024-242424?style=flat-square&labelColor=161616"></a>
+  <a href="https://github.com/anomalyco/rune"><img alt="UI: Rune" src="https://img.shields.io/badge/ui-Rune-242424?style=flat-square&labelColor=161616"></a>
+  <a href="Cargo.toml"><img alt="Version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-242424?style=flat-square&labelColor=161616"></a>
+  <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/X-@javicordero__dev-000000?style=flat-square&logo=x&logoColor=white"></a>
 </p>
 
-Capturador es una aplicación local de capturas de pantalla para Windows. La interfaz se dibuja con [Rune](https://github.com/anomalyco/rune) y la integración con el escritorio (captura, portapapeles, registro, bandeja) usa Win32. No hay cuentas, telemetría ni backend de red: las capturas se quedan en tu equipo.
+<p><a href="README.md">English</a> · <a href="README.es.md">Español</a></p>
 
-<p align="center"><img src="docs/capturas/real/panel-despues-lote-oscuro.png" alt="Panel de Capturador con un lote de capturas" width="720"></p>
+</div>
 
-Más capturas de la interfaz, con su contexto y fecha, en [docs/capturas/README.md](docs/capturas/README.md).
+Taking screenshots is easy. Working with several of them at once should be just as easy.
 
-## Características
+Capturador is built around a simple idea: take as many screenshots as you need, organize them in a single batch, and copy, combine or save them whenever you're ready.
 
-- **Cinco modos de captura** — región libre sobre el escritorio congelado, ventana visible elegida, monitor bajo el puntero, monitor principal y escritorio virtual completo. `Impr Pant` siempre abre el modo región; los demás se eligen de forma explícita en el panel.
-- **Lote y sesión** — acumula capturas en orden, selecciónalas, reordénalas y combínalas. En una sesión, cada captura se añade al lote y un indicador flotante muestra el conteo y el botón **Detener**.
-- **Portapapeles múltiple** — al copiar un lote se publican todos los PNG como lista de archivos y, a la vez, la última captura como imagen (PNG, DIB y DIBV5); cada destino decide qué formato lee.
-- **Guardado sin sobrescribir** — diálogo nativo de archivo o carpeta según el número de elementos, sufijos ante colisiones y autoguardado opcional con plantilla de nombre.
-- **Panel, galería e historial** — miniaturas, selección múltiple, copiar rutas, arrastrar archivos reales a Explorer, fijar una captura en su ventana, combinar y un historial local con límites de retención y limpieza conservadora.
-- **Ajustes completos** — español e inglés, tema sistema/claro/oscuro, atajos configurables, inicio con Windows, ocultar el panel al perder foco, sonido al capturar y retención del historial.
-- **Impr Pant bajo control** — Capturador puede tomar la tecla de Windows con confirmación, guarda un respaldo y solo restaura si el valor sigue siendo el suyo. Si la tecla no está disponible usa `Ctrl+Alt+C` (y `Ctrl+Alt+X` como reserva).
-- **Bandeja del sistema** — el panel se oculta y la aplicación sigue residente con sus atajos; solo **Salir** en la bandeja termina el proceso.
+No accounts. No telemetry. No cloud. Everything stays on your computer.
 
-## Instalación
+<p align="center"><img src="docs/capturas/real/panel-despues-lote-oscuro.png" alt="Capturador panel with a batch of screenshots" width="720"></p>
 
-Todavía **no hay release publicada ni instalador compilado**: el instalador Inno existe como script en [`packaging/capturador.iss`](packaging/capturador.iss) y no se ha compilado ni probado. Por ahora se compila desde el código.
+## Features
 
-### Requisitos
+- Five capture modes: region, window, monitor under cursor, primary monitor, entire desktop.
+- Capture sessions.
+- Batch management: select, reorder, combine and save several screenshots at once.
+- Multi-image clipboard: copy a whole batch or drag screenshots into compatible apps.
+- Gallery & history.
+- Pin screenshots.
+- Customizable shortcuts.
+- Light and dark themes (light, dark, system).
+- System tray.
+- Available in English and Spanish.
 
-- Windows 10/11 de 64 bits. El objetivo validado es Windows 11 de escritorio; Windows 10 aún no se ha validado.
-- [Rust](https://rustup.rs/) con el toolchain `x86_64-pc-windows-msvc` y soporte para la edición 2024 del lenguaje.
-- Visual Studio Build Tools con la carga de trabajo de C++ y el Windows SDK.
-- Git (Rune se consume como dependencia git).
+## Capture sessions
 
-### Desde el código
+Take a screenshot, keep working, take another, and save everything when you're done. A floating indicator shows how many captures the session holds. Afterwards you can reorder, combine, copy or save them individually or as a group.
+
+<p align="center"><img src="docs/capturas/headless/hud-sesion.png" alt="Capture session indicator" width="420"></p>
+
+## Screenshots
+
+### Light and dark themes
+
+<p align="center">
+  <img src="docs/capturas/real/panel-despues-una-oscuro.png" alt="Capturador panel in dark theme" width="49%">
+  <img src="docs/capturas/real/panel-despues-una-claro.png" alt="Capturador panel in light theme" width="49%">
+</p>
+
+### Gallery & Settings
+
+<p align="center">
+  <img src="docs/capturas/real/galeria-despues-lote-oscuro.png" alt="Gallery with a batch of screenshots" width="49%">
+  <img src="docs/capturas/real/ajustes-despues-oscuro.png" alt="Capturador settings" width="49%">
+</p>
+
+## Installation
+
+Capturador is in active development. There are no published releases or installers yet; build it from source.
+
+### Requirements
+
+- Windows 10 or 11, 64-bit. Windows 11 desktop is the validated target; Windows 10 is not validated yet.
+- [Rust](https://rustup.rs/) with Edition 2024 support, for the `x86_64-pc-windows-msvc` target.
+- Visual Studio Build Tools with the C++ workload and the Windows SDK.
+- Git (Rune is consumed as a Git dependency).
+
+### Build from source
 
 ```powershell
 git clone https://github.com/javicordero/capturador.git
@@ -48,90 +79,69 @@ cd capturador
 cargo run --locked
 ```
 
-Para el binario optimizado, sin consola auxiliar al abrirlo directamente:
+For an optimized binary:
 
 ```powershell
 cargo build --release --locked
 .\target\release\capturador.exe
 ```
 
-El primer build puede descargar dependencias; el ejecutable no necesita Internet para funcionar.
+Once built, Capturador runs fully offline.
 
-## Uso
+## Platform support
 
-1. Arranca Capturador: aparece el panel y la aplicación queda en la bandeja del sistema.
-2. Pulsa `Impr Pant` para seleccionar una región, o usa los botones **Ventana / Monitor / Principal / Escritorio** del panel para los otros modos.
-3. Fuera de sesión, `Impr Pant` sustituye el lote al completar la captura; `Ctrl+Impr Pant` la añade. `Ctrl+Impr Pant` inicia además una sesión si no la hay (con su primera captura) y, durante la sesión, captura y añade; `Ctrl+Mayús+Impr Pant` finaliza la sesión conservando el lote.
-4. Guarda con `Ctrl+Mayús+S` desde cualquier aplicación o con `Ctrl+S` con el panel enfocado. La galería permite reordenar, fijar, combinar, copiar rutas o arrastrar los archivos.
-5. La X del panel (o `Escape`) lo oculta en la bandeja; la aplicación y sus atajos siguen activos. Usa **Salir** en la bandeja para terminar el proceso.
+The interface is built with Rune. Capture and desktop integration are implemented per platform, and Windows is the only platform implemented today; on macOS and Linux the binary does not open an interface.
 
-### Impr Pant en Windows
+| Platform | Status | Notes |
+| --- | --- | --- |
+| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (882 automated tests). Manual checks and Windows 10 remain pending. |
+| macOS | Pending | No capture, clipboard, tray or shortcut integration. The binary only reports that Windows is required; it opens no interface. |
+| Linux | Pending | No capture, clipboard, tray or shortcut integration. The binary only reports that Windows is required; it opens no interface. |
 
-Windows puede retener la tecla para abrir Recortes. El panel avisa cuando ocurre y ofrece **Arreglar Impr Pant**; en **Ajustes → Atajos de teclado**, las tarjetas **Atajo de captura** e **Impr Pant en Windows** muestran el estado, la entrega y el respaldo, y permiten tomar o restaurar el ajuste con confirmación.
+## Shortcuts
 
-Capturador **no toma la tecla al arrancar** ni escribe políticas de equipo: el cambio es siempre explícito y reversible. Tras tomarla, la entrega no se presume: la app pide pulsar la tecla y la comprueba durante 15 s. Si Windows sigue abriendo Recortes, puede hacer falta cerrar sesión y volver a entrar. Recortes no se desinstala ni se deshabilita `Win+Mayús+S`.
+Defaults on Windows:
 
-## Atajos
-
-| Acción | Atajo por defecto |
+| Action | Default shortcut |
 | --- | --- |
-| Capturar región y sustituir el lote | `Impr Pant` |
-| Iniciar sesión o capturar y añadir | `Ctrl+Impr Pant` |
-| Finalizar sesión | `Ctrl+Mayús+Impr Pant` |
-| Guardar captura o lote (global) | `Ctrl+Mayús+S` |
-| Guardar desde el panel (local) | `Ctrl+S` |
-| Cancelar el selector | `Escape` |
-| Alternativa de captura | `Ctrl+Alt+C` (reserva `Ctrl+Alt+X`) |
+| Capture a region (replace the batch) | `Print Screen` |
+| Start a session or capture and add | `Ctrl+Print Screen` |
+| End a capture session | `Ctrl+Shift+Print Screen` |
+| Save screenshots globally | `Ctrl+Shift+S` |
+| Save from the panel | `Ctrl+S` |
+| Cancel the selector | `Esc` |
+| Alternative capture shortcut | `Ctrl+Alt+C` (second fallback `Ctrl+Alt+X`) |
 
-Los atajos se configuran en **Ajustes → Atajos de teclado**. `Ctrl+S` está reservado para la ventana y no puede asignarse a un atajo global.
+Shortcuts can be customized in **Settings → Keyboard shortcuts**. `Ctrl+S` is reserved for the panel and cannot be assigned as a global shortcut.
 
-## Privacidad y datos
+If Windows keeps `Print Screen` for Snipping Tool, Capturador can take the key over with explicit confirmation. It saves a backup of the previous value and restores it only if the setting is still the one it wrote; the change is reversible. If the key is unavailable, use `Ctrl+Alt+C` (or `Ctrl+Alt+X` if that combination is taken too). Windows may require signing out and back in for the change to apply.
 
-- **Sin red propia**: no hay cuentas, telemetría ni envío de capturas o texto. La aplicación funciona sin conexión.
-- **Todo local**: los ajustes viven en `%LOCALAPPDATA%\Capturador\preferences.json`; el historial y las copias gestionadas, bajo `%LOCALAPPDATA%\Capturador`; las capturas guardadas, en la carpeta que elijas.
-- **Portapapeles**: los PNG temporales de pegado se guardan en `%LOCALAPPDATA%\Capturador\Clipboard` y **no se borran automáticamente** al salir. Guarda lo importante fuera de esa carpeta y limpia a mano lo que ya no uses.
-- **Registro de Windows**: solo se toca tu cuenta (`HKCU`) y solo con tu acción: inicio con Windows (`...\Run`), el interruptor de Impr Pant y su respaldo en `HKCU\Software\Capturador\PrintScreen`. Las políticas de equipo se leen, nunca se escriben.
-- **Sin administrador** para el uso normal.
+## Built with Rune
 
-## Estado y limitaciones
+Capturador pairs Rust with [Rune](https://github.com/anomalyco/rune), Anomaly's UI toolkit. The interface is written with Rune, while platform-specific code handles capture and desktop integration; Windows is the platform implemented today.
 
-Capturador está en desarrollo activo. La base de Fase 1 (captura, lote, sesión, portapapeles, guardado y panel) está implementada, junto con partes de las fases siguientes (galería, fijar/combinar, historial, ajustes, bandeja y localización ES/EN). **No se considera terminado.**
+## Privacy
 
-- Solo Windows; en otros sistemas el binario no ofrece interfaz.
-- Release e instalador están bloqueados por decisión del usuario hasta que todo funcione.
-- Pendientes de validación manual: entrega física de Impr Pant y matriz del instalador (M-06), AltGr real, política bloqueante en una VM, capturas visuales de las tarjetas de Ajustes, bandeja tras reiniciar Explorer, `Ctrl+S` local frente al global y recuadro → PNG → portapapeles con DPI mixto.
-- `cargo test --locked`: 882 pruebas superadas, 0 fallos y 3 sondas opt-in ignoradas.
+No accounts, no telemetry, no cloud. Capturador works offline and does not send screenshots or text anywhere. Screenshots, history and preferences stay on your computer; settings live in `%LOCALAPPDATA%\Capturador\preferences.json`. Temporary clipboard PNGs are kept in `%LOCALAPPDATA%\Capturador\Clipboard` and are not deleted automatically.
 
-## Compilar y desarrollar
+## Documentation
 
-```powershell
-cargo run --locked          # aplicación
-cargo test --locked         # suite completa
-cargo check --locked --tests
-cargo build --release --locked
-```
+- [Architecture](docs/fase-1.md)
+- [Settings](docs/ajustes.md)
+- [Testing and compatibility](docs/pruebas.md)
+- [Roadmap and status](docs/plan.md)
+- [Installer](docs/instalador.md)
+- [Research and decisions](docs/investigacion.md)
+- [Interface screenshots](docs/capturas/README.md)
 
-Rune está fijado por revisión (`a32440d3cf78…`). Si se actualiza, hay que mover también todas las entradas `[patch.crates-io]` de `Cargo.toml` a la misma revisión.
+## Author
 
-Vista headless del panel, sin registrar atajos globales ni capturar pantalla:
+Built and maintained by **Javier Cordero**.
 
-```powershell
-cargo run --locked -- --snap "$env:TEMP\opencode\capturador-preview.png"
-```
+Follow me for new projects, software development and AI experiments.
 
-También hay escenas aisladas por la variable `CAPTURADOR_SHOT` (`panel`, `settings`, `hud`, `gallery`, `pin`, `toast`, `printscreen`) para desarrollo visual. La arquitectura y los módulos están descritos en [docs/fase-1.md](docs/fase-1.md).
+[GitHub](https://github.com/javicordero) · [X / Twitter](https://x.com/javicordero_dev) · [LinkedIn](https://www.linkedin.com/in/javier-cordero-toscano/)
 
-## Documentación
+## License
 
-- [Plan de implementación y estado](docs/plan.md)
-- [Especificación y arquitectura](docs/fase-1.md)
-- [Pruebas y compatibilidad](docs/pruebas.md)
-- [Guía de Ajustes](docs/ajustes.md)
-- [Instalador](docs/instalador.md)
-- [Investigación y decisiones](docs/investigacion.md)
-- [Tablero del enjambre](docs/swarm-status.md)
-- [Capturas de la interfaz](docs/capturas/README.md)
-
-## Licencia y terceros
-
-El proyecto **todavía no declara una licencia propia**: es una decisión pendiente (ver [docs/instalador.md](docs/instalador.md)). Las licencias de las dependencias y del componente Rune están documentadas en [`packaging/TERCEROS.txt`](packaging/TERCEROS.txt) y [`packaging/licenses/`](packaging/licenses/).
+No license has been declared for this project yet. Third-party licenses are documented in [packaging/TERCEROS.txt](packaging/TERCEROS.txt) and [packaging/licenses/](packaging/licenses/).
