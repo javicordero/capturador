@@ -3,15 +3,23 @@
 ## Evidencia en este entorno
 
 - Windows `10.0.26300` (familia Windows 11), toolchain `stable-x86_64-pc-windows-msvc`.
-- **Suite vigente (2026-12-11, ronda Impr Pant F1–F5):** `cargo test --locked`
-  da **1020 passed, 0 failed, 6 ignored** (verificada el 2026-12-11; los
-  benchmarks `#[ignore]` no se ejecutan).
+- **Suite vigente (2026-12-11, ronda de rendimiento y divisiones):**
+  `cargo test --locked` da **1032 passed, 0 failed, 6 ignored** (verificada el
+  2026-12-11; los benchmarks `#[ignore]` no se ejecutan). Las 6 ignoradas son
+  las 3 sondas opt-in y los 3 benchmarks de rendimiento.
   `cargo check --locked --tests` y `cargo check --locked`: OK (0 errores;
   **0 avisos**). El release y el
   instalador sí se recompilaron el 2026-12-11; la instalación/desinstalación
   silenciosa sin la tarea de Impr Pant está verificada, pero la matriz M-06 no
   se ejecutó (requiere consentimiento y una máquina Windows real). La suite no
   sustituye ninguna prueba manual de esta guía.
+- **Rendimiento y verificación headless (2026-12-11):** mediciones en
+  `docs/swarm/reports/AFTER-perf.md` (combinar 8×1080p: 320,2 ms de mediana
+  frente a 326,7 del baseline; escaneo del historial en frío: 7,1 ms frente a
+  500,9; A/B de importación: 223,9 → 165,1) y verificación de arranque y
+  superficies en `docs/swarm/reports/VERIFICACION-headless.md` (arranque
+  instrumentado: ~47 ms de suma de fases; headless no prueba GPU real, DPI,
+  foco ni interacción).
 - **Suite anterior (2026-12-09):** `cargo test --locked` dio **771 passed,
   0 failed, 3 ignored**; `target\debug\capturador.exe` de 81 316 864 bytes
   (2026-12-09 16:02:31).

@@ -19,10 +19,17 @@ de validación en el escritorio Linux del usuario, y macOS no está soportado.
 | Empaquetado Linux | **Integrado; `.deb` verificado en WSL2** | `packaging/linux/`: `.deb` (`build-deb.sh`; `build-deb.ps1` prueba la estructura en Windows), AppImage (`build-appimage.sh`), tarball (`build-tarball.sh`), metadata `.desktop`/AppStream e iconos con id `com.capturador.Capturador`. Flatpak no es razonable aún, Snap está descartado y RPM aplazado. Job `linux-package` en CI. El `.deb` real sí se generó, instaló y desinstaló en WSL2 (Arch), y el binario arrancó en X11 bajo WSLg; el job `linux-package` de CI existe y se ejecuta en GitHub. La validación del escritorio real sigue pendiente. |
 
 **Cifra vigente de la suite** (sustituye a las históricas de este documento):
-`cargo test --locked` en Windows → **971 passed, 0 failed, 3 ignored** (974
-ejecutadas). En Linux real (WSL2, Arch) → **907 passed, 0 failed, 0 ignored**.
+`cargo test --locked` en Windows → **1032 passed, 0 failed, 6 ignored** (1038
+ejecutadas; 6 ignoradas = 3 sondas opt-in + 3 benchmarks de rendimiento). En
+Linux real (WSL2, Arch) → **907 passed, 0 failed, 0 ignored**.
 `cargo check --locked` y `cargo check --locked --tests` → 0 errores, **0 avisos**.
-La suite respalda que el comportamiento en Windows no cambió.
+La suite respalda que el comportamiento en Windows no cambió. La ronda de
+rendimiento y divisiones del 2026-12-11 está medida en
+[`AFTER-perf.md`](swarm/reports/AFTER-perf.md) y verificada headless en
+[`VERIFICACION-headless.md`](swarm/reports/VERIFICACION-headless.md): combinar
+8×1080p **320,2 ms** de mediana frente a **326,7 ms** del baseline, escaneo del
+historial en frío **7,1 ms** frente a **500,9 ms**, A/B de importación
+**223,9 → 165,1 ms** y arranque instrumentado ~**47 ms** de suma de fases.
 
 **Avances de F2 ya integrados en `main` (verificados por la suite):**
 - Contrato completo del backend `mock` y prueba de paridad

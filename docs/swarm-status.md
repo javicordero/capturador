@@ -107,7 +107,7 @@ de otro worker.
 | `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **compilado el 2026-12-11** con Inno 6.7.3 |
 | `packaging/build-installer.ps1` | INSTALLER-VERIFY (Fase 2/3) | script reproducible: build release opcional (`-SkipBuild`), localiza `ISCC.exe`, ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del artefacto |
 | `docs/capturas/**` | CAP-03 (tras CAP-01/01b/02) | reales + headless + toggles y desplegable |
-| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (971/0/3 en Windows y 907/0/0 en Linux WSL2; 0 avisos; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados y verificados en WSL2, F2 en curso) |
+| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (1032/0/6 en Windows y 907/0/0 en Linux WSL2; 0 avisos; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados y verificados en WSL2, F2 en curso; ronda de rendimiento medida en `AFTER-perf.md` y verificada en `VERIFICACION-headless.md`) |
 | `README.md` | DOC-FINAL | guía corregida (tarjetas de Impr Pant, alternativa y respaldo, instalador) |
 
 La ronda REV también tocó `panel_theme.rs`, `hotkeys.rs`, `hotkey_host.rs`,
@@ -190,10 +190,13 @@ informes en `reports/`.
 
 ## Verificación vigente (suite, no validación manual)
 
-- `cargo test --locked` en Windows: **971 passed, 0 failed, 3 ignored** (974
-  ejecutadas; 2026-12-11, tras fusionar los arreglos de Linux). Las 3 ignoradas
-  son sondas opt-in: `reg01_t7_real_virtual_rect...`, `memory_probe_4k_dib` y
-  `manual_registry_roundtrip`.
+- `cargo test --locked` en Windows: **1032 passed, 0 failed, 6 ignored**
+  (1038 ejecutadas; 2026-12-11, ronda de rendimiento y divisiones). Las 6
+  ignoradas son las 3 sondas opt-in (`reg01_t7_real_virtual_rect...`,
+  `memory_probe_4k_dib`, `manual_registry_roundtrip`) y los 3 benchmarks de
+  rendimiento (`perf_bench::combine_pipeline_8x1080p`,
+  `perf_bench::history_scan_50x1080p` y
+  `batch::tests::perf_bench_import_paths_3840x4320`).
 - `cargo test --locked` en Linux real (WSL2, Arch): **907 passed, 0 failed, 0
   ignored**. La diferencia con Windows viene de los módulos Windows-only.
 - La suite cubre ya el contrato del backend `mock` con la paridad
@@ -221,7 +224,7 @@ informes en `reports/`.
   ejecutó y tampoco hay validación física de Impr Pant (entrega de la tecla,
   AltGr, política en VM) ni capturas visuales de las tarjetas de Ajustes.
 - **Verificación final independiente: pendiente.**
-- Cifras anteriores (912 de XPLAT-F2, 896 de XPLAT-02, 819 de UIREF-01, 835 de ED-01, 813 de FINAL-VERIFY-03,
+- Cifras anteriores (971 de WSL-LINUX-01, 912 de XPLAT-F2, 896 de XPLAT-02, 819 de UIREF-01, 835 de ED-01, 813 de FINAL-VERIFY-03,
   776 de FINAL-VERIFY-02, 771 de THEME-SYS-01, 762 de SETTINGS-SLIM-01, 754 de
   DOCS-SYNC-01, 789 de DOCS-FINAL-01, 648/685 de DOCS-02/03 y 731/768 de REV)
   quedan como historia.
@@ -289,3 +292,82 @@ informes en `reports/`.
    dependencias, cómo integrarla, pruebas y bloqueos. Sin logs largos.
 4. No edites `main.rs`, `ui.rs` ni `view.rs` salvo que el encargo te los asigne
    como propietario único.
+
+## Ronda de rendimiento, correcciones y divisiones (2026-12-11)
+
+**Objetivo:** cerrar la deuda de rendimiento señalada por REV-11 y FULL-22
+(combinar en serie, escaneo del historial que decodificaba cada PNG, cachés sin
+tope) y reducir el tamaño de los módulos grandes, sin cambiar el comportamiento
+observado por la suite.
+
+**Olas**
+1. **Funcional/rendimiento:** arnés `perf_bench` con benchmarks ignorados
+   (`605dfc8`) y las optimizaciones de historial, galería, captura, `busy`,
+   preferencias, combinación, arranque y cachés (`43a2622`, `c29eee0`,
+   `23830f5`, `7edebb9`, `9516484`, `0074449`, `d87e1b6`, `72b627a`).
+2. **Divisiones B y C:** nueve módulos partidos en fachada/raíz y submódulos
+   (`b174a09`, `1acdaa3`, `adaa82f`, `cfbe6e3`, `950776f`, `cfc0d08`, `f917c06`,
+   `0c7608f`, `fd276b0`).
+3. **Correcciones y cierre:** restauración de ventanas tras cambiar la
+   generación de captura (`c825ec1`), descarte del PNG huérfano de un combine
+   obsoleto (`a9941f3`) y previews del pin en asíncrono (`e47efd3`).
+4. **Verificación:** medición final en `AFTER-perf.md` y verificación headless
+   en `VERIFICACION-headless.md`, ambas sobre `e47efd3`, con la suite final.
+
+La ronda son **22 commits** desde el baseline `71e1e4c` hasta `e47efd3`
+(incluye `8da52d6`, documental).
+
+**Mejoras implementadas**
+- Combinar en worker con comprobación de generación y sin doble codificación
+  (`0074449`); el PNG huérfano de un combine obsoleto se descarta (`a9941f3`).
+- Un solo flush de captura y restauración de ventanas unificada (`23830f5`);
+  restauración garantizada tras un cambio de generación (`c825ec1`).
+- Escaneo incremental del historial sin decodificar y restauración en
+  streaming (`43a2622`).
+- Tope real de la caché de miniaturas de la galería (`c29eee0`); recorte de
+  cachés al ocultar y presupuesto de previews decodificadas del pin
+  (`72b627a`).
+- Preferencias coalescidas y escritas fuera del hilo de UI (`9516484`).
+- `busy` derivado de guards RAII (`7edebb9`).
+- Arranque diferido: barrido de temporales en `on_ready` y lecturas de
+  registro fuera del camino de arranque (`d87e1b6`).
+- Previews del pin decodificadas en asíncrono (`e47efd3`).
+
+**Divisiones estructurales:** `settings_view` (`b174a09`), `preferences`
+(`1acdaa3`), `settings` (`adaa82f`), `panel_view` (`cfbe6e3`), `hotkeys`
+(`950776f`), `printscreen` (`cfc0d08`), `toast` (`f917c06`), `history`
+(`0c7608f`) y `gallery` (`fd276b0`).
+
+**Mediciones reales** (fuente: `docs/swarm/reports/AFTER-perf.md`, commit
+`e47efd3`, perfil release, 3 pasadas; baseline `71e1e4c` en
+`docs/swarm/reports/BASELINE-perf.md`)
+- Combinar 8×1080p: total **320,2 ms** de mediana frente a **326,7 ms** del
+  baseline (−6,5 ms, −2,0 %).
+- Escaneo del historial en frío (50 entradas 1080p): **7,1 ms** frente a
+  **500,9 ms** (−98,6 %).
+- A/B interno de importación del almacén: **223,9 → 165,1 ms** (−58,8 ms,
+  −26,3 %).
+- Arranque instrumentado (`VERIFICACION-headless.md`): ~**47 ms** de mediana
+  sumando fases y ~**57 ms** de pared hasta el primer frame. Ruta headless:
+  `gpu init` **193,4 ms** de mediana y primer frame **7,0 ms**; el arranque
+  headless está dominado por la inicialización de GPU.
+
+**Suite final:** `cargo test --locked` → **1032 passed, 0 failed, 6 ignored**
+(`AFTER-perf.md` §7). Las 6 ignoradas son las 3 sondas opt-in y los 3
+benchmarks de rendimiento.
+
+**Pendientes y limitaciones**
+- **Arranque con ventana real:** pendiente de repetir. Las marcas `[startup]`
+  son internas y no cuentan la carga del ejecutable ni la inicialización previa
+  de Rune; la referencia W4 (~107 ms hasta `MainWindowHandle`) usa otro arnés y
+  no se equipara.
+- **Capturas X11 reales:** pendientes en el escritorio Linux del usuario;
+  WSL2 ya cubrió build, suite, `.deb` y arranque X11.
+- **macOS:** sigue sin backend real (stub `mock` sobre Rune).
+- **Validaciones manuales:** matriz M-01…M-07 de `docs/pruebas.md`, entrega
+  física de Impr Pant, interacción real de panel/Ajustes/pin y DPI
+  mixto/multi-monitor.
+- **Headless ≠ GPU real:** no prueba translucidez, sombra DWM, DPI real,
+  foco/NOACTIVATE ni interacción.
+- `RUNE_STRICT_KEYS` / `RUNE_VERIFY_MEMO` no existen en la revisión de Rune
+  fijada (`a32440d`): no se ejecutó ninguna pasada con ellos.
