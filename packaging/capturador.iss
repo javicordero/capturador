@@ -168,18 +168,26 @@ begin
 end;
 
 // ChangedAt es diagnóstico: segundos desde 1970 en UTC, no en hora local. El
-// reloj de Pascal Script es local, así que se suma el sesgo vigente de Windows
-// (UTC = local + sesgo, en minutos). Un DWORD alcanza hasta 2106, como
+// reloj de esta versión de Inno es local, así que se suma el sesgo vigente de
+// Windows (UTC = local + sesgo, en minutos). Un DWORD alcanza hasta 2106, como
 // documenta el diseño.
 function UnixNow: Cardinal;
 var
-  Y, M, D, H, Mi, S, Ms: Word;
+  Stamp: String;
+  Y, M, D, H, Mi, S: Integer;
   Days: Int64;
   I: Integer;
   Bias: Cardinal;
 begin
-  DecodeDate(Now, Y, M, D);
-  DecodeTime(Now, H, Mi, S, Ms);
+  // Este Inno (6.7.3) no expone Now/DecodeDate/TDateTime: se pide la fecha y
+  // hora local ya formateada y se parsea.
+  Stamp := GetDateTimeString('yyyy/mm/dd hh:nn:ss', '/', ':');
+  Y := StrToIntDef(Copy(Stamp, 1, 4), 0);
+  M := StrToIntDef(Copy(Stamp, 6, 2), 0);
+  D := StrToIntDef(Copy(Stamp, 9, 2), 0);
+  H := StrToIntDef(Copy(Stamp, 12, 2), 0);
+  Mi := StrToIntDef(Copy(Stamp, 15, 2), 0);
+  S := StrToIntDef(Copy(Stamp, 18, 2), 0);
   Days := 0;
   for I := 1970 to Y - 1 do
     if IsLeapYearValue(I) then
@@ -249,7 +257,7 @@ begin
   RegDeleteValue(HKCU, PrintScreenRecordSubKey, 'Origin');
   RegDeleteValue(HKCU, PrintScreenRecordSubKey, 'LastChange');
   if RegistryKeyIsEmpty(HKCU, PrintScreenRecordSubKey) then
-    RegDeleteKey(HKCU, PrintScreenRecordSubKey);
+    RegDeleteKeyIfEmpty(HKCU, PrintScreenRecordSubKey);
 end;
 
 procedure ClearLegacyPrintScreenRecord;
@@ -257,7 +265,7 @@ begin
   RegDeleteValue(HKCU, PrintScreenLegacySubKey, 'PreviousValue');
   RegDeleteValue(HKCU, PrintScreenLegacySubKey, 'WasPresent');
   if RegistryKeyIsEmpty(HKCU, PrintScreenLegacySubKey) then
-    RegDeleteKey(HKCU, PrintScreenLegacySubKey);
+    RegDeleteKeyIfEmpty(HKCU, PrintScreenLegacySubKey);
 end;
 
 function WritePrintScreenRecord(WasPresentValue, PreviousValue: Cardinal; const Origin: String): Boolean;
