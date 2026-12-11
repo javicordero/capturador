@@ -205,24 +205,51 @@ impl State {
     /// `busy` ni el mensaje de la operación vigente. Si el lote cambió desde
     /// que arrancó, `busy` se libera pero el resultado se descarta para no
     /// sobrescribir el estado actual.
+    ///
+    /// Política del PNG ya importado: solo se adopta si el resultado sigue
+    /// vigente. Cualquier resultado descartado (generación vieja, lote
+    /// cambiado o id ya presente) se borra del almacén en vez de quedar
+    /// huérfano; nunca se borra un archivo que el lote referencie ni uno
+    /// ajeno al almacén.
+    ///
+    /// Límite conocido de `busy`: el guard RAII cubre errores y pánicos, y
+    /// mientras el bucle de eventos vive `AppHandle::update` entrega todas
+    /// las actualizaciones en orden. Una pérdida total de la actualización
+    /// implica que la aplicación se está cerrando (donde `busy` ya no
+    /// gobierna nada) o un trabajador que nunca retorna; este último no se
+    /// distingue de una combinación legítimamente lenta sin arriesgar dos
+    /// operaciones a la vez, así que no hay recuperación por tiempo.
     fn apply_combine_outcome(&mut self, report: CombineReport) {
-        if !self.batch.combine_owns(report.ticket) {
+        let CombineReport {
+            ticket,
+            sources,
+            outcome,
+        } = report;
+        if !self.batch.combine_owns(ticket) {
+            // Otra operación tomó el relevo: ni `busy` ni el mensaje son
+            // nuestros, pero el PNG importado no puede quedarse ahí.
+            self.discard_combine_outcome(outcome);
             return;
         }
         self.busy = false;
-        if !self.batch.combine_is_current(report.ticket) {
+        if !self.batch.combine_is_current(ticket) {
+            self.discard_combine_outcome(outcome);
             return;
         }
-        match report.outcome {
+        match outcome {
             Ok(capture) => {
+                let discarded = capture.clone();
                 if self.batch.adopt(capture, true) {
                     self.sync_hud();
                     self.sync_gallery();
                     self.message = crate::i18n::trf(
                         self.preferences.language,
                         "message.combined",
-                        &[("count", &report.sources.to_string())],
+                        &[("count", &sources.to_string())],
                     );
+                } else {
+                    // El id ya estaba en el lote: este PNG no se adoptó.
+                    self.discard_combine_capture(&discarded);
                 }
             }
             Err(error) => {
@@ -234,6 +261,47 @@ impl State {
             }
         }
     }
+
+    /// Descarta el PNG de un informe que no se aplicará.
+    fn discard_combine_outcome(&self, outcome: Result<batch::Capture, String>) {
+        if let Ok(capture) = outcome {
+            self.discard_combine_capture(&capture);
+        }
+    }
+
+    /// Borra del almacén un PNG combinado que no llegó al lote.
+    ///
+    /// Nunca borra un archivo referenciado por el lote (misma ruta) y solo el
+    /// almacén puede decidir si la ruta es suya ([Store::discard]): un
+    /// archivo del usuario nunca se toca. Un id repetido no protege el
+    /// archivo: el PNG nuevo tiene ruta propia y el lote no lo referencia.
+    /// Si el almacén está ocupado por otro trabajador, la limpieza espera en
+    /// un hilo corto para no bloquear el hilo de UI ni perder el archivo.
+    fn discard_combine_capture(&self, capture: &batch::Capture) {
+        if self.batch.entries().any(|item| item.path == capture.path) {
+            return;
+        }
+        let capture = capture.clone();
+        let store = self.store.clone();
+        if let Ok(mut guard) = store.try_lock() {
+            if let Some(store) = guard.as_mut() {
+                store.discard(&capture);
+            }
+            return;
+        }
+        // Almacén ocupado (otro combinar importando): la limpieza corre
+        // aparte; el hilo de UI no espera un fsync ajeno.
+        let _ = thread::Builder::new()
+            .name("capturador-discard".into())
+            .spawn(move || {
+                if let Ok(mut guard) = store.lock()
+                    && let Some(store) = guard.as_mut()
+                {
+                    store.discard(&capture);
+                }
+            });
+    }
+
     /// Decoded thumbnail for `id`, if the cache has one. Cloning the handle is
     /// cheap and the view only borrows it for the frame.
     pub fn thumb_image(&self, id: u64) -> Option<rune::Image> {
@@ -471,6 +539,170 @@ mod tests {
             "{}",
             state.message
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Un resultado que llega tarde no cambia lo visible y no deja el PNG
+    /// importado huérfano en el almacén.
+    #[test]
+    fn a_stale_combine_result_is_discarded_without_orphans_or_visible_changes() {
+        let root = scratch("stale");
+        let mut store = Store::at(&root).unwrap();
+        let first = store.record(2, 1, &[255; 8]).unwrap();
+        let second = store.record(2, 1, &[128; 8]).unwrap();
+        let mut state = State::default();
+        state.batch.complete(first, true);
+        state.batch.complete(second, true);
+        state.store = Arc::new(Mutex::new(Some(store)));
+
+        let combined = state
+            .store
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .import_image(&image::RgbaImage::from_raw(2, 1, vec![9; 8]).unwrap())
+            .unwrap();
+        let path = combined.path.clone();
+        assert!(path.is_file());
+
+        // El lote cambió después de arrancar: el testigo deja de ser actual.
+        let ticket = state.batch.begin_combine();
+        state
+            .batch
+            .complete(capture(99, "Captura-99.png".into()), true);
+        let visible = state.batch.paths();
+        let files = files_under(&root);
+        state.busy = true;
+
+        state.apply_combine_outcome(CombineReport {
+            ticket,
+            sources: 2,
+            outcome: Ok(combined),
+        });
+
+        assert!(!state.busy, "esta operación sí era la dueña del busy");
+        assert_eq!(state.batch.paths(), visible, "lo visible no cambia");
+        assert!(!path.exists(), "el PNG descartado no queda huérfano");
+        assert_eq!(files_under(&root), files - 1, "solo se borró el descartado");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Una generación más nueva manda: el informe viejo se descarta, no toca
+    /// el busy/mensaje de la operación vigente y tampoco deja su PNG.
+    #[test]
+    fn a_result_from_an_older_generation_is_discarded_without_touching_the_new_busy() {
+        let root = scratch("stale-generation");
+        let mut store = Store::at(&root).unwrap();
+        let first = store.record(1, 1, &[1, 2, 3, 255]).unwrap();
+        let mut state = State::default();
+        state.batch.complete(first, true);
+        state.store = Arc::new(Mutex::new(Some(store)));
+
+        let combined = state
+            .store
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .import_image(&image::RgbaImage::from_raw(1, 1, vec![7, 7, 7, 255]).unwrap())
+            .unwrap();
+        let path = combined.path.clone();
+        let old = state.batch.begin_combine();
+        let _new = state.batch.begin_combine();
+        state.busy = true; // la operación nueva
+        state.message = "nueva operación".into();
+
+        state.apply_combine_outcome(CombineReport {
+            ticket: old,
+            sources: 2,
+            outcome: Ok(combined),
+        });
+
+        assert!(state.busy, "un informe viejo no libera el busy nuevo");
+        assert_eq!(state.message, "nueva operación");
+        assert!(!path.exists(), "el PNG viejo tampoco queda huérfano");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// El descarte nunca borra un PNG que el lote referencia ni un archivo
+    /// ajeno al almacén.
+    #[test]
+    fn a_discarded_result_never_deletes_referenced_or_foreign_files() {
+        let root = scratch("safe-discard");
+        let mut store = Store::at(&root).unwrap();
+        let kept = store.record(1, 1, &[4, 5, 6, 255]).unwrap();
+        let mut state = State::default();
+        state.batch.complete(kept.clone(), true);
+        state.store = Arc::new(Mutex::new(Some(store)));
+
+        let ticket = state.batch.begin_combine();
+        state
+            .batch
+            .complete(capture(50, "Captura-50.png".into()), true);
+        state.busy = true;
+        state.apply_combine_outcome(CombineReport {
+            ticket,
+            sources: 2,
+            outcome: Ok(kept.clone()),
+        });
+        assert!(kept.path.is_file(), "un PNG del lote no se toca nunca");
+
+        let foreign = root.join("del-usuario.png");
+        std::fs::write(&foreign, b"del usuario").unwrap();
+        let ticket = state.batch.begin_combine();
+        state
+            .batch
+            .complete(capture(51, "Captura-51.png".into()), true);
+        state.busy = true;
+        state.apply_combine_outcome(CombineReport {
+            ticket,
+            sources: 2,
+            outcome: Ok(capture(52, foreign.clone())),
+        });
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"del usuario");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Un id ya presente impide adoptar; el PNG nuevo (ruta distinta) se
+    /// descarta igualmente en vez de quedar huérfano.
+    #[test]
+    fn a_result_with_an_id_already_in_the_batch_is_discarded_without_orphans() {
+        let root = scratch("duplicate-id");
+        let mut store = Store::at(&root).unwrap();
+        let existing = store.record(1, 1, &[1, 2, 3, 255]).unwrap();
+        let mut state = State::default();
+        state.batch.complete(existing.clone(), true);
+        state.store = Arc::new(Mutex::new(Some(store)));
+
+        let imported = state
+            .store
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .import_image(&image::RgbaImage::from_raw(1, 1, vec![9, 9, 9, 255]).unwrap())
+            .unwrap();
+        // El almacén real no repite ids; se fuerza la colisión que puede
+        // darse al mezclar capturas de otro almacén (p. ej. historial).
+        let duplicate = Capture {
+            id: existing.id,
+            ..imported
+        };
+        let path = duplicate.path.clone();
+        let ticket = state.batch.begin_combine();
+        state.busy = true;
+
+        state.apply_combine_outcome(CombineReport {
+            ticket,
+            sources: 2,
+            outcome: Ok(duplicate),
+        });
+
+        assert!(!state.busy);
+        assert_eq!(state.batch.count(), 1, "no se duplica el id");
+        assert!(!path.exists(), "el PNG no adoptado no queda huérfano");
+        assert!(existing.path.is_file(), "el PNG del lote sigue intacto");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

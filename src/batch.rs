@@ -348,6 +348,25 @@ impl Store {
         })
     }
 
+    /// Elimina del almacén el PNG de una captura que nunca llegó al lote
+    /// (por ejemplo, un resultado de combinar descartado por obsoleto).
+    ///
+    /// Solo borra rutas **dentro de este almacén**: un archivo del usuario,
+    /// de otra sesión o ya adoptado por el lote no se toca desde aquí (el
+    /// llamador comprueba además que el lote no lo referencie). Un archivo
+    /// que ya no existe cuenta como descartado. Devuelve `true` si el PNG ya
+    /// no está.
+    pub fn discard(&self, capture: &Capture) -> bool {
+        if !capture.path.starts_with(&self.dir) {
+            return false;
+        }
+        match fs::remove_file(&capture.path) {
+            Ok(()) => true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+            Err(_) => false,
+        }
+    }
+
     /// Reserva el siguiente nombre libre del almacén y escribe en él el PNG
     /// que produce `write`, con `create_new` (nunca sobrescribe) y `sync_all`
     /// antes de publicar la ruta. Si la escritura falla se borra solo la copia
@@ -1162,6 +1181,32 @@ mod tests {
         let empty = image::RgbaImage::new(0, 0);
         assert!(store.import_image(&empty).is_err());
         assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 0);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// `discard` solo borra PNG de este almacén: un archivo ajeno se conserva
+    /// y un archivo ya ausente cuenta como descartado.
+    #[test]
+    fn discard_removes_only_this_stores_pngs() {
+        let root = scratch("discard");
+        let mut store = Store::under(&root).unwrap();
+        let capture = store.record(1, 1, &[1, 2, 3, 255]).unwrap();
+        assert!(capture.path.is_file());
+        assert!(store.discard(&capture));
+        assert!(!capture.path.exists());
+        assert!(store.discard(&capture), "borrar dos veces no falla");
+
+        let foreign = root.join("del-usuario.png");
+        fs::write(&foreign, b"del usuario").unwrap();
+        let outside = Capture {
+            path: foreign.clone(),
+            ..capture
+        };
+        assert!(
+            !store.discard(&outside),
+            "nunca toca archivos fuera del almacén"
+        );
+        assert_eq!(fs::read(&foreign).unwrap(), b"del usuario");
         fs::remove_dir_all(&root).unwrap();
     }
 
