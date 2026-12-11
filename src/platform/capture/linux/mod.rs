@@ -45,7 +45,42 @@
 //!   negativas de root. Sí puede haber monitores desplazados y huecos.
 
 use super::geometry::{PointI, RectI, clamp_rect, rect_contains_i64, union_rects};
+use super::{CaptureMode, Region};
+
 mod wayland;
+
+#[cfg(target_os = "linux")]
+mod x11;
+
+/// Dispatch de sesión: Wayland responde con sus límites, el resto intenta X11.
+#[cfg(target_os = "linux")]
+pub fn capture(mode: CaptureMode) -> Result<Option<Region>, String> {
+    if wayland::is_active() {
+        wayland::capture(mode)
+    } else {
+        x11::capture(mode)
+    }
+}
+
+/// Selección interactiva de región (misma regla de dispatch).
+#[cfg(target_os = "linux")]
+pub fn select_region() -> Result<Option<Region>, String> {
+    if wayland::is_active() {
+        wayland::select_region()
+    } else {
+        x11::select_region()
+    }
+}
+
+/// Marca de diagnóstico: no-op en Linux (la sonda QPC es de Windows).
+#[cfg(target_os = "linux")]
+pub fn diag_mark_external(name: &'static str) {
+    if wayland::is_active() {
+        wayland::diag_mark_external(name);
+    } else {
+        x11::diag_mark_external(name);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Geometría RandR (pura)
@@ -992,5 +1027,23 @@ mod tests {
         let sub = x11_sub_image(&data, 2, 2, 24, 32, r(0, 0, 2, 1)).unwrap();
         assert_eq!(sub, vec![1, 2, 3, 4, 5, 6, 0, 0]);
         assert!(x11_sub_image(&data, 2, 2, 24, 32, r(0, 0, 3, 1)).is_err());
+    }
+
+    // --- Paridad del contrato ----------------------------------------------
+
+    #[test]
+    fn linux_backends_expose_the_capture_contract() {
+        let _: fn(CaptureMode) -> Result<Option<Region>, String> = wayland::capture;
+        let _: fn() -> Result<Option<Region>, String> = wayland::select_region;
+        let _: fn(&'static str) = wayland::diag_mark_external;
+        #[cfg(target_os = "linux")]
+        {
+            let _: fn(CaptureMode) -> Result<Option<Region>, String> = x11::capture;
+            let _: fn() -> Result<Option<Region>, String> = x11::select_region;
+            let _: fn(&'static str) = x11::diag_mark_external;
+            let _: fn(CaptureMode) -> Result<Option<Region>, String> = self::capture;
+            let _: fn() -> Result<Option<Region>, String> = self::select_region;
+            let _: fn(&'static str) = self::diag_mark_external;
+        }
     }
 }

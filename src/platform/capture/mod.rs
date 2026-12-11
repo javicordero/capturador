@@ -199,8 +199,10 @@ pub use windows::{capture, diag_mark_external, select_region};
 
 // Backend Linux: X11 real y Wayland con límites honestos. En pruebas se
 // compila también en Windows para correr su lógica pura y la paridad.
-#[cfg(test)]
+#[cfg(any(test, target_os = "linux"))]
 mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{capture, diag_mark_external, select_region};
 
 // Doble de pruebas y backend de los hosts sin backend propio (macOS hasta F5).
 #[cfg(any(test, all(not(windows), not(target_os = "linux"))))]
