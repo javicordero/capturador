@@ -232,13 +232,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-// La fachada `platform/mod.rs` no reexporta todavía su servicio de rutas (lo
-// posee otro worker). Se comparte la misma fuente por `#[path]` para que
-// preferencias, lote e historial usen una sola política de rutas; cuando la
-// fachada lo reexporte, este módulo se sustituye por
-// `crate::platform::...` sin cambiar la lógica.
-#[path = "platform/paths.rs"]
-mod platform_paths;
+// La fachada reexporta el servicio de rutas: preferencias, lote e historial
+// comparten una sola política XDG a través del alias histórico.
+use crate::platform as platform_paths;
 
 /// Versión del esquema escrita por este motor.
 pub const CURRENT_VERSION: u32 = 1;

@@ -27,6 +27,7 @@ mod session;
 pub(crate) mod capture;
 
 pub use api::*;
+pub(crate) use paths::*;
 
 #[cfg(windows)]
 mod windows;

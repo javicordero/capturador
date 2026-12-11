@@ -38,7 +38,9 @@ pub(crate) mod x11;
 
 pub use capabilities::*;
 pub use clipboard::*;
+pub use desktop::*;
 pub use dpi::*;
+pub use folder::*;
 pub use frame::*;
 pub use hotkeys::*;
 pub use input::*;

@@ -13,10 +13,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-// Misma fuente que `platform::paths` mientras la fachada no la reexporte (la
-// posee otro worker): una sola política de rutas para el lote.
-#[path = "platform/paths.rs"]
-mod platform_paths;
+// Una sola política de rutas: la fachada reexporta el servicio de
+// `platform::paths` y el lote lo consume por el alias histórico.
+use crate::platform as platform_paths;
 
 #[derive(Clone)]
 pub struct Capture {
