@@ -170,6 +170,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 #[path = "modes.rs"]
 pub mod capture_modes;
 
+mod limits;
+
+pub(crate) use limits::check_snapshot_size;
+
 use windows_sys::Win32::Foundation::{
     COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
@@ -210,6 +214,22 @@ pub struct Region {
     pub height: u32,
     pub rgba: Vec<u8>,
 }
+
+/// Capture source. No existing contracts or variants are changed by this file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CaptureMode {
+    /// User-dragged physical-pixel region on the frozen virtual desktop.
+    Region,
+    /// User-picked visible window; `Escape` cancels.
+    Window,
+    /// Full active monitor containing the pointer (nearest if in a hole).
+    Monitor,
+    /// Full primary monitor.
+    Primary,
+    /// Full virtual desktop, including negative origins and monitor holes.
+    Desktop,
+}
+
 
 /// Freeze the virtual desktop and let the user drag a region.
 ///
@@ -2445,25 +2465,6 @@ unsafe fn overlay_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
 }
 
 // ---- modal run -------------------------------------------------------------
-
-// Four 4K monitors arranged without large holes fit. The limit covers the *bounding*
-// desktop, so very sparse arrangements fail closed instead of exhausting system memory.
-// It caps *one* snapshot/DIB: `original`, `dimmed`, the RGBA output and the DWM
-// redirection surface coexist, so the real aggregate peak is ~4× this (module docs).
-const MAX_SNAPSHOT_BYTES: usize = 128 * 1024 * 1024;
-
-fn check_snapshot_size(width: u32, height: u32) -> Result<(), String> {
-    let bytes = (width as usize)
-        .checked_mul(height as usize)
-        .and_then(|n| n.checked_mul(4))
-        .ok_or("Las dimensiones del escritorio exceden el límite de memoria")?;
-    if bytes > MAX_SNAPSHOT_BYTES {
-        return Err(format!(
-            "Escritorio virtual demasiado grande para capturarlo ({width} × {height} px)"
-        ));
-    }
-    Ok(())
-}
 
 fn select_region_impl() -> Result<Option<Region>, String> {
     // Opt-in probe; `None` (default) adds only a cached `bool` check.

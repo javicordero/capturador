@@ -97,7 +97,7 @@
 //! are preserved. Window/monitor sizes are not inferred from DPI; they come
 //! from Win32 physical-pixel rectangles.
 //!
-//! Successful output is an opaque top-down RGBA [`crate::capture::Region`]:
+//! Successful output is an opaque top-down RGBA [`super::Region`]:
 //! `width` and `height` are unscaled pixels and
 //! `rgba.len() == width * height * 4`. Source-position metadata is not part of
 //! `Region`. Screen rectangles are snapshotted once; no stability is promised
@@ -147,27 +147,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     UPDATELAYEREDWINDOWINFO, UpdateLayeredWindowIndirect,
 };
 
-/// Capture source. No existing contracts or variants are changed by this file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CaptureMode {
-    /// User-dragged physical-pixel region on the frozen virtual desktop.
-    Region,
-    /// User-picked visible window; `Escape` cancels.
-    Window,
-    /// Full active monitor containing the pointer (nearest if in a hole).
-    Monitor,
-    /// Full primary monitor.
-    Primary,
-    /// Full virtual desktop, including negative origins and monitor holes.
-    Desktop,
-}
+pub use super::CaptureMode;
 
 /// Capture one `mode`, returning `Ok(None)` only for user cancellation.
 ///
 /// On success, `Region.width` / `Region.height` are unscaled physical pixels,
 /// `Region.rgba` is opaque top-down RGBA with `width * height * 4` bytes, and
 /// no source origin is added. `Region` does not contain PNG-encoded data.
-pub fn capture(mode: CaptureMode) -> Result<Option<crate::capture::Region>, String> {
+pub fn capture(mode: CaptureMode) -> Result<Option<super::Region>, String> {
     match mode {
         CaptureMode::Region => super::select_region(),
         CaptureMode::Window => {
@@ -360,7 +347,7 @@ fn window_is_shell_class(hwnd: HWND) -> bool {
 // Screen rectangles: reuse parent GDI snapshot + conversion
 // ---------------------------------------------------------------------------
 
-fn capture_screen_rect(rect: ScreenRect) -> Result<crate::capture::Region, String> {
+fn capture_screen_rect(rect: ScreenRect) -> Result<super::Region, String> {
     let (width_i32, height_i32) = checked_output_dimensions(rect)?;
 
     let origin = super::PointI::new(rect.left, rect.top);
@@ -371,7 +358,7 @@ fn capture_screen_rect(rect: ScreenRect) -> Result<crate::capture::Region, Strin
     // crop the full frame through the parent's tested BGRX→opaque-RGBA path.
     let output_rect = super::RectI::new(0, 0, width_i32, height_i32);
     let rgba = super::crop_dib_bgra_to_rgba(&dib, output_rect)?;
-    Ok(crate::capture::Region {
+    Ok(super::Region {
         width: rect.width,
         height: rect.height,
         rgba,
