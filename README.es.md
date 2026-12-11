@@ -81,9 +81,9 @@ La interfaz está hecha con Rune. La captura y la integración con el escritorio
 
 | Plataforma | Estado | Notas |
 | --- | --- | --- |
-| Windows 10/11 (x64) | Implementado; validado parcialmente | Compilado y probado en Windows 11 (956 pruebas automatizadas). Quedan pendientes las comprobaciones manuales y Windows 10. |
+| Windows 10/11 (x64) | Implementado; validado parcialmente | Compilado y probado en Windows 11 (970 pruebas automatizadas). Quedan pendientes las comprobaciones manuales y Windows 10. |
 | macOS | En curso | Solo diseño e inicio del port; aún sin integración de captura, portapapeles, bandeja ni atajos. El binario solo avisa de que se requiere Windows; no abre interfaz. |
-| Linux | En curso | Port temprano: el shell de la app pasa el type-check para Linux y está cableado para arrancar (X11 primero); la captura de pantalla aún no está implementada. Sin validar en hardware Linux real. |
+| Linux | En curso | Backend Linux integrado: rutas XDG, servicios de escritorio, portapapeles y captura X11 pasan el type-check para Linux; la captura en Wayland declara sus límites con honestidad. Sin validar en hardware Linux real. |
 
 ## Compilar y ejecutar en Linux
 

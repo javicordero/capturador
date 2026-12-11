@@ -14,7 +14,7 @@ repórtalo con la plantilla de la sección 6.
 
 | Área | Estado | Evidencia |
 |---|---|---|
-| Suite en Windows | Verificada | `cargo test --locked`: **956 passed, 0 failed, 3 ignored** (2026-12-11). |
+| Suite en Windows | Verificada | `cargo test --locked`: **970 passed, 0 failed, 3 ignored** (2026-12-11). |
 | Type-check en Linux | Verificado | `cargo check` para `x86_64-unknown-linux-gnu` pasa en el entorno de desarrollo con shims. Es una comprobación de **tipos**: no ejecuta la app ni las pruebas. |
 | Ejecución en Linux | **Sin verificar** | Nadie del proyecto la ha ejecutado todavía en Linux. |
 | Captura de pantalla en Linux | **No implementada en este árbol** | `platform::capture` usa el backend `mock` fuera de Windows: devuelve un `Err` explícito («La captura de pantalla todavía no está disponible en esta plataforma.»), nunca una captura falsa. |
@@ -168,7 +168,7 @@ Qué se espera en Linux:
 - **No compilan los módulos Windows-only**: la captura Win32
   (`capture/windows/*`, DIB, overlay, picker), la serialización Win32 del
   portapapeles, `panel_click_diag`, `panel_frame` y `printscreen_setup`.
-- **El número de pruebas no será el de Windows** (956): no compares cifras. No
+- **El número de pruebas no será el de Windows** (970): no compares cifras. No
   hay una cifra Linux verificada todavía. Las 3 pruebas `#[ignore]` de Windows
   son sondas opt-in; en Linux la lista puede ser distinta.
 - **Si una prueba necesita un servidor X real** y no está marcada
@@ -485,7 +485,7 @@ xprop -root _NET_SUPPORTING_WM_CHECK _NET_ACTIVE_WINDOW 2>/dev/null || true
 
 ## 7. Límites honestos
 
-- **Verificado en Windows:** la suite completa (956 passed, 0 failed, 3
+- **Verificado en Windows:** la suite completa (970 passed, 0 failed, 3
   ignored), el build, el instalador y parte de la integración Win32. Las
   comprobaciones manuales de Windows siguen pendientes en su propia guía.
 - **Verificado solo por type-check en Linux:** que el crate entero compila para

@@ -13,10 +13,10 @@ sigue siendo **Windows-only en ejecución**: `src/main.rs` conserva el stub
 |---|---|---|
 | F0 · Fachada `platform` | **Completada** | `src/platform.rs` pasó a `src/platform/` (`mod.rs`, `api.rs`, `geometry.rs`, `mock.rs`, `windows/*`, `capture/`). Grep verificado: **ningún uso de `windows_sys` fuera de `src/platform/`**. |
 | F1 · Toolchain y CI | **Completada; workflow sin ejecutar** | `rust-toolchain.toml` con el canal `stable` documentado y `.github/workflows/ci.yml`: job Windows (suite + checks) y cross-check Ubuntu/macOS con `cargo check`. **No se ha ejecutado todavía en GitHub: no está verde.** |
-| F2 · Backends Linux/macOS | **En curso** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `platform` compila en todos los SO con `mock` (`main.rs` etapa 0; el stub de ejecución no-Windows sigue); `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Sin backend Linux/macOS real todavía. |
+| F2 · Backends Linux/macOS | **En curso** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `platform` compila en todos los SO con `mock` (`main.rs` etapa 0; el stub de ejecución no-Windows sigue); `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Backend Linux (L0–L6) integrado desde `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11`: rutas XDG, servicios de escritorio, portapapeles y captura X11 con Wayland honesto; type-check Linux OK. macOS sigue pendiente y la validación en Linux real no se ha hecho. |
 
 **Cifra vigente de la suite** (sustituye a las históricas de este documento):
-`cargo test --locked` → **912 passed, 0 failed, 3 ignored** (915 ejecutadas).
+`cargo test --locked` → **970 passed, 0 failed, 3 ignored** (973 ejecutadas).
 `cargo check --locked` y `cargo check --locked --tests` → 0 errores, **0 avisos**.
 La suite respalda que el comportamiento en Windows no cambió.
 
@@ -49,8 +49,9 @@ validación física de Impr Pant y la firma siguen pendientes.
 
 | Comprobación | Resultado | Origen |
 |---|---|---|
-| `cargo test --locked` | **882 passed, 0 failed, 3 ignored** | suite |
+| `cargo test --locked` | **970 passed, 0 failed, 3 ignored** | suite |
 | `cargo check --locked --tests` y `cargo check --locked` | OK (0 errores; **0 avisos**) | compilación |
+| Linux (type-check cruzado) | `cargo check --locked` y `cargo check --locked --tests --target x86_64-unknown-linux-gnu`: OK (0 errores; **0 avisos**) | shims de `cc`/`ar`; **pendiente validación en Linux real** |
 | `cargo build --release` e instalador | **release e instalador compilados** (2026-12-11); instalación/desinstalación silenciosas verificadas sin la tarea de Impr Pant; la matriz M-06 no se ejecutó | F5, DOC-M01 |
 
 Impr Pant F1–F5 está implementado en el working tree (sin commit): preferencias

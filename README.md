@@ -81,9 +81,9 @@ The interface is built with Rune. Capture and desktop integration are implemente
 
 | Platform | Status | Notes |
 | --- | --- | --- |
-| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (956 automated tests). Manual checks and Windows 10 remain pending. |
+| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (970 automated tests). Manual checks and Windows 10 remain pending. |
 | macOS | In progress | Design and early port work only; no capture, clipboard, tray or shortcut integration yet. The binary only reports that Windows is required; it opens no interface. |
-| Linux | In progress | Early port: the app shell type-checks for Linux and is wired to start (X11 first); screen capture is not implemented yet. Not validated on real Linux hardware. |
+| Linux | In progress | Linux backend integrated: XDG paths, desktop services, clipboard and X11 capture type-check for Linux; Wayland capture reports its limits honestly. Not validated on real Linux hardware. |
 
 ## Building and running on Linux
 
