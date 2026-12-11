@@ -254,18 +254,22 @@ impl State {
         if self.printscreen_reconciled {
             return;
         }
-        if !crate::platform::capabilities().printscreen_setup {
-            self.printscreen_reconciled = true;
-            return;
-        }
         // Screenshot/demo runs are synthetic states: they must not change the
         // user's real Windows settings.
         if std::env::var_os("CAPTURADOR_DEMO").is_some() {
             return;
         }
+        // Headless states have no window: nothing is decided nor written, so
+        // the flag stays false (the test asserts exactly that).
         let Some(panel) = self.handle.clone() else {
             return;
         };
+        // Hosts without the Win32 Print Screen service (Linux) have nothing to
+        // reconcile; with a real window this is settled for good.
+        if !crate::platform::capabilities().printscreen_setup {
+            self.printscreen_reconciled = true;
+            return;
+        }
         self.printscreen_reconciled = true;
         let capture_uses_printscreen = self.preferences.hotkeys.capture_uses_printscreen();
         let mirror = mirror_for_migration(&self.preferences);
