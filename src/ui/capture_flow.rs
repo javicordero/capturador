@@ -230,6 +230,9 @@ impl State {
             CaptureMode::Region => {
                 crate::i18n::tr(self.preferences.language, "message.capture_region")
             }
+            CaptureMode::Scroll => {
+                crate::i18n::tr(self.preferences.language, "panel.mode.scroll_help")
+            }
             CaptureMode::Window => {
                 crate::i18n::tr(self.preferences.language, "message.capture_window")
             }

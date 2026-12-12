@@ -258,76 +258,85 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
     // Fila secundaria: modos o combinación, nunca dominante.
     match s.panel_secondary() {
         Some(crate::ui::PanelSecondary::Modes) => {
-            card = card.child(
-                row()
-                    .w_full()
-                    .gap(metrics.px(5.0))
-                    .child(chip(
-                        &palette,
-                        &metrics,
-                        &icons::GRID,
-                        i18n::tr(lang, "mode.region"),
-                        tr_or(
-                            lang,
-                            KEY_MODE_REGION_HELP,
-                            "Región: recuadro libre sobre el escritorio.",
-                        ),
-                        true,
-                        |s, _| s.capture_mode(CaptureMode::Region),
-                    ))
-                    .child(chip(
-                        &palette,
-                        &metrics,
-                        &icons::WINDOW,
-                        i18n::tr(lang, "mode.window"),
-                        tr_or(
-                            lang,
-                            KEY_MODE_WINDOW_HELP,
-                            "Ventana: elige la ventana visible que quieres capturar.",
-                        ),
-                        false,
-                        |s, _| s.capture_mode(CaptureMode::Window),
-                    ))
-                    .child(chip(
-                        &palette,
-                        &metrics,
-                        &icons::MONITOR,
-                        i18n::tr(lang, "mode.monitor"),
-                        tr_or(
-                            lang,
-                            KEY_MODE_MONITOR_HELP,
-                            "Monitor: captura el monitor bajo el puntero.",
-                        ),
-                        false,
-                        |s, _| s.capture_mode(CaptureMode::Monitor),
-                    ))
-                    .child(chip(
-                        &palette,
-                        &metrics,
-                        &icons::DISPLAY,
-                        i18n::tr(lang, "mode.primary"),
-                        tr_or(
-                            lang,
-                            KEY_MODE_PRIMARY_HELP,
-                            "Principal: captura el monitor principal.",
-                        ),
-                        false,
-                        |s, _| s.capture_mode(CaptureMode::Primary),
-                    ))
-                    .child(chip(
-                        &palette,
-                        &metrics,
-                        &icons::DESKTOP,
-                        i18n::tr(lang, "mode.desktop"),
-                        tr_or(
-                            lang,
-                            KEY_MODE_DESKTOP_HELP,
-                            "Escritorio: captura todos los monitores juntos.",
-                        ),
-                        false,
-                        |s, _| s.capture_mode(CaptureMode::Desktop),
-                    )),
-            );
+            let modes = row()
+                .w_full()
+                .gap(metrics.px(5.0))
+                .child(chip(
+                    &palette,
+                    &metrics,
+                    &icons::GRID,
+                    i18n::tr(lang, "mode.region"),
+                    tr_or(
+                        lang,
+                        KEY_MODE_REGION_HELP,
+                        "Región: recuadro libre sobre el escritorio.",
+                    ),
+                    true,
+                    |s, _| s.capture_mode(CaptureMode::Region),
+                ))
+                .child(chip(
+                    &palette,
+                    &metrics,
+                    &icons::WINDOW,
+                    i18n::tr(lang, "mode.window"),
+                    tr_or(
+                        lang,
+                        KEY_MODE_WINDOW_HELP,
+                        "Ventana: elige la ventana visible que quieres capturar.",
+                    ),
+                    false,
+                    |s, _| s.capture_mode(CaptureMode::Window),
+                ))
+                .child(chip(
+                    &palette,
+                    &metrics,
+                    &icons::MONITOR,
+                    i18n::tr(lang, "mode.monitor"),
+                    tr_or(
+                        lang,
+                        KEY_MODE_MONITOR_HELP,
+                        "Monitor: captura el monitor bajo el puntero.",
+                    ),
+                    false,
+                    |s, _| s.capture_mode(CaptureMode::Monitor),
+                ))
+                .child(chip(
+                    &palette,
+                    &metrics,
+                    &icons::DISPLAY,
+                    i18n::tr(lang, "mode.primary"),
+                    tr_or(
+                        lang,
+                        KEY_MODE_PRIMARY_HELP,
+                        "Principal: captura el monitor principal.",
+                    ),
+                    false,
+                    |s, _| s.capture_mode(CaptureMode::Primary),
+                ))
+                .child(chip(
+                    &palette,
+                    &metrics,
+                    &icons::DESKTOP,
+                    i18n::tr(lang, "mode.desktop"),
+                    tr_or(
+                        lang,
+                        KEY_MODE_DESKTOP_HELP,
+                        "Escritorio: captura todos los monitores juntos.",
+                    ),
+                    false,
+                    |s, _| s.capture_mode(CaptureMode::Desktop),
+                ));
+            #[cfg(windows)]
+            let modes = modes.child(chip(
+                &palette,
+                &metrics,
+                &icons::CHEVRON_DOWN,
+                i18n::tr(lang, "mode.scroll"),
+                i18n::tr(lang, "panel.mode.scroll_help"),
+                false,
+                |s, _| s.capture_mode(CaptureMode::Scroll),
+            ));
+            card = card.child(modes);
         }
         Some(crate::ui::PanelSecondary::Combine) => {
             card = card.child(

@@ -90,6 +90,7 @@ pub use super::super::CaptureMode;
 pub fn capture(mode: CaptureMode) -> Result<Option<super::super::Region>, String> {
     match mode {
         CaptureMode::Region => super::super::select_region(),
+        CaptureMode::Scroll => super::live_capture(),
         CaptureMode::Window => {
             // Hard requirement, exactly as region capture: physical-pixel
             // geometry. `Err` (fail closed) instead of a DPI-virtualised
@@ -399,15 +400,17 @@ mod tests {
     use super::super::{Dib, bitmap_info};
 
     #[test]
-    fn contract_variants_are_exactly_the_five_requested_modes() {
+    fn contract_includes_scroll_capture() {
         let modes = [
             CaptureMode::Region,
             CaptureMode::Window,
+            CaptureMode::Scroll,
             CaptureMode::Monitor,
             CaptureMode::Primary,
             CaptureMode::Desktop,
         ];
-        assert_eq!(modes.len(), 5);
+        assert_eq!(modes.len(), 6);
+        assert!(modes.contains(&CaptureMode::Scroll));
         assert!(modes.contains(&CaptureMode::Region));
         assert!(modes.contains(&CaptureMode::Window));
         assert!(modes.contains(&CaptureMode::Monitor));

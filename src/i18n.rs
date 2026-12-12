@@ -668,6 +668,11 @@ pub const LABELS: &[Label] = &[
         en: "Region",
     },
     Label {
+        key: "mode.scroll",
+        es: "Scroll",
+        en: "Scroll",
+    },
+    Label {
         key: "mode.window",
         es: "Ventana",
         en: "Window",
@@ -756,6 +761,11 @@ pub const LABELS: &[Label] = &[
         key: "panel.mode.region_help",
         es: "Región: recuadro libre sobre el escritorio.",
         en: "Region: free selection over the desktop.",
+    },
+    Label {
+        key: "panel.mode.scroll_help",
+        es: "Mantén pulsado el botón izquierdo sobre la ventana, baja con la rueda y suelta para capturar. Esc cancela.",
+        en: "Hold the left mouse button over the window, scroll down and release to capture. Esc cancels.",
     },
     Label {
         key: "panel.mode.window_help",

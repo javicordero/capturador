@@ -253,6 +253,8 @@ pub enum CaptureMode {
     Region,
     /// User-picked visible window; `Escape` cancels.
     Window,
+    /// Ventana desplazable: mantener pulsado, girar la rueda y soltar.
+    Scroll,
     /// Full active monitor containing the pointer (nearest if in a hole).
     Monitor,
     /// Full primary monitor.

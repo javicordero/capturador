@@ -518,6 +518,7 @@ pub fn capture(mode: CaptureMode) -> Result<Option<Region>, String> {
     let x = X11::open()?;
     let root = x.root_rect();
     let rect = match mode {
+        CaptureMode::Scroll => return super::live_capture(),
         CaptureMode::Window => {
             let Some(window) = x.pick_window()? else {
                 return Err("No hay ninguna ventana bajo el cursor".to_string());
