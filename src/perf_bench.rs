@@ -439,7 +439,7 @@ fn synthetic_bgra(width: u32, height: u32, seed: u32) -> Vec<u8> {
 /// región 1920x1080), que son el trabajo por píxel real de la captura de
 /// región (PERF-INV #4). No se abre el overlay ni se captura el escritorio:
 /// eso exige interacción del usuario. Los bytes del pipeline (2 DIBs,
-/// PaintBuffer y superficie DWM) se imprimen calculados, no medidos.
+/// PaintBuffer) son teóricos. La sonda GDI aislada mide el proceso sin DWM.
 #[test]
 #[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
 fn overlay_pixels_1080p_4k() {
@@ -477,12 +477,10 @@ fn overlay_pixels_1080p_4k() {
         );
 
         println!(
-            "[perf_bench] overlay/{label} buffers teóricos: original {} B + atenuado {} B + PaintBuffer {} B + superficie DWM {} B = {} B (5x), más recorte {} B",
+            "[perf_bench] overlay/{label} buffers teóricos: original {} B + atenuado {} B + PaintBuffer hasta {} B; recorte {} B (DWM excluido)",
             frame_bytes,
             frame_bytes,
             frame_bytes,
-            frame_bytes,
-            frame_bytes * 5,
             cropped.len() as u64
         );
     }
@@ -551,6 +549,11 @@ fn long_capture_png_peak() {
     }
     .unwrap();
     let elapsed = started.elapsed();
+    println!("[png-probe] {mode} {elapsed:?} peak={}", peak_working_set());
+}
+
+#[cfg(windows)]
+pub(crate) fn peak_working_set() -> u64 {
     let peak = std::process::Command::new("powershell.exe")
         .args([
             "-NoProfile",
@@ -560,10 +563,95 @@ fn long_capture_png_peak() {
         .output()
         .unwrap();
     assert!(peak.status.success());
-    let bytes = String::from_utf8(peak.stdout)
+    String::from_utf8(peak.stdout)
         .unwrap()
         .trim()
         .parse::<u64>()
-        .unwrap();
-    println!("[png-probe] {mode} {elapsed:?} peak={bytes}");
+        .unwrap()
+}
+
+/// Generar el PNG en el padre evita cargar el pico de preparación a cada
+/// consumidor. Un proceso nuevo por caso: PeakWorkingSet64 nunca se reinicia.
+#[cfg(windows)]
+#[test]
+#[ignore = "sonda aislada de memoria de consumidores de imágenes 4K"]
+fn image_consumers_peak_4k() {
+    const CASE: &str = "CAPTURADOR_PERF_IMAGE_CASE";
+    if let Ok(case) = std::env::var(CASE) {
+        let paths: Vec<_> = (0..5)
+            .map(|id| PathBuf::from(format!("frame-{id}.png")))
+            .collect();
+        let before = peak_working_set();
+        match case.as_str() {
+            "pin" => {
+                let cache = PreviewCache::shared(MAX_DECODED_PREVIEWS);
+                let pin = PinContent::from_png(&paths[0], &cache).unwrap();
+                assert_eq!(pin.original_size(), (3840, 2160));
+                std::hint::black_box(pin.image().unwrap());
+            }
+            "thumbs" => {
+                let mut thumbs = crate::panel_thumbs::Thumbs::new();
+                thumbs.sync(
+                    paths
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, p)| (i as u64 + 1, p)),
+                    2.0,
+                );
+                for id in 1..=5 {
+                    thumbs.get(id).unwrap().wait().unwrap();
+                }
+                println!("[memory] thumbs decoded={}", thumbs.bytes());
+            }
+            "combine" => {
+                let combined = combine_from_paths(
+                    &paths[..4],
+                    CombineLayout::Grid { columns: 2 },
+                    &MemoryLimits::default(),
+                )
+                .unwrap();
+                assert_eq!(combined.dimensions(), (7680, 4320));
+                crate::platform::capture::encode_pixels(
+                    std::io::sink(),
+                    combined.into_raw().into(),
+                    7680,
+                    4320,
+                )
+                .unwrap();
+            }
+            _ => panic!("caso de memoria desconocido"),
+        }
+        println!(
+            "[memory] {case} before={before} peak={}",
+            peak_working_set()
+        );
+        return;
+    }
+    let dir = TempDir::new("memory");
+    let image = synthetic_rgba(3840, 2160, 7);
+    let png = encode_png(image.as_raw(), 3840, 2160);
+    for id in 0..5 {
+        fs::write(dir.join(&format!("frame-{id}.png")), &png).unwrap();
+    }
+    for case in ["pin", "thumbs", "combine"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "perf_bench::image_consumers_peak_4k",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CASE, case)
+            .current_dir(&dir.path)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("peak="),
+            "{stdout} {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        print!("{stdout}");
+    }
 }

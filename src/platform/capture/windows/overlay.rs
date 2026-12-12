@@ -1746,7 +1746,18 @@ mod tests {
     /// original inside the selection, the border and the label band. No window.
     #[test]
     fn paint_composes_selection_and_label_into_a_memory_dc() {
-        let (w, h) = (120u32, 80u32);
+        check_memory_paint(120, 80);
+    }
+
+    #[test]
+    #[ignore = "sonda GDI 4K en proceso aislado, sin capturar el escritorio"]
+    fn overlay_paint_peak_4k() {
+        let before = crate::perf_bench::peak_working_set();
+        check_memory_paint(3840, 2160);
+        println!("[memory] overlay before={before} peak={}", crate::perf_bench::peak_working_set());
+    }
+
+    fn check_memory_paint(w: u32, h: u32) {
         let original = Dib::new_blank(null_mut(), w, h).expect("original");
         let dimmed = Dib::new_blank(null_mut(), w, h).expect("dimmed");
         let target = Dib::new_blank(null_mut(), w, h).expect("target");
@@ -1804,8 +1815,9 @@ mod tests {
         };
         // SAFETY: the target DC is a live `w×h` DIB; the context holds real GDI
         // objects for the call; `dirty` covers the whole client.
-        assert!(unsafe { paint_dirty(target.dc(), &mut ctx, r(0, 0, w as i32, h as i32)) });
+        assert!(unsafe { paint(target.dc(), &mut ctx, r(0, 0, w as i32, h as i32)) });
 
+        unsafe { GdiFlush() };
         let at = |x: u32, y: u32| -> [u8; 4] {
             // SAFETY: `target` owns `w*h*4` readable bytes for its lifetime.
             let bytes = unsafe {
