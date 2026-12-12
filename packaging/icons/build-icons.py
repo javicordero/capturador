@@ -12,7 +12,9 @@ Salidas:
   - packaging/linux/icons/capturador.svg      (misma cuadrícula, rects)
   - src/assets/tray-{16,24,32}.png            (bandeja, embebidos con include_bytes!)
   - src/assets/app-icon-256.png               (icono de ventana, rune::set_app_icon)
-  - docs/assets/capturador-header.png         (placa de presentación para el README;
+  - docs/assets/capturador-header-light.png   (cabecera del README en tema claro:
+                                              glifo sin placa)
+  - docs/assets/capturador-header-dark.png    (tema oscuro: glifo sobre placa neutra;
                                               solo fondo, el glifo no se retoca)
 
 Uso: python packaging/icons/build-icons.py
@@ -46,7 +48,8 @@ APP_ICON_SIZE = 256
 # perdería sobre el fondo oscuro de GitHub. Se presenta sobre una placa neutra
 # del propio fondo claro del panel (#FCFBF8, src/panel_theme.rs) sin retocar
 # ningún píxel del dibujo: solo se escala con vecino más próximo y se centra.
-HEADER = REPO / "docs" / "assets" / "capturador-header.png"
+HEADER_LIGHT = REPO / "docs" / "assets" / "capturador-header-light.png"
+HEADER_DARK = REPO / "docs" / "assets" / "capturador-header-dark.png"
 HEADER_SIZE = 256
 HEADER_RADIUS = 48
 HEADER_ICON_SCALE = 6
@@ -90,14 +93,20 @@ def square(image: Image.Image, size: int) -> Image.Image:
     return canvas
 
 
-def header(image: Image.Image) -> Image.Image:
-    """Icono oficial centrado sobre la placa neutra de la cabecera."""
+def header(image: Image.Image, plate: bool) -> Image.Image:
+    """Icono oficial centrado, con placa neutra opcional, para la cabecera.
+
+    Sin placa sirve para el tema claro de GitHub, donde el glifo oscuro ya
+    contrasta sobre blanco. Con placa, para el oscuro: el cuerpo del glifo se
+    perdería sobre #0D1117. La placa no retoca el dibujo.
+    """
     canvas = Image.new("RGBA", (HEADER_SIZE, HEADER_SIZE), (0, 0, 0, 0))
-    ImageDraw.Draw(canvas).rounded_rectangle(
-        (0, 0, HEADER_SIZE - 1, HEADER_SIZE - 1),
-        radius=HEADER_RADIUS,
-        fill=HEADER_PLATE,
-    )
+    if plate:
+        ImageDraw.Draw(canvas).rounded_rectangle(
+            (0, 0, HEADER_SIZE - 1, HEADER_SIZE - 1),
+            radius=HEADER_RADIUS,
+            fill=HEADER_PLATE,
+        )
     scaled = image.resize(
         (image.width * HEADER_ICON_SCALE, image.height * HEADER_ICON_SCALE),
         Image.Resampling.NEAREST,
@@ -213,7 +222,8 @@ def main() -> None:
         ASSETS / "app-icon-256.png", png_bytes(square(source, APP_ICON_SIZE))
     )
 
-    changed += write(HEADER, png_bytes(header(source)))
+    changed += write(HEADER_LIGHT, png_bytes(header(source, plate=False)))
+    changed += write(HEADER_DARK, png_bytes(header(source, plate=True)))
 
     print(f"{changed} archivo(s) actualizados; el resto ya estaban al día")
 

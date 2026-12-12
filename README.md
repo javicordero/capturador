@@ -1,7 +1,7 @@
 <div align="center">
 
-<!-- El glifo oficial no se recolorea: la imagen de cabecera solo añade una placa de presentación clara para que se lea también sobre fondos oscuros. -->
-<h1><img src="docs/assets/capturador-header.png" alt="Capturador icon" width="64" align="middle"> Capturador</h1>
+<!-- El glifo oficial no se recolorea: en tema oscuro se sirve sobre una placa de presentación clara; en tema claro, sin placa. -->
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/capturador-header-dark.png"><img src="docs/assets/capturador-header-light.png" alt="Capturador icon" width="64" align="middle"></picture> Capturador</h1>
 
 <p><strong>Capture more. Save when you're ready.</strong></p>
 
