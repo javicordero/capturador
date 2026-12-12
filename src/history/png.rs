@@ -7,7 +7,8 @@ use std::{
 };
 
 use super::layout::{check_not_reparse_point, has_reparse_point};
-use crate::png::{Crc32, PNG_HEADER_LEN};
+use crate::png::PNG_HEADER_LEN;
+use crc32fast::Hasher as Crc32;
 
 pub(super) use crate::png::{
     PNG_SIGNATURE, PngHeader, crc32, parse_png_header, verify_png_container,
@@ -156,7 +157,7 @@ pub(super) fn verify_png_file(path: &Path) -> Result<PngInfo, PngFileFailure> {
         file.read_exact(&mut crc_bytes)
             .map_err(|error| PngFileFailure::Read(error.to_string()))?;
         file_crc.update(&crc_bytes);
-        if chunk_crc.finish() != u32::from_be_bytes(crc_bytes) {
+        if chunk_crc.finalize() != u32::from_be_bytes(crc_bytes) {
             let kind = String::from_utf8_lossy(&chunk[4..8]).into_owned();
             return Err(PngFileFailure::Corrupt(format!(
                 "PNG chunk {kind:?} has invalid CRC"
@@ -177,7 +178,7 @@ pub(super) fn verify_png_file(path: &Path) -> Result<PngInfo, PngFileFailure> {
         width: header.width,
         height: header.height,
         bytes: len,
-        checksum: format!("{:08x}", file_crc.finish()),
+        checksum: format!("{:08x}", file_crc.finalize()),
     })
 }
 

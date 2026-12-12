@@ -9,6 +9,7 @@ repository = "https://github.com/javicordero/capturador"
 hot = ["rune/hot"]
 
 [dependencies]
+crc32fast = "1.5"
 rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac", features = ["native-file-dialog"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 

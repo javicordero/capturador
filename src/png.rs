@@ -112,55 +112,8 @@ pub(crate) fn verify_png_container(raw: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Tabla CRC-32 (IEEE 802.3, reflected, polynomial `0xEDB88320`).
-const CRC32_TABLE: [u32; 256] = {
-    let mut table = [0_u32; 256];
-    let mut index = 0;
-    while index < 256 {
-        let mut value = index as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            value = if value & 1 != 0 {
-                0xEDB8_8320 ^ (value >> 1)
-            } else {
-                value >> 1
-            };
-            bit += 1;
-        }
-        table[index] = value;
-        index += 1;
-    }
-    table
-};
-
-/// CRC-32 incremental para verificar archivos en bloques sin cargarlos enteros.
-pub(crate) struct Crc32(u32);
-
-impl Crc32 {
-    pub(crate) fn new() -> Self {
-        Self(u32::MAX)
-    }
-
-    pub(crate) fn update(&mut self, bytes: &[u8]) {
-        let mut crc = self.0;
-        for byte in bytes {
-            let index = ((crc ^ u32::from(*byte)) & 0xff) as usize;
-            crc = CRC32_TABLE[index] ^ (crc >> 8);
-        }
-        self.0 = crc;
-    }
-
-    pub(crate) fn finish(&self) -> u32 {
-        !self.0
-    }
-}
-
-/// CRC-32 (IEEE 802.3, reflected, polynomial `0xEDB88320`).
-pub(crate) fn crc32(bytes: &[u8]) -> u32 {
-    let mut crc = Crc32::new();
-    crc.update(bytes);
-    crc.finish()
-}
+// CRC-32 IEEE: mismo formato que los sidecars, con aceleración según la CPU.
+pub(crate) use crc32fast::hash as crc32;
 
 #[cfg(test)]
 mod tests {

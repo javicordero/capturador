@@ -117,7 +117,7 @@ impl Drop for TempDir {
 ///    PNG con límites y construir la salida 3840x4320).
 /// 2. `encode`: `encode_capture_png` sobre la salida combinada (RGB8 opaco).
 /// 3. `import_png`: `Store::import_png` del PNG codificado (validación
-///    decodificando el PNG, escritura y `sync_all`).
+///    estructural con CRC, escritura y `sync_all`).
 ///
 /// Qué NO mide: `busy`, mensajes, `Batch::adopt`, `sync_hud`/`sync_gallery` ni
 /// el bloqueo del hilo de UI; esos pasos no tocan píxeles o dependen de Rune.
@@ -160,7 +160,7 @@ fn combine_pipeline_8x1080p() {
             let started = Instant::now();
             let capture = store.import_png(&png).expect("importar PNG combinado");
             let import = started.elapsed();
-            report_ms("combine/import_png (decodifica + escribe + fsync)", import);
+            report_ms("combine/import_png (CRC + escribe + fsync)", import);
             total += import;
             assert_eq!(capture.dimensions, (WIDTH * 2, HEIGHT * 4));
         }
@@ -560,7 +560,7 @@ fn compositor_flush() {
 
 /// Importación de un PNG 4K al historial.
 ///
-/// `History::import_png` decodifica el PNG entero solo para validarlo, además
+/// `History::import_png` verifica el contenedor y los CRC, además
 /// de copiarlo, hacer fsync y reescribir el índice (PERF-A2 A2-17/A2-18). Se
 /// usa un historial y un PNG sintéticos bajo un directorio temporal.
 #[test]
@@ -577,7 +577,7 @@ fn history_import_4k() {
     let started = Instant::now();
     history.import_png(&source).expect("importar PNG 4K");
     report_ms_bytes(
-        "history/import 4K (decode de validación + copia + fsync + índice)",
+        "history/import 4K (validación CRC + copia + fsync + índice)",
         started.elapsed(),
         png.len() as u64,
     );
