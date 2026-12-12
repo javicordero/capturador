@@ -35,7 +35,7 @@ usuario (sección 7).
 | Suite en Windows | Verificada | `cargo test --locked`: **971 passed, 0 failed, 3 ignored** (2026-12-11). |
 | Suite en Linux (WSL2) | Verificada | `cargo test --locked` en WSL2 real (Arch): **907 passed, 0 failed, 0 ignored** (2026-12-11). La diferencia con Windows viene de los módulos Windows-only. |
 | Arranque en Linux | Verificado en WSLg (X11) | El binario del `.deb` arranca y se mantiene vivo con `WAYLAND_DISPLAY=` en WSLg; la interacción real sigue pendiente. |
-| Captura de pantalla en Linux | **Implementada en X11; sin validar** | Captura X11 completa en `src/platform/linux/x11` (región con overlay propio, ventana EWMH, monitor RandR, principal y escritorio). En Wayland no hay captura aún: se declaran los límites y el portal queda pendiente. Ningún modo se ha probado en Linux real. |
+| Captura de pantalla en Linux | **X11 y portal Wayland en validación** | Captura X11 completa en `src/platform/capture/linux/x11.rs` (región con overlay propio, ventana EWMH, monitor RandR, principal y escritorio). En Wayland se usa Screenshot (§4.3). |
 | Autoarranque XDG | **Implementado; sin validar** | El arranque Linux escribe/borra el `.desktop` en `~/.config/autostart` (XDG). Sin probar en una sesión real. |
 | Rutas de datos (preferencias, lote, historial) | **Integrado; sin validar** | Preferencias, lote, historial y selector de carpeta usan las rutas XDG (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`) en Linux. Sin probar en Linux real. |
 | Panel, Ajustes, bandeja, diálogos, atajos, portapapeles, instancia única | Implementados sobre Rune en el backend Linux | Compilan y el binario arranca en WSLg (X11); la interacción (bandeja, atajos, portapapeles) **sigue sin validar**. |
@@ -45,7 +45,7 @@ Leyenda útil para el resto de la guía:
 - **Probable hoy:** la UI y los servicios que ya existen por Rune (sección 4.1).
 - **Captura X11:** implementada pero nunca probada en Linux real; si falla,
   es información útil, no una sorpresa (sección 4.2).
-- **Wayland:** la app declara límites honestos; el portal sigue pendiente
+- **Wayland:** la app solicita la captura mediante el portal Screenshot
   (sección 4.3).
 
 ## 2. Requisitos
@@ -90,7 +90,7 @@ Qué es seguro y qué hay que ajustar:
 | `git` | Dependencia Git de Rune. | **Confirmado** (lo pide el README). |
 | `libxkbcommon-dev`, `libwayland-dev` | Cabeceras para compilar; en runtime Rune carga `libxkbcommon.so.0` y `libwayland-client.so.0` con `dlopen`. | **Confirmado por CI de Rune** (los instala para sus pruebas). |
 | `libvulkan1`, `mesa-vulkan-drivers` | Vulkan; lavapipe para render software/headless. | **Confirmado por CI de Rune**. |
-| `xdg-desktop-portal` + backend | FileChooser (guardado) y GlobalShortcuts (Wayland). | **Confirmado por el informe de Rune**. |
+| `xdg-desktop-portal` + backend | Screenshot (captura), FileChooser (guardado) y GlobalShortcuts (Wayland). | **Confirmado por el informe de Rune**. |
 | `zenity` (o `kdialog`) | `MessageDialog` del sistema (avisos, error de instancia única). | **Confirmado por el informe de Rune**. |
 | `libdbus-1-dev` | D-Bus de sesión para bandeja SNI, portal, tema. | **Probar y ajustar**: zbus es Rust puro; puede no ser necesaria para compilar, pero esta guía la instala por si un build script la pide. |
 | `libfontconfig1-dev` | Fuentes del sistema. | **Probar y ajustar**: instálala si el enlace o un build script la pide. |
@@ -98,7 +98,16 @@ Qué es seguro y qué hay que ajustar:
 | `xvfb` | Servidor X virtual para pruebas de ventana X11. | **Solo pruebas**. |
 | `dbus-x11` | `dbus-launch` y utilidades X11 de D-Bus para pruebas aisladas (`dbus-run-session` viene con `dbus`). | **Solo pruebas**. |
 
-En runtime hacen falta además un servidor X11 (o XWayland), D-Bus de sesión,
+En Wayland, GTK por sí solo no implementa Screenshot. Comprueba el backend
+que corresponde a la sesión: `xdg-desktop-portal-kde` (Plasma),
+`xdg-desktop-portal-gnome` (GNOME) o `xdg-desktop-portal-wlr` (Sway).
+Los nombres de paquetes pueden variar. Comprueba la interfaz activa:
+
+```bash
+busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Screenshot
+```
+
+Para la integración completa hacen falta además D-Bus de sesión,
 un host de bandeja StatusNotifier (KDE, waybar, XFCE, la mayoría de barras;
 GNOME necesita una extensión) y, para overlays Wayland de pleno derecho, un
 compositor con `zwlr_layer_shell_v1` (GNOME no lo trae).
@@ -245,8 +254,7 @@ Qué debe verse (o intentarse), con el backend Linux actual:
 - **Instancia única**: una segunda ejecución debe mostrar «Capturador ya está
   abierto.» (o escribirlo en stderr si no hay `zenity`/`kdialog`).
 - **Captura**: en X11 debe abrir el overlay y capturar los cinco modos; nunca
-  debe fingir una captura. En Wayland se espera un mensaje honesto de límites,
-  no un overlay vacío (sección 4.3).
+  debe fingir una captura. En Wayland se espera el portal Screenshot (sección 4.3).
 - **Autoarranque XDG**: activar debe escribir un `.desktop` en
   `~/.config/autostart` y desactivar debe borrarlo. Sin probar en una sesión
   real.
@@ -287,14 +295,17 @@ lo que hay que validar; sirve también para saber qué anotar en un informe:
 En una sesión Wayland la app puede arrancar, pero el escritorio manda y varias
 cosas están degradadas o no existen:
 
-- **Sin captura nativa**: la captura X11 no aplica. El plan es usar el portal
-  `org.freedesktop.portal.Screenshot`; sin portal no habrá captura y la app
-  debe declararlo.
+- **Captura por portal**: comprueba que el backend de tu escritorio ofrece
+  `org.freedesktop.portal.Screenshot`. Región pide el selector interactivo;
+  las opciones dependen del escritorio. Escritorio pide una captura completa.
+  En ambos casos puede haber un diálogo de permisos. Si falta el portal se
+  muestra el error. La aplicación conserva el archivo que proporciona el
+  portal: puede estar en Imágenes y no ser temporal.
 - **Sin lista de ventanas**: no se puede hacer el selector de ventana; el modo
   ventana debe dar un error honesto.
 - **Sin exclusión de captura**: ni ventana normal ni overlay.
-- **Sin observación global del puntero**: el modo «monitor bajo el puntero» usa
-  la última salida conocida o la ventana enfocada, no la posición real.
+- **Monitor y Principal**: solicitan el selector interactivo. El portal no
+  permite indicar una salida concreta ni garantiza un recorte.
 - **Sin posicionamiento de toplevel**: el compositor coloca el panel y el HUD;
   los hints de panel se ignoran. Los overlays solo funcionan de pleno derecho
   con layer-shell (GNOME no lo trae; puede caer a XWayland o a un toplevel
@@ -303,6 +314,17 @@ cosas están degradadas o no existen:
   permiso y no garantiza tu combinación preferida. `PermissionDenied` no es lo
   mismo que `Conflict`.
 - **Bandeja**: solo aparece si hay host SNI.
+
+Para probar solo el flujo de región ejecuta
+`cargo test --locked portal_region -- --ignored` y acepta una selección.
+La prueba comprueba los píxeles recibidos sin añadirlos al historial.
+
+Validación del 2026-12-12: un portal de prueba en D-Bus aislado emitió
+`Response` antes de devolver el identificador de solicitud. Se recibió y
+decodificó el PNG con espacios en la ruta. Sin bus de sesión se obtuvo un
+error explícito. En Plasma se registró la solicitud real, pero venció el
+plazo de tres minutos sin confirmación. Falta validar la selección y el
+guardado en Plasma, GNOME y Sway.
 
 ### 4.4 Impr Pant en Linux
 
@@ -314,8 +336,7 @@ escritorio ya tiene ocupada la combinación.
 
 ## 5. Checklist manual (ordenado por riesgo)
 
-Marca cada punto como **pasa**, **falla** o **pendiente**. Un punto pendiente
-porque el portal de Wayland aún no está conectado no es un fallo.
+Marca cada punto como **pasa**, **falla** o **pendiente**.
 
 ### 5.1 Arranque
 
@@ -345,8 +366,8 @@ porque el portal de Wayland aún no está conectado no es un fallo.
 - [ ] Arrastre invertido (derecha→izquierda, abajo→arriba) y salida del borde:
       se normaliza y se recorta al escritorio.
 - [ ] `Esc` cancela; clic sin arrastre cancela; no queda overlay huérfano.
-- [ ] En Wayland: si se muestra el mensaje honesto de límites, anótalo como
-      pendiente (el portal no está conectado).
+- [ ] En Wayland: comprobar Región, cancelación sin añadir al lote, captura de
+      escritorio, guardado y error explícito al pedir Ventana.
 
 ### 5.4 Captura de ventana (EWMH)
 
@@ -663,7 +684,7 @@ borra `~/.local/bin/capturador` y lo que `install.sh` copió bajo el prefijo
 - [ ] El menú de aplicaciones muestra «Capturador» (búscalo por ese nombre).
 - [ ] El icono aparece en el menú y en la ventana (hoy es provisional).
 - [ ] Lanzar desde el menú abre el panel o Ajustes sin error.
-- [ ] Una captura X11 funciona; en Wayland se muestra el mensaje de límites.
+- [ ] Una captura X11 funciona; en Wayland se recibe una imagen del portal.
 - [ ] Atajos, bandeja y portapapeles responden.
 - [ ] Preferencias, lote e historial se guardan en las rutas XDG.
 - [ ] Desinstalar elimina la entrada del menú y el binario, sin restos.

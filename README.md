@@ -128,12 +128,12 @@ Linux build requirements and the packaging scripts (no Linux packages are publis
 
 ## Platform support
 
-The interface is built with Rune. Capture and desktop integration are implemented per platform. Windows is the only supported platform today; Linux is implemented but still being validated, and macOS is not supported. On macOS the binary does not open an interface yet. On Linux the shell starts with the real backend (X11 capture; Wayland reports its limits), but nothing has been validated on real Linux hardware.
+The interface is built with Rune. Capture and desktop integration are implemented per platform. Windows is the only supported platform today; Linux is implemented but still being validated, and macOS is not supported. On macOS the binary does not open an interface yet. Linux uses native X11 capture or the Wayland screenshot portal.
 
 | Platform | Status | Notes |
 | --- | --- | --- |
 | Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (the full suite runs in CI; see `docs/pruebas.md`). Manual checks and Windows 10 remain pending. |
-| Linux | In validation | Linux backend integrated: XDG paths, desktop services, clipboard and X11 capture (region, window, monitor, primary, desktop); on Wayland capture reports its limits (portal pending). `cargo check` for Linux passes with 0 warnings, but the app has not been run on real Linux hardware. Package scripts exist; no Linux packages are published. |
+| Linux | In validation | Linux backend integrated: XDG paths, desktop services, clipboard and X11 capture (region, window, monitor, primary, desktop); Wayland capture through the Screenshot portal. Package scripts exist; no Linux packages are published. |
 | macOS | Not supported | The backend is still a stub: the binary only reports that Windows is required and opens no interface. |
 
 ## Building and running on Linux
@@ -146,7 +146,13 @@ sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev \
   xdg-desktop-portal xdg-desktop-portal-gtk zenity xvfb dbus-x11
 ```
 
-Then, preferably in an X11 session:
+On Wayland, also check the backend for your desktop: `xdg-desktop-portal-gnome` (GNOME), `xdg-desktop-portal-kde` (Plasma) or `xdg-desktop-portal-wlr` (Sway). The GTK backend alone does not provide Screenshot. Check the active session with:
+
+```bash
+busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Screenshot
+```
+
+Then build and run:
 
 ```bash
 cargo build --locked
@@ -154,7 +160,9 @@ cargo test --locked
 cargo run --locked
 ```
 
-The Linux backend is integrated: X11 capture covers region, window, monitor under the cursor, primary monitor and the whole desktop; on Wayland capture is not available yet and the app reports its limits instead of pretending. Print Screen is managed by the desktop. Nothing has been validated on real Linux hardware yet.
+The Linux backend is integrated: X11 capture covers region, window, monitor under the cursor, primary monitor and the whole desktop. Print Screen is managed by the desktop.
+
+On Wayland, install `xdg-desktop-portal` and a backend that provides Screenshot for your desktop. Region, Monitor and Primary request the desktop's interactive picker; available choices depend on the compositor. Desktop requests a full screenshot and may still require permission. Direct window selection is unavailable. The portal may keep its own copy of the image.
 
 ### Packaging (not published)
 

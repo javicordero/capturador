@@ -122,12 +122,12 @@ Los requisitos de compilación en Linux y los scripts de empaquetado (todavía n
 
 ## Compatibilidad de plataformas
 
-La interfaz está hecha con Rune. La captura y la integración con el escritorio se implementan por plataforma. Windows es la única plataforma soportada hoy; Linux está implementado pero aún en validación, y macOS no está soportado. En macOS el binario todavía no abre interfaz. En Linux el shell arranca con el backend real (captura X11; Wayland declara sus límites), pero nada se ha validado en hardware Linux real.
+La interfaz está hecha con Rune. La captura y la integración con el escritorio se implementan por plataforma. Windows es la única plataforma soportada hoy; Linux está implementado pero aún en validación, y macOS no está soportado. En macOS el binario todavía no abre interfaz. Linux usa captura nativa en X11 o el portal de capturas en Wayland.
 
 | Plataforma | Estado | Notas |
 | --- | --- | --- |
 | Windows 10/11 (x64) | Implementado; validado parcialmente | Compilado y probado en Windows 11 (la suite completa se ejecuta en CI; ver `docs/pruebas.md`). Quedan pendientes las comprobaciones manuales y Windows 10. |
-| Linux | En validación | Backend Linux integrado: rutas XDG, servicios de escritorio, portapapeles y captura X11 (región, ventana, monitor, principal y escritorio); en Wayland la captura declara sus límites (portal pendiente). `cargo check` para Linux pasa con 0 avisos, pero la aplicación no se ha ejecutado en hardware Linux real. Hay scripts de empaquetado; no se publica ningún paquete Linux. |
+| Linux | En validación | Backend Linux integrado: rutas XDG, servicios de escritorio, portapapeles y captura X11 (región, ventana, monitor, principal y escritorio); captura Wayland por el portal Screenshot. Hay scripts de empaquetado; no se publica ningún paquete Linux. |
 | macOS | No soportado | El backend sigue siendo un stub: el binario solo avisa de que se requiere Windows y no abre interfaz. |
 
 ## Compilar y ejecutar en Linux
@@ -140,7 +140,13 @@ sudo apt install build-essential pkg-config libxkbcommon-dev libwayland-dev \
   xdg-desktop-portal xdg-desktop-portal-gtk zenity xvfb dbus-x11
 ```
 
-Después, preferiblemente en una sesión X11:
+En Wayland comprueba también el backend de tu escritorio: `xdg-desktop-portal-gnome` (GNOME), `xdg-desktop-portal-kde` (Plasma) o `xdg-desktop-portal-wlr` (Sway). El backend GTK por sí solo no ofrece Screenshot. Comprueba la sesión activa con:
+
+```bash
+busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop org.freedesktop.portal.Screenshot
+```
+
+Después compila y ejecuta:
 
 ```bash
 cargo build --locked
@@ -148,7 +154,9 @@ cargo test --locked
 cargo run --locked
 ```
 
-El backend Linux está integrado: la captura X11 cubre región, ventana, monitor bajo el puntero, monitor principal y escritorio completo; en Wayland la captura aún no está disponible y la aplicación declara sus límites en vez de fingirla. Impr Pant lo gestiona el escritorio. Nada se ha validado todavía en hardware Linux real.
+El backend Linux está integrado: la captura X11 cubre región, ventana, monitor bajo el puntero, monitor principal y escritorio completo. Impr Pant lo gestiona el escritorio.
+
+En Wayland, instala `xdg-desktop-portal` y un backend que ofrezca Screenshot para tu escritorio. Región, Monitor y Principal solicitan el selector interactivo del escritorio; las opciones dependen del compositor. Escritorio solicita una captura completa y puede pedir permiso. No hay selección directa de ventana. El portal puede conservar su propia copia de la imagen.
 
 ### Empaquetado (no publicado)
 

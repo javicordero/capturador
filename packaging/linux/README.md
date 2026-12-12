@@ -17,11 +17,11 @@ Windows only. No real package has been built or installed on Linux, and the CI
 | AppImage | Supported | `build-appimage.sh` | No sandbox and no repository; needs `linuxdeploy` + `appimagetool` on Linux |
 | Tarball `.tar.gz` | Supported | `build-tarball.sh` | Fallback for CI and advanced users; includes a per-user `install.sh` |
 | RPM | Later | - | Cheap to add with `cargo-generate-rpm` if Fedora users appear |
-| Flatpak | Later | - | Needs Wayland portal capture, app id wiring and vendored Rune first |
+| Flatpak | Later | - | Needs app id wiring and vendored Rune first |
 | Snap | Not planned | - | Strict confinement fights X11 grabs and the tray; no WSL validation |
 
 Flatpak is deliberately not created here: the window does not set
-`app_id`, Wayland capture is pending, autostart uses
+`app_id`, autostart uses
 XDG directly instead of the Background portal, and the tray has no SNI portal.
 A manifest now would be a sandbox that cannot run the app properly.
 
@@ -103,6 +103,11 @@ packages with `readelf` + `dpkg -S`, and the libraries Rune loads with
 `libxcb1`, `libvulkan1`, plus `libc6`). `Recommends` carries the optional
 desktop pieces: Vulkan drivers, the portal frontend and a backend, Zenity or
 KDialog, fontconfig, hicolor icons and a D-Bus session.
+
+For Wayland capture, use the Screenshot backend matching the session (e.g.
+`xdg-desktop-portal-gnome`, `xdg-desktop-portal-kde` or
+`xdg-desktop-portal-wlr`). The GTK file chooser alone cannot take screenshots.
+The package manager cannot infer the active compositor from the distribution.
 
 The package is built against the glibc of the build host. A .deb built on
 Ubuntu 24.04 (glibc 2.39) will not run on older distributions; build on the
@@ -188,7 +193,7 @@ binary, `install.sh` (per-user install into `${PREFIX:-$HOME/.local}`),
 
 ## CI
 
-`.github/workflows/ci.yml` gets a `linux-package` job on `ubuntu-latest`:
+`.github/workflows/ci.yml` gets a `linux-package` job on `ubuntu-24.04`:
 it installs the build libraries plus `desktop-file-utils` and `appstream`,
 builds the `.deb` and the tarball, and uploads them with
 `actions/upload-artifact`. The AppImage step is commented out: it needs two
