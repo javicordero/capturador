@@ -7,15 +7,15 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-use super::{History, HistoryEntry, unix_ms_now, validate_id};
-use super::entry::read_verified;
+use super::entry::verified_metadata;
 use super::error::HistoryError;
 use super::layout::{
     check_not_reparse_point, check_root_allowed, has_multiple_links, has_reparse_point,
-    read_regular_file, safe_scope_and_reparse_checks,
+    safe_scope_and_reparse_checks,
 };
-use super::png::crc32;
+use super::png::verify_png_file;
 use super::scan::ScanIssueKind;
+use super::{History, HistoryEntry, unix_ms_now, validate_id};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CleanupReason {
@@ -438,7 +438,7 @@ impl History {
 
             // Validate history copy + sidecar + checksum. This is the last
             // conservative verification before `remove_file`.
-            let verified = match read_verified(self, id) {
+            let verified = match verified_metadata(self, id) {
                 Ok(verified) => verified,
                 Err(failure) => {
                     report.skipped.push(CleanupSkip {
@@ -453,11 +453,11 @@ impl History {
                     continue;
                 }
             };
-            if candidate.checksum != verified.entry.checksum
-                || candidate.bytes != verified.entry.bytes
-                || candidate.created_unix_ms != verified.entry.created_unix_ms
-                || candidate.width != verified.entry.width
-                || candidate.height != verified.entry.height
+            if candidate.checksum != verified.checksum
+                || candidate.bytes != verified.bytes
+                || candidate.created_unix_ms != verified.created_unix_ms
+                || candidate.width != verified.width
+                || candidate.height != verified.height
             {
                 report.skipped.push(CleanupSkip {
                     id,
@@ -469,20 +469,18 @@ impl History {
 
             // Re-read actual bytes and recalculate checksum immediately before
             // removal, rather than trusting only a derived sidecar.
-            let current_bytes = match read_regular_file(&png_path) {
-                Ok(bytes) => bytes,
+            let current = match verify_png_file(&png_path) {
+                Ok(info) => info,
                 Err(error) => {
                     report.skipped.push(CleanupSkip {
                         id,
                         reason: CleanupBlock::CorruptOrMissing,
-                        detail: error.to_string(),
+                        detail: format!("{error:?}"),
                     });
                     continue;
                 }
             };
-            if current_bytes.len() as u64 != candidate.bytes
-                || format!("{:08x}", crc32(&current_bytes)) != candidate.checksum
-            {
+            if current.bytes != candidate.bytes || current.checksum != candidate.checksum {
                 report.skipped.push(CleanupSkip {
                     id,
                     reason: CleanupBlock::ChecksumChanged,
@@ -512,7 +510,7 @@ impl History {
                 Ok(()) => {
                     removed_any = true;
                     report.deleted_ids.push(id);
-                    report.bytes_freed += verified.entry.bytes;
+                    report.bytes_freed += verified.bytes;
                 }
                 Err(error) => {
                     report.skipped.push(CleanupSkip {
@@ -555,15 +553,14 @@ impl History {
         }
         Ok(report)
     }
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::entry::{read_meta, render_meta};
     use crate::history::test_support::*;
     use crate::history::{IMAGES_DIR, INDEX_FILE, MARKER_FILE, TMP_DIR};
-    use crate::history::entry::{read_meta, render_meta};
 
     #[test]
     fn explicit_cleanup_removes_only_matching_history_copies_not_originals_exports_or_unknowns() {
@@ -873,5 +870,4 @@ mod tests {
         assert!(report.deleted_ids.is_empty());
         assert!(fs::read(source).unwrap() == original);
     }
-
 }

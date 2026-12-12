@@ -114,7 +114,7 @@ pub(super) fn verify_png_file(path: &Path) -> Result<PngInfo, PngFileFailure> {
         Err(error) => return Err(PngFileFailure::Read(error.to_string())),
     };
     let mut file_crc = Crc32::new();
-    let mut buffer = vec![0u8; 64 * 1024];
+    let mut buffer = vec![0u8; len.min(64 * 1024) as usize];
     let mut raw_header = [0u8; PNG_HEADER_LEN];
     file.read_exact(&mut raw_header)
         .map_err(|error| PngFileFailure::Corrupt(format!("truncated PNG header: {error}")))?;
@@ -173,6 +173,14 @@ pub(super) fn verify_png_file(path: &Path) -> Result<PngInfo, PngFileFailure> {
             }
             break;
         }
+    }
+    // El archivo puede haber crecido después de consultar sus metadatos.
+    if file
+        .read(&mut buffer[..1])
+        .map_err(|e| PngFileFailure::Read(e.to_string()))?
+        != 0
+    {
+        return Err(PngFileFailure::Corrupt("data after PNG IEND chunk".into()));
     }
     Ok(PngInfo {
         width: header.width,
@@ -262,5 +270,4 @@ mod tests {
         corrupt[last] ^= 0xff;
         assert!(inspect_png(&corrupt, &valid).is_err());
     }
-
 }

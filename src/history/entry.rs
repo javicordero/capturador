@@ -1,20 +1,15 @@
 //! Modelo de entradas, sidecar `metadata/<id>.meta`, índice `index.txt` y
 //! lectura verificada de una entrada.
 
-use std::{
-    collections::BTreeMap,
-    fs, io,
-    path::Path,
-};
+use std::{collections::BTreeMap, fs, io, path::Path};
 
-use super::{
-    CHECKSUM_ALGORITHM, CREATED_BY, ENTRY_MAGIC, FORMAT_VERSION, History, INDEX_MAGIC,
-    validate_id,
-};
 use super::error::HistoryError;
 use super::layout::{atomic_replace, check_not_reparse_point, read_regular_file};
-use super::png::{actual_checksum, parse_png_header, verify_png_container};
+use super::png::{PngFileFailure, PngHeader, PngInfo, inspect_png, verify_png_file};
 use super::scan::{EntryFailure, ScanIssueKind};
+use super::{
+    CHECKSUM_ALGORITHM, CREATED_BY, ENTRY_MAGIC, FORMAT_VERSION, History, INDEX_MAGIC, validate_id,
+};
 
 /// Simple persisted and returned metadata for one verified history PNG.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,20 +36,31 @@ pub(super) enum LoadError {
     Io(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Verified {
-    pub(super) entry: HistoryEntry,
-    pub(super) png_bytes: Vec<u8>,
-}
-
-pub(super) fn read_verified(history: &History, id: u64) -> Result<Verified, EntryFailure> {
-    let png_path = history.images_dir.join(format!("{id}.png"));
-    let meta_path = history.metadata_dir.join(format!("{id}.meta"));
-
-    check_not_reparse_point(&png_path).map_err(|error| EntryFailure {
+fn checked_png_path(history: &History, id: u64) -> Result<std::path::PathBuf, EntryFailure> {
+    let path = history.images_dir.join(format!("{id}.png"));
+    check_not_reparse_point(&path).map_err(|error| EntryFailure {
         kind: ScanIssueKind::UnsafeLink,
         detail: error.to_string(),
     })?;
+    Ok(path)
+}
+
+/// Verifica por bloques cuando el consumidor no necesita conservar el PNG.
+pub(super) fn verified_metadata(history: &History, id: u64) -> Result<HistoryEntry, EntryFailure> {
+    let path = checked_png_path(history, id)?;
+    let info = verify_png_file(&path).map_err(|error| {
+        let (kind, detail) = match error {
+            PngFileFailure::Missing(detail) => (ScanIssueKind::MissingPng, detail),
+            PngFileFailure::Read(detail) => (ScanIssueKind::ReadFailed, detail),
+            PngFileFailure::Corrupt(detail) => (ScanIssueKind::CorruptPng, detail),
+        };
+        EntryFailure { kind, detail }
+    })?;
+    match_sidecar(history, id, &path, info)
+}
+
+fn read_verified(history: &History, id: u64) -> Result<(HistoryEntry, Vec<u8>), EntryFailure> {
+    let png_path = checked_png_path(history, id)?;
     let raw = read_regular_file(&png_path).map_err(|error| match error {
         HistoryError::Io { source, .. } if source.kind() == io::ErrorKind::NotFound => {
             EntryFailure {
@@ -67,18 +73,20 @@ pub(super) fn read_verified(history: &History, id: u64) -> Result<Verified, Entr
             detail: other.to_string(),
         },
     })?;
-    // Sin decodificar píxeles: firma, IHDR, CRC de cada chunk, IEND y CRC-32
-    // global bastan para verificar la copia; los píxeles solo se decodifican
-    // cuando un consumidor (preview, importación al lote) los usa.
-    let header = parse_png_header(&raw).map_err(|detail| EntryFailure {
+    let info = inspect_png(&raw, &png_path).map_err(|detail| EntryFailure {
         kind: ScanIssueKind::CorruptPng,
         detail,
     })?;
-    verify_png_container(&raw).map_err(|detail| EntryFailure {
-        kind: ScanIssueKind::CorruptPng,
-        detail,
-    })?;
-    let checksum = actual_checksum(&raw);
+    Ok((match_sidecar(history, id, &png_path, info)?, raw))
+}
+
+fn match_sidecar(
+    history: &History,
+    id: u64,
+    png_path: &Path,
+    info: PngInfo,
+) -> Result<HistoryEntry, EntryFailure> {
+    let meta_path = history.metadata_dir.join(format!("{id}.meta"));
     let meta = read_meta(&meta_path, id).map_err(|error| match error {
         LoadError::Missing => EntryFailure {
             kind: ScanIssueKind::MissingMetadata,
@@ -102,25 +110,25 @@ pub(super) fn read_verified(history: &History, id: u64) -> Result<Verified, Entr
         },
     })?;
 
-    if meta.checksum != checksum {
+    if meta.checksum != info.checksum {
         return Err(EntryFailure {
             kind: ScanIssueKind::ChecksumMismatch,
             detail: "whole-file CRC-32 differs from sidecar".into(),
         });
     }
-    if meta.bytes != raw.len() as u64 || meta.width != header.width || meta.height != header.height
-    {
+    if meta.bytes != info.bytes || meta.width != info.width || meta.height != info.height {
         return Err(EntryFailure {
             kind: ScanIssueKind::MetadataMismatch,
             detail: "byte length or dimensions differ from sidecar".into(),
         });
     }
 
-    history.record_verified(id, &png_path, header, checksum);
-    Ok(Verified {
-        entry: meta,
-        png_bytes: raw,
-    })
+    let header = PngHeader {
+        width: info.width,
+        height: info.height,
+    };
+    history.record_verified(id, png_path, header, info.checksum);
+    Ok(meta)
 }
 
 pub(super) fn render_meta(entry: &HistoryEntry) -> String {
@@ -391,20 +399,14 @@ impl History {
     /// Read one verified PNG copy. Nothing is silently repaired or deleted;
     /// call `recover()` explicitly for damaged derived metadata.
     pub fn read_png(&self, id: u64) -> Result<Vec<u8>, HistoryError> {
-        validate_id(id)?;
-        self.check_layout()?;
-        read_verified(self, id)
-            .map(|verified| verified.png_bytes)
-            .map_err(|failure| entry_failure_to_history(self, id, failure))
+        self.read_entry_with_png(id).map(|(_, bytes)| bytes)
     }
 
     /// Read one verified history entry's simple persisted metadata.
     pub fn read_metadata(&self, id: u64) -> Result<HistoryEntry, HistoryError> {
         validate_id(id)?;
         self.check_layout()?;
-        read_verified(self, id)
-            .map(|verified| verified.entry)
-            .map_err(|failure| entry_failure_to_history(self, id, failure))
+        verified_metadata(self, id).map_err(|failure| entry_failure_to_history(self, id, failure))
     }
 
     /// Read one verified history entry together with its verified PNG bytes
@@ -416,14 +418,12 @@ impl History {
     pub fn read_entry_with_png(&self, id: u64) -> Result<(HistoryEntry, Vec<u8>), HistoryError> {
         validate_id(id)?;
         self.check_layout()?;
-        read_verified(self, id)
-            .map(|verified| (verified.entry, verified.png_bytes))
-            .map_err(|failure| entry_failure_to_history(self, id, failure))
+        read_verified(self, id).map_err(|failure| entry_failure_to_history(self, id, failure))
     }
 
     /// Verify PNG structure and checksum without changing anything.
     pub fn verify(&self, id: u64) -> Result<(), HistoryError> {
-        self.read_png(id).map(|_| ())
+        self.read_metadata(id).map(|_| ())
     }
 
     pub(super) fn rewrite_index(&self) -> Result<(), HistoryError> {
@@ -440,8 +440,8 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::test_support::*;
     use crate::history::crc32;
+    use crate::history::test_support::*;
 
     #[test]
     fn unicode_origin_file_name_roundtrips_through_the_sidecar() {
@@ -478,6 +478,29 @@ mod tests {
     }
 
     #[test]
+    fn streamed_verification_checks_chunks_beyond_the_first_block_even_after_cache_hits() {
+        let temp = TestTemp::new("streamed-verification");
+        let source = source_png(&temp, "large.png");
+        let mut bytes = fs::read(&source).unwrap();
+        let data = vec![42; 150_000];
+        bytes.splice(33..33, png_chunk(b"ruSt", &data));
+        fs::write(&source, &bytes).unwrap();
+        let mut history = history(&temp);
+        let entry = history.import_png(&source).unwrap();
+        assert_eq!(history.read_metadata(entry.id).unwrap(), entry);
+        bytes[140_000] ^= 1;
+        fs::write(history.images_dir.join(format!("{}.png", entry.id)), bytes).unwrap();
+        assert!(matches!(
+            history.verify(entry.id),
+            Err(HistoryError::Corrupt { .. })
+        ));
+        assert!(matches!(
+            history.read_png(entry.id),
+            Err(HistoryError::Corrupt { .. })
+        ));
+    }
+
+    #[test]
     fn percent_escaping_roundtrip_and_crc32_known_vector() {
         let original = "español 100% & name=\\n\t?.png";
         let encoded = percent_encode(original);
@@ -488,5 +511,4 @@ mod tests {
         assert!(percent_decode("%ZZ").is_err());
         assert_eq!(format!("{:08x}", crc32(b"123456789")), "cbf43926");
     }
-
 }
