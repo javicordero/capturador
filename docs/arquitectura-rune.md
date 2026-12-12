@@ -85,3 +85,34 @@ del vector, estructuras auxiliares, GPU ni los búferes del códec.
 En Capturador: `src/perf_bench.rs`, `docs/rendimiento-scroll.md` y
 `docs/rendimiento-historial-galeria.md`. Repite la medición en cada aplicación:
 el tamaño de lote, los plazos y las escalas no son constantes universales.
+
+## 6. Compartir ejecución y decidir la política en cada módulo
+
+En OpenCode Rune, el [cliente](https://github.com/anomalyco/opencode-rune/blob/baa090bc22d89193a3b77a82be671e945b55e133/crates/opencode-kit/src/client/worker.rs)
+separa lecturas y escrituras en colas y el [resaltado](https://github.com/anomalyco/opencode-rune/blob/baa090bc22d89193a3b77a82be671e945b55e133/crates/opencode-code-view/src/highlight/worker.rs)
+organiza su propio trabajo sobre Rune. Antes de diseñar un gestor universal,
+decide qué debe pasar si llega una segunda petición:
+
+- **Cada petición importa:** una cola serie por grupo de recursos conserva
+  el orden. En `src/pin.rs` dos colas de Rune distribuyen las rutas por hash.
+  La misma ruta siempre va a la misma cola. Las colisiones pueden serializar
+  rutas distintas. El límite es de trabajos simultáneos, no de mensajes.
+  Aísla los pánicos por trabajo: en esta versión de Rune, un pánico que
+  escapa del manejador desconecta la cola. Nunca adquieras el bloqueo de la
+  caché desde la vista para encolar si el worker lo necesita para publicar.
+- **Solo interesa el estado actual:** guarda un indicador pendiente en el
+  dueño del modelo, no una copia de la consulta por evento ni un global por
+  hilo. Al liberar la operación, atiende primero su continuación (por ejemplo,
+  copiar la captura); al quedar libre consulta los filtros actuales. Comprueba
+  la vigencia del resultado antes de publicarlo. Ver `src/ui/history_panel.rs`.
+
+### Sonda de hilos en Windows
+
+`cargo test --release --locked pin_burst_threads -- --ignored --nocapture --test-threads=1`
+
+En un proceso nuevo por versión, la prueba solicita 32 previsualizaciones
+distintas de 640 × 400 con la publicación bloqueada. Cuenta los hilos del
+proceso antes y durante la ráfaga, libera el bloqueo y comprueba los 32
+resultados. Una ejecución local: 5 → 37 con el código de 9f5c23b y la misma
+sonda añadida, 5 → 7 con 616fc5d. Es una prueba de concurrencia forzada:
+no mide latencia, CPU en reposo ni el número habitual de ventanas abiertas.
