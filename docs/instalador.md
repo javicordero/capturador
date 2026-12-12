@@ -138,13 +138,12 @@ cd C:\Users\Usuario\Desktop\capturador
   (`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`);
   `Default.isl` y `Languages\Spanish.isl` presentes. **No** está en
   `Program Files` ni en `PATH`.
-- `target\release\capturador.exe`: 36 185 088 bytes, compilado el
-  2026-12-11 15:11:30, SHA-256
-  `5503F0EA73930A42C2FCCB8E180331D4BEE75E293BD5C8872D566E1150A4A541`.
-- `packaging\out\Capturador-0.1.0-x64-setup.exe`: **generado**, 11 618 199
-  bytes, 2026-12-11 10:05:37, SHA-256
-  `7F0CCED7565992BF505E02F199FB2E3CD243F03B59C544E3B3C392F69FDECB41`;
-  ISCC 6.7.3 terminó con «Successful compile», sin avisos.
+- `target\release\capturador.exe` y
+  `packaging\out\Capturador-0.1.0-x64-setup.exe`: **generados**; ISCC 6.7.3
+  terminó con «Successful compile», sin avisos. No se fijan tamaño ni hash:
+  cambian en cada compilación y `out\` no se versiona. Se miden con
+  `Get-Item`/`Get-FileHash`. Las cifras publicadas y verificadas de la rc1
+  están en [`release-notes-0.1.0-rc1.md`](release-notes-0.1.0-rc1.md).
 - Para compilar hubo que corregir dos incompatibilidades del `.iss` con Inno
   6.7.3: `UnixNow` usa `GetDateTimeString` (esta versión no expone
   `Now`/`DecodeDate`/`TDateTime`) y `RegDeleteKey` se sustituyó por
@@ -390,9 +389,11 @@ eso no se implementó aquí (fuera de `packaging/`).
 
 ## Verificación estática del script
 
-Revisión manual y con un parser de secciones propio (validado en INS-02): el
-script ya tiene `ISCC` disponible, pero **no se compiló** por indicación del
-usuario, así que la sintaxis aún no está confirmada por el compilador:
+Revisión manual y con un parser de secciones propio (validado en INS-02).
+El script se compiló con ISCC 6.7.3 el 2026-12-11 («Successful compile», sin
+avisos) y se instaló/desinstaló en silencio; esta revisión se conserva como
+documentación de las decisiones del script, no como sustituto de la
+compilación:
 
 - **`[Setup]`**: `PrivilegesRequired=lowest` y
   `PrivilegesRequiredOverridesAllowed=` vacío → sin UAC ni cambio a
@@ -444,11 +445,11 @@ Comprobado además en esta revisión estática: secciones
 secciones desconocidas ni claves duplicadas en `[Setup]`, comillas
 balanceadas, `begin`/`end` de `[Code]` cuadrados, funciones (incluidas las
 auxiliares de registro) declaradas antes de usarse, y los cuatro orígenes de
-`[Files]` existen. Único riesgo residual: el `.iss` usa fin de línea LF y no
-se ha compilado.
+`[Files]` existen. El `.iss` usa fin de línea LF y compiló sin avisos.
 
-No verificado: compilación real, instalación, desinstalación y ejecución del
-flag. La revisión estática no sustituye a `ISCC`.
+No verificado: instalación interactiva, ejecución del flag
+`--setup-printscreen`, matriz M-06 de Impr Pant y firma Authenticode. La
+revisión estática no sustituye a las pruebas manuales.
 
 ## Licencias
 
@@ -538,11 +539,10 @@ cubre parte de la ruta por usuario, pero el resto de casos interactivos no se
 ha ejecutado. Marcar solo con evidencia de una máquina Windows real.
 
 - [x] **I-01** `cargo build --release --locked` produce
-      `target\release\capturador.exe` (verificado 2026-12-11: 36 185 088
-      bytes, 15:11:30).
+      `target\release\capturador.exe` (verificado 2026-12-11).
 - [x] **I-02** `ISCC.exe packaging\capturador.iss` termina sin errores y genera
       `packaging\out\Capturador-0.1.0-x64-setup.exe` (verificado 2026-12-11:
-      11 618 199 bytes, «Successful compile»).
+      «Successful compile»).
 - [ ] **I-03** En una cuenta estándar, el instalador no muestra UAC.
 - [ ] **I-04** La única ruta de instalación es
       `%LOCALAPPDATA%\Programs\Capturador` (sin página de carpeta) y no se

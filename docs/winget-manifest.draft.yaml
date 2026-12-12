@@ -35,7 +35,9 @@ UpgradeBehavior: install
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/javicordero/capturador/releases/download/v0.1.0/Capturador-0.1.0-x64-setup.exe
-    InstallerSha256: 1FCDD61791FC6617364DC03E38F78E10DB05BC6276A8CA5F6AD8D22CDDF8A16F
+    # Rellenar desde el .sha256 del instalador publicado; no copiar hashes de
+    # builds locales (cambian en cada compilación).
+    InstallerSha256: <PENDIENTE>
 ManifestType: installer
 ManifestVersion: 1.6.0
 

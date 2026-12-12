@@ -15,6 +15,12 @@ SHA-256 of the published installer:
 EF03C2DE0720D9FE161182089731B04E9F78274205DAAC939286962965ECD701
 ```
 
+The size and checksum above identify the published v0.1.0-rc1 asset (verified
+against the GitHub release: 11 618 873 bytes, digest
+`sha256:ef03c2de…`). They describe that asset only: a local rebuild from the
+current source tree is a different file with a different size and SHA-256, so
+verify downloads against this release, not against a local build.
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit. The validated target is Windows 11; Windows 10

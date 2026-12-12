@@ -12,15 +12,19 @@ desinstalación estándar.
   de Impr Pant ejecuta el flag `--setup-printscreen`, ya implementado en
   `src/main.rs` y `src/printscreen_setup.rs`.
 - **El binario release está recompilado**: `target\release\capturador.exe`
-  (0.1.0, x64, 36 185 088 bytes, 2026-12-11 15:11:30, SHA-256
-  `5503F0EA73930A42C2FCCB8E180331D4BEE75E293BD5C8872D566E1150A4A541`).
+  (0.1.0, x64). Su tamaño y SHA-256 cambian en cada compilación; se miden con
+  `Get-Item`/`Get-FileHash` (ver «Verificación del artefacto»). No se fijan
+  cifras aquí.
 - **Inno Setup 6.7.3 está instalado** en este entorno (por usuario, vía
   `winget install --id JRSoftware.InnoSetup`, sin UAC). `ISCC.exe` está en
   `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe`.
-- **El instalador está compilado** (2026-12-11, Inno Setup 6.7.3, «Successful
-  compile», sin avisos): `packaging\out\Capturador-0.1.0-x64-setup.exe`,
-  11 618 199 bytes, SHA-256
-  `7F0CCED7565992BF505E02F199FB2E3CD243F03B59C544E3B3C392F69FDECB41`.
+- **El instalador está compilado** (2026-12-11; recompilado el 2026-12-12 con
+  el icono de marca; Inno Setup 6.7.3, «Successful compile», sin avisos):
+  `packaging\out\Capturador-0.1.0-x64-setup.exe`. `out\` no se versiona y
+  cada compilación produce un artefacto distinto: tamaño y SHA-256 se miden en
+  cada build. Las cifras publicadas y verificadas de la pre-release `v0.1.0-rc1`
+  están en
+  [`../docs/release-notes-0.1.0-rc1.md`](../docs/release-notes-0.1.0-rc1.md).
 - **Selector de idioma**: English preseleccionado y Spanish disponible;
   `LanguageDetectionMethod=none` fuerza English aunque Windows esté en
   español.
@@ -108,11 +112,11 @@ cd C:\Users\Usuario\Desktop\capturador
 El script usa `SourceDir` = carpeta del `.iss`; por eso `[Files]` referencia
 `..\target\release\capturador.exe` y la salida va a `packaging\out\`.
 
-- **Salida esperada (real, 2026-12-11):**
-  `C:\Users\Usuario\Desktop\capturador\packaging\out\Capturador-0.1.0-x64-setup.exe`,
-  11 618 199 bytes, SHA-256
-  `7F0CCED7565992BF505E02F199FB2E3CD243F03B59C544E3B3C392F69FDECB41`.
-  Exit code 0 con compilación correcta; ≠ 0 y sin artefacto si hay error.
+- **Salida esperada:**
+  `packaging\out\Capturador-0.1.0-x64-setup.exe`. Exit code 0 con
+  compilación correcta; ≠ 0 y sin artefacto si hay error. El tamaño y el hash
+  se miden con los comandos de «Verificación del artefacto»; no se repiten
+  cifras fijas.
 - **Otras rutas posibles** si Inno se instaló para todos los usuarios:
   `"$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe"` o
   `"$env:ProgramFiles\Inno Setup 6\ISCC.exe"` (ninguna existe aquí).
@@ -126,7 +130,10 @@ Get-FileHash packaging\out\Capturador-0.1.0-x64-setup.exe -Algorithm SHA256
 ```
 
 El hash debe calcularse en la misma máquina de build y guardarse junto al
-instalador si se publica.
+instalador si se publica. El pipeline de release
+([`docs/github-actions-release.draft.yml`](../docs/github-actions-release.draft.yml))
+genera el `.sha256`; no se copian hashes a mano en la documentación porque
+quedan obsoletos en la siguiente compilación.
 
 ## Idiomas del instalador
 
@@ -173,7 +180,7 @@ packaging\out\
   Capturador-0.1.0-x64-setup.exe
 ```
 
-Si se decide publicar un checksum, añadir manualmente:
+El pipeline de release genera también el checksum (no versionado):
 
 ```text
 packaging\out\
