@@ -60,10 +60,10 @@ foreach ($size in $Sizes) {
             $g.DrawLines($cornerPen, [System.Drawing.PointF[]]$points)
         }
 
-        # Lente #4AA3FF: anillo y punto central.
-        $lensPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 74, 163, 255)), ([float](4 * $scale))
+        # Lente #FF6868: anillo y punto central.
+        $lensPen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(255, 255, 104, 104)), ([float](4 * $scale))
         $g.DrawEllipse($lensPen, [float]((32 - 10) * $scale), [float]((32 - 10) * $scale), [float](20 * $scale), [float](20 * $scale))
-        $dotBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 74, 163, 255))
+        $dotBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 255, 104, 104))
         $r = 3.5 * $scale
         $g.FillEllipse($dotBrush, [float](32 * $scale - $r), [float](32 * $scale - $r), [float]($r * 2), [float]($r * 2))
 

@@ -139,10 +139,10 @@ const ICON_SIZES: [u32; 3] = [32, 24, 16];
 /// Muestreo por eje para suavizar bordes del icono generado (16 muestras por píxel).
 const SUPERSAMPLE: u32 = 4;
 
-/// Azul de acento del panel (tema oscuro).
-const ACCENT: [u8; 3] = [43, 124, 246];
+/// Rojo de acento del panel (tema claro).
+const ACCENT: [u8; 3] = [190, 32, 53];
 
-/// Glifo claro, legible sobre el azul en barras claras y oscuras.
+/// Glifo claro, legible sobre el rojo en barras claras y oscuras.
 const GLYPH: [u8; 3] = [244, 248, 255];
 
 /// Lo que el menú y el clic primario piden a la aplicación. Cada variante es una intención
@@ -395,7 +395,7 @@ impl IconLifecycle {
     }
 }
 
-/// Icono por defecto, generado en memoria (sin assets): un cuadrado redondeado azul con cuatro
+/// Icono por defecto, generado en memoria (sin assets): un cuadrado redondeado rojo con cuatro
 /// esquinas blancas de marco de selección, el motivo del Capturador. Incluye variantes de 24 y
 /// 16 px para que Windows no tenga que reescalar en el DPI habitual.
 pub fn default_icon() -> TrayIcon {
@@ -574,7 +574,7 @@ impl Drop for TrayHost {
     }
 }
 
-/// RGBA recto (`size × size × 4`) del icono generado: cuadrado redondeado azul con cuatro
+/// RGBA recto (`size × size × 4`) del icono generado: cuadrado redondeado rojo con cuatro
 /// esquinas blancas de marco de selección, sobre fondo transparente. Determinista.
 fn icon_rgba(size: u32) -> Vec<u8> {
     let size = size.max(1);
@@ -604,7 +604,7 @@ fn icon_rgba(size: u32) -> Vec<u8> {
     out
 }
 
-/// Mezcla recta (no premultiplicada) del glifo claro sobre el cuerpo azul sobre transparente.
+/// Mezcla recta (no premultiplicada) del glifo claro sobre el cuerpo rojo sobre transparente.
 fn composite(body_alpha: f32, glyph_alpha: f32) -> [u8; 4] {
     let alpha = glyph_alpha + body_alpha * (1.0 - glyph_alpha);
     if alpha <= 0.0 {

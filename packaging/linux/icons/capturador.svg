@@ -7,6 +7,6 @@
     <path d="M18 52h-6v-6"/>
     <path d="M46 52h6v-6"/>
   </g>
-  <circle cx="32" cy="32" r="10" fill="none" stroke="#4AA3FF" stroke-width="4"/>
-  <circle cx="32" cy="32" r="3.5" fill="#4AA3FF"/>
+  <circle cx="32" cy="32" r="10" fill="none" stroke="#FF6868" stroke-width="4"/>
+  <circle cx="32" cy="32" r="3.5" fill="#FF6868"/>
 </svg>

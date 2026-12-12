@@ -175,12 +175,12 @@ pub fn palette(dark: bool) -> Palette {
 }
 
 /// Paleta oscura por defecto: casi negro azulado translúcido, superficies
-/// elevadas, acento azul y colores semánticos suaves.
+/// elevadas, acento rojo y colores semánticos suaves.
 fn dark_palette() -> Palette {
     let window_tint = rgba8(17, 19, 26, 236); // ≈ 0.925 de alfa
     let surface = rgb8(30, 34, 44);
     let text = rgb8(236, 238, 244);
-    let accent = rgb8(45, 107, 216);
+    let accent = rgb8(255, 104, 104);
     Palette {
         dark: true,
         window_tint,
@@ -196,12 +196,12 @@ fn dark_palette() -> Palette {
         text_secondary: rgb8(170, 178, 192),
         text_tertiary: rgb8(147, 155, 172),
         accent,
-        accent_hover: rgb8(50, 114, 218),
-        on_accent: rgb8(255, 255, 255),
-        danger: rgb8(238, 112, 112),
+        accent_hover: rgb8(255, 132, 128),
+        on_accent: rgb8(36, 12, 16),
+        danger: rgb8(255, 177, 82),
         success: rgb8(86, 202, 126),
         shadow: rgba8(0, 0, 0, 130),
-        focus: rgba8(120, 172, 255, 210),
+        focus: rgba8(255, 132, 128, 210),
         // La misma píldora que la selección: acento suave sobre la superficie.
         focus_fill: mix(surface, accent, 0.16),
         // Texto normal del tema sobre la píldora; el icono va en acento.
@@ -210,13 +210,13 @@ fn dark_palette() -> Palette {
     }
 }
 
-/// Paleta clara: blanco cálido translúcido, grises muy claros y acento azul
+/// Paleta clara: blanco cálido translúcido, grises muy claros y acento rojo
 /// algo más oscuro para mantener contraste sobre fondos claros.
 fn light_palette() -> Palette {
     let window_tint = rgba8(252, 251, 248, 244); // ≈ 0.957 de alfa
     let surface = rgb8(247, 246, 242);
     let text = rgb8(26, 27, 32);
-    let accent = rgb8(28, 100, 210);
+    let accent = rgb8(190, 32, 53);
     Palette {
         dark: false,
         window_tint,
@@ -232,12 +232,12 @@ fn light_palette() -> Palette {
         text_secondary: rgb8(84, 88, 99),
         text_tertiary: rgb8(104, 108, 118),
         accent,
-        accent_hover: rgb8(20, 86, 190),
+        accent_hover: rgb8(164, 20, 41),
         on_accent: rgb8(255, 255, 255),
-        danger: rgb8(190, 48, 48),
+        danger: rgb8(147, 69, 0),
         success: rgb8(21, 122, 62),
         shadow: rgba8(20, 22, 28, 40),
-        focus: rgba8(26, 91, 192, 235),
+        focus: rgba8(190, 32, 53, 235),
         // La misma píldora que la selección: acento suave sobre la superficie.
         focus_fill: mix(surface, accent, 0.16),
         // Texto normal del tema sobre la píldora; el icono va en acento.
