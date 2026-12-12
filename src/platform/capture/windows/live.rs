@@ -28,12 +28,8 @@
 //!
 //! ## Detección del desplazamiento
 //!
-//! No se usan eventos para decidir qué se cosió: cada ~16 ms se captura el área
-//! de cliente con `BitBlt` y se compara un hash del contenido con el frame
-//! anterior. Un cambio de contenido alimenta el
-//! [`FrameStitcher`](super::super::stitching::FrameStitcher) puro, que detecta el
-//! solape por filas. Así también se cubren el autoscroll, el teclado o una
-//! animación, no solo la rueda.
+//! Se comparan filas del área de cliente con el acumulado. Solo un solape
+//! vertical verificado hace crecer la imagen; un repintado aislado no basta.
 //!
 //! ## Límites documentados
 //!
@@ -41,11 +37,9 @@
 //!   píxeles físicos (PMv2). Ventanas minimizadas, protegidas, con DRM o
 //!   contenido acelerado pueden salir en negro o no actualizarse: `BitBlt` solo
 //!   ve lo que el compositor entrega.
-//! - Cabeceras y pies fijos (toolbar, barra de estado) no se detectan: se cosen
-//!   como contenido y pueden duplicarse. `StitchConfig` admite bandas sticky,
-//!   pero el MVP no adivina sus alturas.
-//! - El desplazamiento con lazy-load o animación suave puede romper el solape y
-//!   producir un hueco (`Gap`); nunca se trunca en silencio.
+//! - Las bandas fijas se estiman al primer avance. Una animación, carga
+//!   diferida o salto sin solape puede impedir que avance el contador.
+//!   El HUD indica la altura que realmente se ha podido unir.
 //! - La restauración del scroll es best effort: se reenvía el delta inverso
 //!   total, pero la app puede haber llegado a un extremo, animar el
 //!   desplazamiento o ignorar mensajes sintéticos. No se garantiza volver a la
@@ -90,9 +84,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WindowFromPoint,
 };
 
-use super::super::stitching::{
-    DEFAULT_MAX_STITCH_BYTES, Frame, FrameStitcher, PushOutcome, StitchConfig,
-};
+use super::super::stitching::{Frame, FrameStitcher, PushOutcome};
 use super::super::{
     PointI, RectI, Region, check_snapshot_size, crop_dib_bgra_to_rgba, ensure_per_monitor_v2,
     os_error, rgb, wide,
@@ -166,7 +158,7 @@ impl LiveMachine {
             (Phase::Active, LiveEvent::Wheel { delta, horizontal }) => {
                 LiveAction::ForwardWheel { delta, horizontal }
             }
-            (Phase::Active, LiveEvent::Escape) => {
+            (Phase::Idle | Phase::Active, LiveEvent::Escape) => {
                 self.phase = Phase::Done;
                 LiveAction::Cancel
             }
@@ -638,7 +630,7 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
             let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
             if info.vkCode == u32::from(VK_ESCAPE) {
                 let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
-                if down && HOOK_MODE.with(Cell::get) == HookMode::Engaged {
+                if down {
                     push_hook_event(LiveEvent::Escape);
                     ESCAPE_CONSUMED.with(|consumed| consumed.set(true));
                     return 1;
@@ -858,7 +850,6 @@ struct CaptureState {
     width: u32,
     height: u32,
     stitcher: FrameStitcher,
-    previous_hash: u32,
     frames: u32,
 }
 
@@ -894,23 +885,15 @@ fn run_session(
                     }
                     Ok(_) => match capture_client_rgba(state.target, state.width, state.height) {
                         Ok(rgba) => {
-                            let hash = crate::png::crc32(&rgba);
-                            if state.previous_hash != hash {
-                                let frame = Frame::new(state.width, state.height, rgba)
-                                    .map_err(|error| format!("Frame inválido: {error}"))?;
-                                match state.stitcher.push(&frame) {
-                                    Ok(PushOutcome::Appended { .. }) => {
-                                        state.frames = state.frames.saturating_add(1);
-                                        if let Some(hud) = hud.as_ref() {
-                                            hud.update(state.stitcher.height(), state.frames);
-                                        }
-                                    }
-                                    Ok(PushOutcome::Duplicate) => {}
-                                    Err(error) => {
-                                        return Err(format!("No se pudo coser el frame: {error}"));
-                                    }
+                            let frame = Frame::new(state.width, state.height, rgba)
+                                .map_err(|error| format!("Frame inválido: {error}"))?;
+                            let outcome = state.stitcher.push(&frame)
+                                .map_err(|error| format!("No se pudo coser el frame: {error}"))?;
+                            if matches!(outcome, PushOutcome::Appended { .. }) {
+                                state.frames = state.frames.saturating_add(1);
+                                if let Some(hud) = hud.as_ref() {
+                                    hud.update(state.stitcher.height(), state.frames);
                                 }
-                                state.previous_hash = hash;
                             }
                         }
                         Err(error) => {
@@ -944,10 +927,7 @@ fn run_session(
                         let client = client_screen_rect(press.root)?;
                         let (width, height) = (client.width_u32(), client.height_u32());
                         let rgba = capture_client_rgba(press.root, width, height)?;
-                        let mut stitcher = FrameStitcher::new(StitchConfig {
-                            max_bytes: DEFAULT_MAX_STITCH_BYTES,
-                            ..StitchConfig::default()
-                        });
+                        let mut stitcher = FrameStitcher::live();
                         let first = Frame::new(width, height, rgba)
                             .map_err(|error| format!("Frame inválido: {error}"))?;
                         stitcher
@@ -960,7 +940,6 @@ fn run_session(
                             width,
                             height,
                             stitcher,
-                            previous_hash: crate::png::crc32(&first.rgba),
                             frames: 1,
                         });
                         if config.hud {
@@ -1124,9 +1103,8 @@ mod tests {
     #[test]
     fn machine_maps_down_wheel_escape_and_up() {
         let mut machine = LiveMachine::new();
-        // Sin sesión activa, todo salvo el botón izquierdo se ignora.
+        // Esperando el clic se ignoran rueda y botón arriba.
         assert_eq!(machine.on_event(wheel(120)), LiveAction::Ignore);
-        assert_eq!(machine.on_event(LiveEvent::Escape), LiveAction::Ignore);
         assert_eq!(machine.on_event(LiveEvent::ButtonUp), LiveAction::Ignore);
         // Down inicia en su punto; la rueda se reenvía con su delta y eje.
         assert_eq!(
@@ -1156,7 +1134,14 @@ mod tests {
     }
 
     #[test]
-    fn machine_escape_cancels_only_while_active_and_a_second_down_does_not_restart() {
+    fn escape_before_press_cancels_without_choosing_a_window() {
+        let mut machine = LiveMachine::new();
+        assert_eq!(machine.on_event(LiveEvent::Escape), LiveAction::Cancel);
+        assert_eq!(machine.on_event(down()), LiveAction::Ignore);
+    }
+
+    #[test]
+    fn machine_escape_cancels_and_a_second_down_does_not_restart() {
         let mut machine = LiveMachine::new();
         assert_eq!(machine.on_event(down()), LiveAction::Start { x: 0, y: 0 });
         assert_eq!(machine.on_event(down()), LiveAction::Ignore);

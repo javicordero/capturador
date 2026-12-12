@@ -228,12 +228,15 @@ pub(crate) enum PushOutcome {
     Appended { overlap_rows: u32 },
     /// Todo el contenido del frame ya estaba: no se anexó nada.
     Duplicate,
+    /// Cambio visual sin evidencia de desplazamiento vertical.
+    Unmatched,
 }
 
 /// Acumulador vertical de frames de un mismo ancho.
 #[derive(Clone, Debug)]
 pub(crate) struct FrameStitcher {
     config: StitchConfig,
+    live: bool,
     /// Ancho fijado por el primer frame; `None` antes de él.
     width: Option<u32>,
     /// `width * 4`, válido solo con `width` fijado.
@@ -252,6 +255,7 @@ impl FrameStitcher {
     pub(crate) fn new(config: StitchConfig) -> Self {
         Self {
             config,
+            live: false,
             width: None,
             stride: 0,
             rgba: Vec::new(),
@@ -259,6 +263,14 @@ impl FrameStitcher {
             content_rows: 0,
             total_rows: 0,
             gaps: Vec::new(),
+        }
+    }
+
+    /// El visor real solo integra desplazamientos que pueda verificar.
+    pub(crate) fn live() -> Self {
+        Self {
+            live: true,
+            ..Self::new(StitchConfig::default())
         }
     }
 
@@ -309,9 +321,14 @@ impl FrameStitcher {
         if self.width.is_none() {
             check_cap_bytes(stride, frame.height, self.config.max_bytes)?;
         }
+        let compared = if self.live {
+            stride - (frame.width as usize / 8).min(24) * 4
+        } else {
+            stride
+        };
         let new_hashes: Vec<u32> = new_bytes
             .chunks_exact(stride)
-            .map(crate::png::crc32)
+            .map(|row| crate::png::crc32(&row[..compared]))
             .collect();
 
         if self.width.is_none() {
@@ -325,14 +342,39 @@ impl FrameStitcher {
             return Ok(PushOutcome::Appended { overlap_rows: 0 });
         }
 
-        let end = self.rgba.len() - bottom as usize * stride;
+        // Aprender las bandas una sola vez, antes del primer avance verificado.
+        // Una barra de scroll cambia al moverse: ignoramos hasta 24 px a
+        // la derecha al comparar, pero conservamos el ancho original al guardar.
+        let (skip_top, skip_bottom) = if self.live && self.total_rows == frame.height {
+            let pairs = self.content_hashes.iter().zip(&new_hashes);
+            let above = pairs.clone().take_while(|(a, b)| a == b).count();
+            if above == new_hashes.len() {
+                return Ok(PushOutcome::Duplicate);
+            }
+            let below = pairs.rev().take_while(|(a, b)| a == b).count();
+            (above, below)
+        } else {
+            (0, 0)
+        };
+        let start = content_start + skip_top * stride;
+        let end = self.rgba.len() - (bottom as usize + skip_bottom) * stride;
+        let current = &new_hashes[skip_top..new_hashes.len() - skip_bottom];
+        let previous = &self.content_hashes[skip_top..self.content_hashes.len() - skip_bottom];
         let overlap = find_overlap(
-            &self.rgba[content_start..end],
-            &self.content_hashes,
-            new_bytes,
-            &new_hashes,
+            &self.rgba[start..end],
+            previous,
+            &frame.rgba[start..content_end - skip_bottom * stride],
+            current,
             stride,
+            compared,
         );
+        if self.live
+            && overlap < current.len()
+            && (overlap < 4 || current[..overlap].iter().all(|h| *h == current[0]))
+        {
+            return Ok(PushOutcome::Unmatched);
+        }
+        let content_rows = current.len() as u32;
         let overlap_rows = u32::try_from(overlap).map_err(|_| StitchError::DimensionOverflow)?;
         let appended = content_rows - overlap_rows;
         if appended == 0 {
@@ -365,9 +407,16 @@ impl FrameStitcher {
         }
         self.rgba.truncate(end);
         self.rgba
-            .extend_from_slice(&frame.rgba[content_start + overlap_bytes..]);
-        self.content_hashes
-            .extend_from_slice(&new_hashes[overlap..]);
+            .extend_from_slice(&frame.rgba[start + overlap_bytes..]);
+        if skip_top + skip_bottom > 0 {
+            self.config.sticky_top_rows = skip_top as u32;
+            self.config.sticky_bottom_rows = skip_bottom as u32;
+            self.content_rows = content_rows;
+            self.content_hashes
+                .truncate(self.content_hashes.len() - skip_bottom);
+            self.content_hashes.drain(..skip_top);
+        }
+        self.content_hashes.extend_from_slice(&current[overlap..]);
         self.content_rows = self
             .content_rows
             .checked_add(appended)
@@ -399,6 +448,7 @@ fn find_overlap(
     new_bytes: &[u8],
     new_hashes: &[u32],
     stride: usize,
+    compared: usize,
 ) -> usize {
     let acc_rows = acc_hashes.len();
     let new_rows = new_hashes.len();
@@ -427,7 +477,16 @@ fn find_overlap(
         // Refinamiento exacto: una colisión de hash nunca decide sola.
         let start = (acc_rows - k) * stride;
         let len = k * stride;
-        if acc_bytes[start..start + len] == new_bytes[..len] {
+        let old = &acc_bytes[start..start + len];
+        let new = &new_bytes[..len];
+        let verified = if compared == stride {
+            old == new
+        } else {
+            old.chunks_exact(stride)
+                .zip(new.chunks_exact(stride))
+                .all(|(a, b)| a[..compared] == b[..compared])
+        };
+        if verified {
             return k;
         }
     }
@@ -525,6 +584,38 @@ mod tests {
     }
 
     #[test]
+    fn live_learns_chrome_ignores_scrollbar_and_skips_unrelated_repaints() {
+        let viewport = |offset: u8| {
+            let mut rows = vec![200, 201];
+            rows.extend(offset..offset + 20);
+            rows.push(202);
+            let mut frame = frame_width(64, &rows);
+            for row in frame.rgba.chunks_exact_mut(64 * 4) {
+                row[63 * 4] = offset;
+            }
+            frame
+        };
+        let mut stitcher = FrameStitcher::live();
+        stitcher.push(&viewport(0)).unwrap();
+        assert_eq!(stitcher.push(&viewport(100)), Ok(PushOutcome::Unmatched));
+        for offset in [5, 10] {
+            assert_eq!(
+                stitcher.push(&viewport(offset)),
+                Ok(PushOutcome::Appended { overlap_rows: 15 })
+            );
+        }
+        let image = stitcher.finish();
+        let tags: Vec<_> = image.rgba.chunks_exact(64 * 4).map(|row| row[0]).collect();
+        let expected: Vec<_> = [200, 201]
+            .into_iter()
+            .chain(0..30)
+            .chain([202])
+            .map(|v: u8| v.wrapping_mul(37))
+            .collect();
+        assert_eq!(tags, expected);
+    }
+
+    #[test]
     fn single_frame_roundtrips() {
         let f = frame(&[1, 2, 3]);
         let mut stitcher = FrameStitcher::new(StitchConfig::default());
@@ -609,7 +700,14 @@ mod tests {
         let colliding = [9u8, 9, 9, 9, 5, 6, 7, 8];
         let colliding_hashes = [7u32, 42];
         assert_eq!(
-            find_overlap(&acc, &acc_hashes, &colliding, &colliding_hashes, stride),
+            find_overlap(
+                &acc,
+                &acc_hashes,
+                &colliding,
+                &colliding_hashes,
+                stride,
+                stride
+            ),
             0,
             "la secuencia de hashes coincide pero los bytes no: no hay solape"
         );
@@ -617,7 +715,7 @@ mod tests {
         let new = [5u8, 6, 7, 8, 1, 1, 1, 1];
         let new_hashes = [42u32, 99];
         assert_eq!(
-            find_overlap(&acc, &acc_hashes, &new, &new_hashes, stride),
+            find_overlap(&acc, &acc_hashes, &new, &new_hashes, stride, stride),
             1
         );
     }
