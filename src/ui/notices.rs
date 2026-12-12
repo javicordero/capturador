@@ -49,6 +49,17 @@ pub(super) fn toast_session_notice(
     id
 }
 
+/// Un solo update para el cambio de sesión del aviso: fija el modo de la
+/// pila y deja el aviso de texto, que sustituye las tarjetas anteriores.
+fn apply_session_notice(
+    stack: &mut toast::ToastStack,
+    language: preferences::Language,
+    started: bool,
+) {
+    stack.set_session(started);
+    toast_session_notice(stack, language, started);
+}
+
 impl State {
     pub(super) fn show_toast(
         &self,
@@ -76,9 +87,7 @@ impl State {
     pub(super) fn show_session_notice(&self, started: bool) {
         let Some(toast) = &self.toast else { return };
         let language = self.preferences.language;
-        toast.update(move |t, _| {
-            toast_session_notice(t, language, started);
-        });
+        toast.update(move |t, _| apply_session_notice(t, language, started));
         if self.toast_native.is_none() {
             toast.show();
         }
@@ -88,19 +97,15 @@ impl State {
     /// batch, so they must not outlive it.
     pub(super) fn clear_toasts(&self) {
         let Some(toast) = &self.toast else { return };
-        toast.update(|t, _| {
+        // Sin tarjetas no hay nada que cambiar ni que repintar.
+        toast.update_if(|t, _| {
+            let mut changed = false;
             for id in t.ids() {
-                t.dismiss(id);
+                changed |= t.dismiss(id);
             }
             t.sync_window();
+            changed
         });
-    }
-    /// Keeps the toast stack's session metadata in sync: it only decides
-    /// whether the next capture stacks or replaces the previous one. Every
-    /// card auto-dismisses on its own, in session too.
-    pub(super) fn sync_toast_session(&self, session: bool) {
-        let Some(toast) = &self.toast else { return };
-        toast.update(move |t, _| t.set_session(session));
     }
     /// Demo only: `CAPTURADOR_DEMO_TOAST=1|3` seeds one or three real cards so
     /// docs/capturas can photograph the actual window. Inert in normal use.
@@ -176,5 +181,32 @@ impl State {
                 crate::i18n::trf(language, "message.open_failed", &[("error", &detail)])
             }
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un solo paso deja el aviso en modo sesión con su tarjeta de texto: la
+    /// secuencia anterior hacía tres updates de la misma ventana (vaciar, fijar
+    /// modo y empujar el aviso).
+    #[test]
+    fn a_session_notice_resets_the_stack_in_one_step() {
+        let mut stack = toast::ToastStack::default();
+        stack.push_message("aviso viejo");
+        stack.set_session(false);
+
+        apply_session_notice(&mut stack, preferences::Language::Es, true);
+        assert!(stack.in_session());
+        assert_eq!(stack.count(), 1);
+        let id = stack.ids()[0];
+        assert_eq!(stack.message_text(id), Some("Sesión iniciada"));
+        assert_eq!(stack.next_deadline(), Some(toast::AUTO_DISMISS_MS));
+
+        apply_session_notice(&mut stack, preferences::Language::Es, false);
+        assert!(!stack.in_session());
+        let id = stack.ids()[0];
+        assert_eq!(stack.message_text(id), Some("Sesión finalizada"));
     }
 }

@@ -85,8 +85,12 @@ impl ToastStack {
             return;
         }
         self.show_wanted = false;
-        self.refresh_size(&window);
-        Self::place(&window, self.window_width_pt(), self.window_height_pt());
+        // `refresh_size` ya re-ancla cuando el tamaño cambió; solo si no
+        // cambió hace falta colocar aquí (el monitor activo puede ser otro
+        // desde la última vez). Antes se colocaba siempre dos veces.
+        if !self.refresh_size(&window) {
+            Self::place(&window, self.window_width_pt(), self.window_height_pt());
+        }
         if !self.window_visible {
             window.show();
             self.window_visible = true;
@@ -100,12 +104,18 @@ impl ToastStack {
     /// mostrarse, [`Self::show`] las pide otra vez bajo demanda a la caché de
     /// Rune; el tope visible sigue siendo el mismo.
     pub fn hide_window(&mut self) {
-        if let Some(window) = &self.window {
-            window.hide();
+        // Solo se pide ocultar si de verdad está visible: el poll con la pila
+        // vacía llega aquí a menudo y no debe mandar un mensaje nativo de más.
+        if self.window_visible {
+            if let Some(window) = &self.window {
+                window.hide();
+            }
         }
         self.window_visible = false;
         self.show_wanted = false;
-        self.thumbs.clear();
+        if !self.thumbs.is_empty() {
+            self.thumbs.clear();
+        }
     }
 
     /// `true` si la ventana se cree visible.
@@ -129,10 +139,12 @@ impl ToastStack {
         let changed = self.set_scale(scale);
         if changed && let Some(window) = self.window.clone() {
             // El mismo tamaño lógico son otros píxeles en otro DPI: hay que
-            // volver a aplicarlo, no dar por bueno el anterior.
+            // volver a aplicarlo, no dar por bueno el anterior. El reajuste ya
+            // coloca la ventana; no se repite la colocación.
             self.applied_size_pt = (0.0, 0.0);
-            self.refresh_size(&window);
-            Self::place(&window, self.window_width_pt(), self.window_height_pt());
+            if !self.refresh_size(&window) {
+                Self::place(&window, self.window_width_pt(), self.window_height_pt());
+            }
         }
         changed
     }
@@ -153,25 +165,29 @@ impl ToastStack {
     }
 
     /// Ajusta el tamaño exacto de la ventana a la pila y re-ancla el borde
-    /// inferior derecho si cambió.
+    /// inferior derecho si cambió. Devuelve `true` si aplicó tamaño y posición.
     ///
     /// El tamaño se aplica sin mover (`SWP_NOMOVE`) y la posición se calcula
     /// con el tamaño nuevo, así el borde inferior no se mueve al crecer.
-    pub(super) fn refresh_size(&mut self, window: &WindowHandle) {
+    pub(super) fn refresh_size(&mut self, window: &WindowHandle) -> bool {
         self.refresh_budget(window);
         let width = self.window_width_pt();
         let height = self.window_height_pt().max(MIN_WINDOW_SIZE_PT.1);
         let unchanged = (width - self.applied_size_pt.0).abs() < 0.01
             && (height - self.applied_size_pt.1).abs() < 0.01;
         if unchanged {
-            return;
+            return false;
         }
         match Self::apply_size(window, width, height) {
             Ok(()) => {
                 self.applied_size_pt = (width, height);
                 Self::place(window, width, height);
+                true
             }
-            Err(error) => eprintln!("aviso: no se pudo ajustar el tamaño: {error}"),
+            Err(error) => {
+                eprintln!("aviso: no se pudo ajustar el tamaño: {error}");
+                false
+            }
         }
     }
 
@@ -234,13 +250,17 @@ fn target_display(window: &WindowHandle) -> Option<rune::Display> {
     if displays.is_empty() {
         return window.display();
     }
-    resolve_display(
-        &crate::platform::active_display(),
-        &displays,
-        crate::platform::cursor_position(),
-    )
-    .or_else(|| window.display())
-    .or_else(|| displays.first().cloned())
+    let target = crate::platform::active_display();
+    // `GetCursorPos` solo hace falta cuando el objetivo es «bajo el puntero»:
+    // en el resto de los casos no se consulta.
+    let pointer = if matches!(target, DisplayTarget::UnderPointer) {
+        crate::platform::cursor_position()
+    } else {
+        None
+    };
+    resolve_display(&target, &displays, pointer)
+        .or_else(|| window.display())
+        .or_else(|| displays.first().cloned())
 }
 /// Opciones portables: una sola ventana sin marco, **translúcida**, siempre
 /// encima, no redimensionable y **oculta al nacer**. El mínimo es la tarjeta

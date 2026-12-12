@@ -98,8 +98,12 @@ impl ToastStack {
         if session {
             self.set_session(true);
         }
-        while self.cards.len() > MAX_VISIBLE {
-            self.cards.remove(0);
+        // Capacidad: al llegar al tope cae la más antigua. Un solo drenado
+        // (no un `remove(0)` por tarjeta); `sync_thumbs` suelta después las
+        // miniaturas de las desalojadas.
+        let overflow = self.cards.len().saturating_sub(MAX_VISIBLE);
+        if overflow > 0 {
+            self.cards.drain(..overflow);
         }
         self.sync_thumbs();
         id
@@ -133,6 +137,11 @@ impl ToastStack {
     /// sesión.
     pub fn set_session(&mut self, session: bool) {
         self.session = session;
+    }
+
+    /// Idioma actual de las etiquetas accesibles y ayudas de las tarjetas.
+    pub fn language(&self) -> Language {
+        self.language
     }
 
     /// Quita la tarjeta `id`. Devuelve `true` si existía.
@@ -178,6 +187,10 @@ mod tests {
             assert!(s.count() <= MAX_VISIBLE);
         }
         assert_eq!(s.ids(), vec![5, 6, 7, 8], "se descarta la más antigua");
+        assert!(
+            s.thumbnail(4).is_none(),
+            "la tarjeta desalojada suelta su miniatura"
+        );
         assert!(s.window_height_pt() > 0.0);
         let mut previous_bottom = 0.0;
         for index in 0..MAX_VISIBLE {
@@ -321,5 +334,17 @@ mod tests {
                 "las tarjetas se apilan de arriba abajo"
             );
         }
+    }
+
+    /// El idioma es consultable: la sincronización del panel lo compara antes
+    /// de volver a actualizar la vista del aviso.
+    #[test]
+    fn the_language_is_readable_after_setting_it() {
+        let mut s = stack();
+        let initial = s.language();
+        s.set_language(Language::En);
+        assert_eq!(s.language(), Language::En);
+        s.set_language(initial);
+        assert_eq!(s.language(), initial);
     }
 }

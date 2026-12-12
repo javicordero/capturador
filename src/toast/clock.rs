@@ -114,6 +114,18 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
     } else {
         0
     };
+
+    // Sin tarjetas no hay plazo que seguir ni geometría que consultar: ni
+    // puntero, ni monitores, ni ventana. La base del reloj se olvida para que
+    // el ocio no se aplique de golpe al próximo aviso (FULL-13-01).
+    if s.cards.is_empty() {
+        if s.is_window_visible() || s.wants_show() {
+            s.hide_window();
+        }
+        s.last_poll_ms = None;
+        return false;
+    }
+
     let delta = s
         .last_poll_ms
         .map_or(0, |last| clock_ms.saturating_sub(last));
@@ -123,6 +135,7 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
 
     let inside = s.pointer_inside();
     let paused = inside || s.dragging;
+    let cards_before = s.cards.len();
     let changed = s.tick(delta, paused);
 
     if s.cards.is_empty() {
@@ -133,7 +146,12 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
         return changed;
     }
 
-    if s.window_visible {
+    // La pila solo cambia de tamaño al retirarse una tarjeta: la opacidad del
+    // desvanecido y la pausa por hover no lo mueven. Reajustar en cada poll
+    // costaba enumerar monitores y consultar ventana activa y cursor ~14 veces
+    // por desvanecido (60 Hz) sin que cambiara nada. Un cambio de DPI o de
+    // monitor llega por `on_geometry`/`show`, que sí reajustan.
+    if s.window_visible && s.cards.len() != cards_before {
         if let Some(window) = s.window.clone() {
             s.refresh_size(&window);
         }
@@ -181,6 +199,20 @@ mod tests {
         assert_eq!(s.count(), 0);
         assert!(s.is_empty());
         assert_eq!(s.window_height_pt(), 0.0);
+    }
+
+    /// Poll con la pila vacía: no toca el reloj, no guarda base y no pide
+    /// geometría (la consulta del puntero quedó después del caso vacío).
+    #[test]
+    fn an_empty_stack_poll_does_nothing_and_keeps_no_clock_base() {
+        let mut s = stack();
+        let mut tx = Tx::default();
+        assert!(!poll(&mut s, 10.0, &mut tx));
+        assert_eq!(s.now_ms(), 0);
+        assert_eq!(s.last_poll_ms, None);
+        // Un aviso inmediatamente después conserva su plazo entero.
+        push(&mut s, 1, false);
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
     }
 
     /// FULL-13-01: tras un ocio largo sin alarmas pendientes (pila vacía) el

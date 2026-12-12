@@ -6,6 +6,48 @@ use super::*;
 use crate::i18n;
 use rune::{Cx, El, TextStyle, col, el, icon, row, text};
 
+std::thread_local! {
+    /// Último esquema nativo enviado a las ventanas desde este hilo (el de UI).
+    /// La app es de instancia única y todas las ventanas reciben el mismo
+    /// esquema, así que un solo registro evita reenviar cinco `WakeEvent` en
+    /// cada captura o cambio de ajustes cuando el tema no cambió. Las ventanas
+    /// nuevas ya aplican el esquema actual al crearse (`ui::run`).
+    static APPLIED_SCHEME: std::cell::Cell<Option<rune::ColorScheme>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// `true` la primera vez que se pide `scheme` (hay que enviarlo) y `false`
+/// mientras siga siendo el último aplicado. Por hilo: cada prueba corre en el
+/// suyo y no comparte el registro con la app real ni con otras pruebas.
+fn scheme_needs_update(scheme: rune::ColorScheme) -> bool {
+    APPLIED_SCHEME.with(|slot| {
+        if slot.get() == Some(scheme) {
+            false
+        } else {
+            slot.set(Some(scheme));
+            true
+        }
+    })
+}
+
+/// Aplica tema e idioma a la pila del aviso y devuelve si algo cambió: el
+/// `update_if` evita repintar cuando la captura no trae ningún cambio visual.
+fn apply_toast_theme_language(
+    toast: &mut toast::ToastStack,
+    theme: Theme,
+    language: crate::preferences::Language,
+) -> bool {
+    let theme_changed = toast.theme() != theme;
+    if theme_changed {
+        toast.set_theme(theme);
+    }
+    let language_changed = toast.language() != language;
+    if language_changed {
+        toast.set_language(language);
+    }
+    theme_changed || language_changed
+}
+
 pub struct Hud {
     pub count: usize,
     /// Atajo que anuncia el botón de fin; el panel lo sincroniza con el de
@@ -35,6 +77,35 @@ impl Default for Hud {
 }
 
 impl Hud {
+    /// Aplica el estado que sincroniza el panel y devuelve si algo cambió:
+    /// con `update_if` la vista del HUD solo se repinta cuando hay algo nuevo.
+    fn apply(
+        &mut self,
+        count: usize,
+        shortcut: String,
+        theme: Theme,
+        language: crate::preferences::Language,
+    ) -> bool {
+        let mut changed = false;
+        if self.count != count {
+            self.count = count;
+            changed = true;
+        }
+        if self.shortcut != shortcut {
+            self.shortcut = shortcut;
+            changed = true;
+        }
+        if self.theme != theme {
+            self.theme = theme;
+            changed = true;
+        }
+        if self.language != language {
+            self.language = language;
+            changed = true;
+        }
+        changed
+    }
+
     #[cfg(test)]
     pub fn with_theme(mut self, theme: Theme) -> Self {
         self.theme = theme;
@@ -59,17 +130,21 @@ impl State {
         // ventana nace bajo un esquema global explícito, winit fija su
         // preferred_theme y deja de recibir los cambios del SO para siempre.
         let scheme = settings::theme_scheme(self.preferences.theme);
-        for window in [
-            &self.panel,
-            &self.hud_native,
-            &self.gallery_native,
-            &self.toast_native,
-            &self.settings_native,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            window.set_color_scheme(scheme);
+        // Un solo envío por cambio de esquema: con el mismo tema no se manda un
+        // `WakeEvent` a cada una de las cinco ventanas en cada captura.
+        if scheme_needs_update(scheme) {
+            for window in [
+                &self.panel,
+                &self.hud_native,
+                &self.gallery_native,
+                &self.toast_native,
+                &self.settings_native,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                window.set_color_scheme(scheme);
+            }
         }
         if let Some(gallery) = &self.gallery {
             let theme = self.preferences.theme;
@@ -78,10 +153,7 @@ impl State {
         if let Some(toast) = &self.toast {
             let theme = self.preferences.theme;
             let language = self.preferences.language;
-            toast.update(move |t, _| {
-                t.set_theme(theme);
-                t.set_language(language);
-            });
+            toast.update_if(move |t, _| apply_toast_theme_language(t, theme, language));
         }
         if let Some(tray) = &self.tray {
             tray.set_status(tray_runtime::TrayStatus {
@@ -94,12 +166,7 @@ impl State {
         let shortcut = self.session_shortcut_label();
         let theme = self.preferences.theme;
         let language = self.preferences.language;
-        hud.update(move |s, _| {
-            s.count = count;
-            s.shortcut = shortcut;
-            s.theme = theme;
-            s.language = language;
-        });
+        hud.update_if(move |s, _| s.apply(count, shortcut, theme, language));
     }
     /// Atajo que se anuncia junto al indicador de sesión: con la sesión activa
     /// es el de finalizarla (el que ya no alterna es el de inicio/captura).
@@ -126,10 +193,9 @@ impl State {
         self.batch.toggle_session();
         self.sync_hud();
         self.sync_gallery();
-        // A new session starts from an empty batch: old cards point at paths
-        // that are no longer in it, and the new ones stack.
-        self.clear_toasts();
-        self.sync_toast_session(true);
+        // Un solo update del aviso: fija el modo de sesión y deja el aviso de
+        // texto, que sustituye las tarjetas viejas (sus rutas ya no están en
+        // el lote nuevo).
         self.show_session_notice(true);
         if let Some(hud) = &self.hud {
             hud.place(
@@ -170,10 +236,8 @@ impl State {
             }
             self.sync_hud();
             self.sync_gallery();
-            // The finished cards point at the session's batch paths; the
-            // session-finished notice replaces them.
-            self.clear_toasts();
-            self.sync_toast_session(false);
+            // Un solo update: el aviso de fin sustituye las tarjetas, que
+            // apuntan a rutas del lote de la sesión terminada.
             self.show_session_notice(false);
             self.message =
                 crate::i18n::tr(self.preferences.language, "message.session_finished").into();
@@ -283,6 +347,63 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
 mod tests {
     use super::*;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
+
+    /// El esquema nativo solo se reenvía cuando cambia: evita cinco
+    /// `WakeEvent` por captura con el mismo tema.
+    #[test]
+    fn the_native_scheme_is_only_sent_when_it_changes() {
+        use rune::ColorScheme;
+        // No depende del estado inicial del hilo: se fija uno conocido.
+        scheme_needs_update(ColorScheme::System);
+        assert!(scheme_needs_update(ColorScheme::Dark));
+        assert!(!scheme_needs_update(ColorScheme::Dark));
+        assert!(scheme_needs_update(ColorScheme::Light));
+        assert!(!scheme_needs_update(ColorScheme::Light));
+        assert!(scheme_needs_update(ColorScheme::System));
+    }
+
+    /// La sincronización solo marca la vista del HUD sucia cuando un campo
+    /// cambió: el mismo estado no repinta.
+    #[test]
+    fn applying_the_same_hud_state_reports_no_change() {
+        let mut hud = Hud::default();
+        let (count, shortcut, theme, language) =
+            (hud.count, hud.shortcut.clone(), hud.theme, hud.language);
+        assert!(!hud.apply(count, shortcut.clone(), theme, language));
+        assert!(hud.apply(count + 1, shortcut.clone(), theme, language));
+        assert!(!hud.apply(count + 1, shortcut.clone(), theme, language));
+        assert!(hud.apply(count + 1, format!("{shortcut}+x"), theme, language));
+        assert!(hud.apply(count + 1, format!("{shortcut}+x"), Theme::Light, language));
+        assert!(hud.apply(
+            count + 1,
+            format!("{shortcut}+x"),
+            Theme::Light,
+            crate::preferences::Language::En
+        ));
+    }
+
+    /// El aviso solo se marca sucio cuando el tema o el idioma cambian.
+    #[test]
+    fn the_toast_is_only_updated_when_its_theme_or_language_changes() {
+        let mut toast = crate::toast::ToastStack::default();
+        let (theme, language) = (toast.theme(), toast.language());
+        assert!(!apply_toast_theme_language(&mut toast, theme, language));
+        assert!(apply_toast_theme_language(
+            &mut toast,
+            Theme::Light,
+            language
+        ));
+        assert!(!apply_toast_theme_language(
+            &mut toast,
+            Theme::Light,
+            language
+        ));
+        assert!(apply_toast_theme_language(
+            &mut toast,
+            Theme::Light,
+            crate::preferences::Language::En
+        ));
+    }
 
     #[test]
     fn hud_renders_in_both_themes_without_desktop_io() {
