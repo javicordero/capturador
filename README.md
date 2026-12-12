@@ -27,11 +27,17 @@ No accounts. No telemetry. No cloud. Everything stays on your computer.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/capturas/actual/panel-lote-oscuro.png" alt="Capturador panel with a batch of three captures" width="572"><br>
-  <img src="docs/capturas/actual/panel-modos-oscuro.png" alt="Capturador panel with the capture modes row expanded" width="572">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/capturas/actual/panel-lote-oscuro.png">
+    <img src="docs/capturas/actual/panel-lote-claro.png" alt="Capturador panel with a batch of three captures" width="572">
+  </picture><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/capturas/actual/panel-modos-oscuro.png">
+    <img src="docs/capturas/actual/panel-modos-claro.png" alt="Capturador panel with the capture modes row expanded" width="572">
+  </picture>
 </p>
 
-Deterministic demo-mode renders of the current panel (dark theme, synthetic data) at 2x; [docs/capturas/README.md](docs/capturas/README.md) explains how to regenerate them.
+Deterministic demo-mode renders of the current panel (light and dark themes, synthetic data) at 2x; [docs/capturas/README.md](docs/capturas/README.md) explains how to regenerate them.
 
 ## Palette
 
