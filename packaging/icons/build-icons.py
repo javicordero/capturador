@@ -12,10 +12,8 @@ Salidas:
   - packaging/linux/icons/capturador.svg      (misma cuadrícula, rects)
   - src/assets/tray-{16,24,32}.png            (bandeja, embebidos con include_bytes!)
   - src/assets/app-icon-256.png               (icono de ventana, rune::set_app_icon)
-  - docs/assets/capturador-header-light.png   (cabecera del README en tema claro:
+  - docs/assets/capturador-header-light.png   (cabecera del README en ambos temas:
                                               glifo sin placa)
-  - docs/assets/capturador-header-dark.png    (tema oscuro: glifo sobre placa neutra;
-                                              solo fondo, el glifo no se retoca)
 
 Uso: python packaging/icons/build-icons.py
 Requiere Pillow. Es idempotente: solo reescribe un archivo si cambian sus bytes.
@@ -29,7 +27,7 @@ import struct
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, __version__ as pillow_version
+from PIL import Image, __version__ as pillow_version
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "packaging" / "icons" / "capturador-36x32.png"
@@ -44,16 +42,14 @@ SVG = REPO / "packaging" / "linux" / "icons" / "capturador.svg"
 ASSETS = REPO / "src" / "assets"
 TRAY_SIZES = (16, 24, 32)
 APP_ICON_SIZE = 256
-# Cabecera del README: el glifo es pixel art oscuro con transparencia y se
-# perdería sobre el fondo oscuro de GitHub. Se presenta sobre una placa neutra
-# del propio fondo claro del panel (#FCFBF8, src/panel_theme.rs) sin retocar
-# ningún píxel del dibujo: solo se escala con vecino más próximo y se centra.
+# Cabecera del README: el glifo oficial se centra en un lienzo 256x256
+# transparente y se escala x6 con vecino más próximo. No se recolorea ni se le
+# añade placa: el mismo PNG se sirve en tema claro y oscuro. El sufijo "-light"
+# es histórico y se conserva para no romper referencias externas (ver
+# docs/assets/README.md).
 HEADER_LIGHT = REPO / "docs" / "assets" / "capturador-header-light.png"
-HEADER_DARK = REPO / "docs" / "assets" / "capturador-header-dark.png"
 HEADER_SIZE = 256
-HEADER_RADIUS = 48
 HEADER_ICON_SCALE = 6
-HEADER_PLATE = (252, 251, 248, 255)
 
 
 def sha256(data: bytes) -> str:
@@ -93,20 +89,14 @@ def square(image: Image.Image, size: int) -> Image.Image:
     return canvas
 
 
-def header(image: Image.Image, plate: bool) -> Image.Image:
-    """Icono oficial centrado, con placa neutra opcional, para la cabecera.
+def header(image: Image.Image) -> Image.Image:
+    """Icono oficial centrado en un lienzo 256x256 transparente.
 
-    Sin placa sirve para el tema claro de GitHub, donde el glifo oscuro ya
-    contrasta sobre blanco. Con placa, para el oscuro: el cuerpo del glifo se
-    perdería sobre #0D1117. La placa no retoca el dibujo.
+    El glifo no se recolorea ni se retoca: solo se escala con vecino más
+    próximo y se centra. El mismo PNG se sirve en tema claro y oscuro, sin
+    placa.
     """
     canvas = Image.new("RGBA", (HEADER_SIZE, HEADER_SIZE), (0, 0, 0, 0))
-    if plate:
-        ImageDraw.Draw(canvas).rounded_rectangle(
-            (0, 0, HEADER_SIZE - 1, HEADER_SIZE - 1),
-            radius=HEADER_RADIUS,
-            fill=HEADER_PLATE,
-        )
     scaled = image.resize(
         (image.width * HEADER_ICON_SCALE, image.height * HEADER_ICON_SCALE),
         Image.Resampling.NEAREST,
@@ -222,8 +212,7 @@ def main() -> None:
         ASSETS / "app-icon-256.png", png_bytes(square(source, APP_ICON_SIZE))
     )
 
-    changed += write(HEADER_LIGHT, png_bytes(header(source, plate=False)))
-    changed += write(HEADER_DARK, png_bytes(header(source, plate=True)))
+    changed += write(HEADER_LIGHT, png_bytes(header(source)))
 
     print(f"{changed} archivo(s) actualizados; el resto ya estaban al día")
 
