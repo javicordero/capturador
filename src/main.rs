@@ -28,6 +28,8 @@ mod i18n;
 #[cfg(any(windows, target_os = "linux"))]
 mod icons;
 #[cfg(any(windows, target_os = "linux"))]
+mod image_budget;
+#[cfg(any(windows, target_os = "linux"))]
 mod naming;
 #[cfg(any(windows, target_os = "linux"))]
 mod panel_activation;

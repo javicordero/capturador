@@ -4,9 +4,17 @@ use std::path::PathBuf;
 
 use rune::{Image, Waker};
 
-use crate::toast::layout::sanitized_side;
+use crate::{image_budget::unique_bytes, toast::layout::sanitized_side};
 
 use super::*;
+
+/// Presupuesto de bytes del raster RGBA8 retenido por la caché de miniaturas.
+///
+/// Es un tope duro **además** del número de entradas ([MAX_CACHED_THUMBS]).
+/// Con las 4 tarjetas máximas a escala 3 cada miniatura ronda 1,7–2,8 MB
+/// (`w*h*4`), así que 12 MiB cubre el uso normal sin desalojar nada visible;
+/// el recorte por bytes acota el peor caso (8 handles, cajas grandes).
+pub const MAX_CACHED_BYTES: usize = 12 * 1024 * 1024;
 
 impl ToastStack {
     /// Caja máxima actual de las miniaturas.
@@ -42,6 +50,7 @@ impl ToastStack {
             entry.scale = scale;
             entry.image = cache.file_scaled(&entry.path, entry.edge, scale);
         }
+        self.evict_thumbs();
     }
 
     /// Escala de decodificación de miniaturas (la de la ventana). Se sanea a
@@ -78,6 +87,18 @@ impl ToastStack {
         sanitize_scale(self.scale)
     }
 
+    /// Bytes del raster RGBA8 retenidos (cada decodificación compartida una
+    /// sola vez). Las miniaturas pendientes o fallidas cuentan 0.
+    pub fn cached_thumb_bytes(&self) -> usize {
+        unique_bytes(self.thumbs.values().map(|thumb| &thumb.image))
+    }
+
+    /// Reconstruye la caché de miniaturas de las tarjetas vivas aplicando el
+    /// presupuesto en bytes.
+    ///
+    /// Una sola petición por clave (ruta, borde y escala): dos tarjetas del
+    /// mismo PNG comparten handle en vez de duplicar el trabajo. Rune además
+    /// deduplica por contenido dentro de esta ventana.
     pub(super) fn sync_thumbs(&mut self) {
         let scale = self.effective_scale();
         let max_thumb = self.max_thumb_pt;
@@ -92,17 +113,33 @@ impl ToastStack {
             .collect();
         let mut old = std::mem::take(&mut self.thumbs);
         let mut next = HashMap::with_capacity(wanted.len());
+        let mut requested: HashMap<(PathBuf, u32, u32), Image> = HashMap::new();
         for (id, path, edge) in wanted {
+            let key = (path.clone(), edge.to_bits(), scale.to_bits());
+            if let Some(image) = requested.get(&key) {
+                next.insert(
+                    id,
+                    Thumb {
+                        path,
+                        edge,
+                        scale,
+                        image: image.clone(),
+                    },
+                );
+                continue;
+            }
             if let Some(entry) = old.remove(&id) {
                 if entry.path == path
                     && entry.scale.to_bits() == scale.to_bits()
                     && entry.edge.to_bits() == edge.to_bits()
                 {
+                    requested.insert(key, entry.image.clone());
                     next.insert(id, entry);
                     continue;
                 }
             }
             let image = self.images.file_scaled(&path, edge, scale);
+            requested.insert(key, image.clone());
             next.insert(
                 id,
                 Thumb {
@@ -114,6 +151,31 @@ impl ToastStack {
             );
         }
         self.thumbs = next;
+        self.evict_thumbs();
+        if self.thumbs.is_empty() {
+            // Nada retenido (p. ej. tras `hide_window`): no conservar la
+            // capacidad del mapa vacío.
+            self.thumbs.shrink_to_fit();
+        }
+    }
+
+    /// Desaloja por bytes lo que ninguna tarjeta dibuja ya (de la más antigua a
+    /// la más reciente). Nunca suelta una miniatura visible: dejar una tarjeta
+    /// en blanco cambiaría la UI; si las visibles solas pasan del presupuesto,
+    /// se mantienen a propósito (como los leases del pin).
+    fn evict_thumbs(&mut self) -> usize {
+        let mut removed = 0;
+        while self.cached_thumb_bytes() > MAX_CACHED_BYTES {
+            let victim = self
+                .thumbs
+                .keys()
+                .copied()
+                .find(|id| !self.cards.iter().any(|card| card.id == *id));
+            let Some(victim) = victim else { break };
+            self.thumbs.remove(&victim);
+            removed += 1;
+        }
+        removed
     }
 }
 
@@ -206,5 +268,96 @@ mod tests {
         assert!(!s.set_max_thumb_pt((300.0, 200.0)));
         assert!(s.set_max_thumb_pt((f32::NAN, 0.0)), "se sanea y cambia");
         assert_eq!(s.max_thumb_pt(), (THUMB_MAX_WIDTH_PT, THUMB_MAX_HEIGHT_PT));
+    }
+
+    /// La cuenta es el raster real ya decodificado (`w*h*4`) y una
+    /// decodificación compartida por dos handles se cuenta una sola vez.
+    #[test]
+    fn byte_accounting_is_the_decoded_raster_of_each_image() {
+        let mut s = stack();
+        push(&mut s, 1, true);
+        push(&mut s, 2, true);
+        let first = s.thumbnail(1).expect("handle");
+        let second = s.thumbnail(2).expect("handle");
+        first.wait().expect("PNG sintético válido");
+        second.wait().expect("PNG sintético válido");
+        let bytes = |image: &rune::Image| {
+            let [width, height] = image.size().expect("ya decodificada");
+            width as usize * height as usize * 4
+        };
+        assert_eq!(
+            s.cached_thumb_bytes(),
+            bytes(&first) + bytes(&second),
+            "suma w*h*4 de cada miniatura distinta"
+        );
+        assert!(s.cached_thumb_bytes() > 0);
+
+        // Dos handles del mismo contenido comparten decodificación.
+        let again = s.images.file_scaled(&PathBuf::from("x.png"), 10.0, 1.0);
+        let same = s.images.file_scaled(&PathBuf::from("x.png"), 10.0, 1.0);
+        assert_eq!(again.id(), same.id());
+        s.thumbs.clear();
+        s.thumbs.insert(
+            10,
+            Thumb {
+                path: PathBuf::from("x.png"),
+                edge: 10.0,
+                scale: 1.0,
+                image: again,
+            },
+        );
+        s.thumbs.insert(
+            11,
+            Thumb {
+                path: PathBuf::from("x.png"),
+                edge: 10.0,
+                scale: 1.0,
+                image: same,
+            },
+        );
+        assert_eq!(
+            s.cached_thumb_bytes(),
+            0,
+            "el fallo de un PNG inexistente no inventa bytes"
+        );
+    }
+
+    /// El presupuesto en bytes desaloja primero lo que ninguna tarjeta dibuja.
+    #[test]
+    fn byte_budget_evicts_undrawn_thumbs_first() {
+        let mut s = stack();
+        for id in 1..=4 {
+            let image = s.images.rgba(1024, 1024, vec![id as u8; 1024 * 1024 * 4]);
+            image.wait().expect("RGBA sintético");
+            s.thumbs.insert(
+                id,
+                Thumb {
+                    path: PathBuf::from(format!("extra-{id}.png")),
+                    edge: 100.0,
+                    scale: 1.0,
+                    image,
+                },
+            );
+        }
+        assert!(
+            s.cached_thumb_bytes() > MAX_CACHED_BYTES,
+            "4 MiB por entrada: 16 MiB superan el presupuesto"
+        );
+        assert_eq!(s.evict_thumbs(), 1, "solo sobra una");
+        assert!(s.cached_thumb_bytes() <= MAX_CACHED_BYTES);
+    }
+
+    /// Una miniatura que una tarjeta sigue dibujando no se desaloja aunque el
+    /// presupuesto se supere: dejarla en blanco cambiaría la UI.
+    #[test]
+    fn byte_budget_never_evicts_a_thumb_a_card_draws() {
+        let mut s = stack();
+        push(&mut s, 1, false);
+        let huge = s.images.rgba(4096, 1024, vec![0_u8; 4096 * 1024 * 4]);
+        huge.wait().expect("RGBA sintético");
+        s.thumbs.get_mut(&1).expect("handle de la tarjeta").image = huge;
+        assert!(s.cached_thumb_bytes() > MAX_CACHED_BYTES);
+        assert_eq!(s.evict_thumbs(), 0, "no hay nada ajeno que soltar");
+        assert!(s.thumbnail(1).is_some(), "la tarjeta conserva su miniatura");
     }
 }

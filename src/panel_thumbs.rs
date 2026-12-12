@@ -44,6 +44,8 @@ use std::{
 
 use rune::{Image, ImageCache, Waker};
 
+use crate::image_budget::unique_bytes;
+
 /// Lado lógico disponible para cada miniatura, en puntos.
 ///
 /// El panel pide `file_scaled(path, THUMB_EDGE_PT, scale)`, así que el raster
@@ -54,6 +56,20 @@ pub const THUMB_EDGE_PT: f32 = 112.0;
 /// Presupuesto de miniaturas con el panel **oculto**: en frío no se retiene
 /// ninguna. Al volver a mostrarse, `sync_thumbs` las pide otra vez.
 pub const COLD_BUDGET: usize = 0;
+
+/// Presupuesto de bytes del raster RGBA8 retenido con el panel visible.
+///
+/// Es un tope duro **además** del número de entradas: a escala 3 una miniatura
+/// cuadrada ocupa 336² × 4 = 451 584 B y las 8 entradas que el panel pide como
+/// mucho suman 3,4 MiB. Un presupuesto de 8 MiB (el propuesto en PERF-A1)
+/// jamás se alcanzaría con ese tope; 3 MiB sí recorta el peor caso y sigue
+/// dejando sitio de sobra para las 5 miniaturas que la tira dibuja.
+pub const MAX_CACHED_BYTES: usize = 3 * 1024 * 1024;
+
+/// Entradas mínimas que el recorte por bytes respeta: las que la tira puede
+/// dibujar a la vez (`panel_view` toma las 5 primeras). Si el presupuesto no
+/// alcanzara para ellas se supera a propósito antes que dejar huecos visibles.
+const MIN_WARM_ENTRIES: usize = 5;
 
 /// Escala mínima aceptada: nunca se piden miniaturas por debajo de 1 px/pt.
 const MIN_SCALE: f32 = 1.0;
@@ -77,6 +93,10 @@ pub struct Thumbs {
     /// mientras no hay nada que dibujar.
     cold: bool,
     scale: f32,
+    /// Tope de bytes retenidos. Es `MAX_CACHED_BYTES` en producción; las
+    /// pruebas lo bajan con [`Self::set_limit_bytes`] para ejercitar el
+    /// desalojo sin decodificar imágenes enormes.
+    limit_bytes: usize,
 }
 
 struct Thumbnail {
@@ -102,6 +122,7 @@ impl Thumbs {
             order: VecDeque::new(),
             cold: false,
             scale: 1.0,
+            limit_bytes: MAX_CACHED_BYTES,
         }
     }
 
@@ -118,6 +139,7 @@ impl Thumbs {
         for entry in self.entries.values_mut() {
             entry.image = cache.file_scaled(&entry.path, THUMB_EDGE_PT, entry.scale);
         }
+        self.evict_bytes();
     }
 
     /// Reconcilia la caché con los pares `(id, ruta)` recibidos.
@@ -138,8 +160,10 @@ impl Thumbs {
             // En frío no hay nada que dibujar: soltar lo que quedara y no
             // programar decodificaciones. `warm` reactiva al mostrarse.
             let changed = !self.entries.is_empty();
-            self.entries.clear();
-            self.order.clear();
+            if changed {
+                self.entries.clear();
+                self.order.clear();
+            }
             return changed;
         }
 
@@ -153,11 +177,51 @@ impl Thumbs {
             }
         }
 
+        // Nada cambió (mismos ids, rutas, escala y orden): no se vuelve a
+        // tocar la caché de Rune; solo se reaplica el presupuesto por si una
+        // decodificación terminó desde el último sync.
+        if order == self.order
+            && order.iter().enumerate().all(|(index, id)| {
+                match self.entries.get(id) {
+                    Some(entry) => {
+                        let path = &wanted[id];
+                        entry.path == *path && entry.scale.to_bits() == scale.to_bits()
+                    }
+                    // Las de la cola pueden faltar porque el presupuesto ya
+                    // las desalojó: volver a pedirlas sería decodificar dos
+                    // veces lo mismo en la misma ventana.
+                    None => index >= MIN_WARM_ENTRIES,
+                }
+            })
+        {
+            self.evict_bytes();
+            return false;
+        }
+
         let mut old = std::mem::take(&mut self.entries);
         let mut next = HashMap::with_capacity(wanted.len().max(old.len()));
         let mut changed = wanted.len() != old.len();
+        // Una sola petición por clave de decodificación (ruta + escala): Rune
+        // deduplica por contenido, y así el mapa no guarda dos handles de lo
+        // mismo ni lo cuenta dos veces.
+        let mut requested: HashMap<(PathBuf, u32), Image> = HashMap::new();
 
-        for (id, path) in wanted {
+        for id in order.iter().copied() {
+            let path = wanted
+                .remove(&id)
+                .expect("order y wanted salen del mismo recorrido");
+            let key = (path.clone(), scale.to_bits());
+            if let Some(image) = requested.get(&key) {
+                next.insert(
+                    id,
+                    Thumbnail {
+                        path,
+                        scale,
+                        image: image.clone(),
+                    },
+                );
+                continue;
+            }
             let reused = match old.remove(&id) {
                 Some(entry) if entry.path == path && entry.scale.to_bits() == scale.to_bits() => {
                     Some(entry)
@@ -174,6 +238,7 @@ impl Thumbs {
                     Thumbnail { path, scale, image }
                 }
             };
+            requested.insert(key, entry.image.clone());
             next.insert(id, entry);
         }
 
@@ -181,7 +246,50 @@ impl Thumbs {
         changed |= !old.is_empty();
         self.entries = next;
         self.order = order;
+        self.evict_bytes();
         changed
+    }
+
+    /// Bytes del raster base RGBA8 retenidos, contando una vez cada
+    /// decodificación compartida. Las pendientes o fallidas cuentan 0.
+    pub fn bytes(&self) -> usize {
+        unique_bytes(self.entries.values().map(|entry| &entry.image))
+    }
+
+    /// Tope de bytes vigente.
+    pub fn budget_bytes(&self) -> usize {
+        self.limit_bytes
+    }
+
+    /// Solo pruebas: baja el tope para ejercitar el desalojo por bytes sin
+    /// decodificar imágenes enormes.
+    #[cfg(test)]
+    fn set_limit_bytes(&mut self, limit: usize) {
+        self.limit_bytes = limit;
+    }
+
+    /// Desaloja de la tira, de la última a la primera, mientras se pase del
+    /// presupuesto de bytes. Nunca baja de `MIN_WARM_ENTRIES`: las primeras son
+    /// las que la vista dibuja, y dejarlas sin miniatura cambiaría la UI.
+    /// Devuelve cuántas entradas se soltaron.
+    fn evict_bytes(&mut self) -> usize {
+        let mut removed = 0;
+        while self.bytes() > self.limit_bytes && self.entries.len() > MIN_WARM_ENTRIES {
+            // `order` conserva la tira completa: se busca la última retenida en
+            // vez de vaciarla, para que un sync idéntico siga siendo no-op.
+            let Some(id) = self
+                .order
+                .iter()
+                .rev()
+                .copied()
+                .find(|id| self.entries.contains_key(id))
+            else {
+                break;
+            };
+            self.entries.remove(&id);
+            removed += 1;
+        }
+        removed
     }
 
     /// Recorta la caché a `budget` entradas (0 = vaciarla), conservando las
@@ -207,6 +315,14 @@ impl Thumbs {
             if self.entries.remove(&id).is_some() {
                 removed += 1;
             }
+        }
+        if removed > 0 {
+            // Devolver también la capacidad de los mapas: en frío no se
+            // retiene nada. La caché interna de Rune suelta sus entradas
+            // muertas en la siguiente inserción; no se puede forzar desde aquí.
+            self.entries.shrink_to_fit();
+            self.order.retain(|id| self.entries.contains_key(id));
+            self.order.shrink_to_fit();
         }
         removed
     }
@@ -504,6 +620,98 @@ mod tests {
         );
         // La reconciliación posterior con las mismas claves ya es idempotente.
         assert!(!thumbs.sync(vec![(4, path.clone())], 1.5));
+
+        cleanup(&path);
+    }
+
+    /// La contabilidad usa el raster real ya decodificado (`w*h*4`) y no
+    /// cuenta dos veces un handle compartido por la misma ruta.
+    #[test]
+    fn byte_accounting_counts_each_decoded_raster_once() {
+        let path = write_png("bytes", 100, 50, [10, 10, 10, 255]);
+        let mut thumbs = Thumbs::new();
+        assert!(thumbs.sync(vec![(1, path.clone()), (2, path.clone())], 1.0));
+        assert_eq!(
+            thumbs.bytes(),
+            0,
+            "mientras decodifica no hay raster que contar"
+        );
+        thumbs.get(1).unwrap().wait().unwrap();
+        thumbs.get(2).unwrap().wait().unwrap();
+        assert_eq!(
+            thumbs.get(1).unwrap().id(),
+            thumbs.get(2).unwrap().id(),
+            "la misma ruta y escala comparte una sola decodificación"
+        );
+        // Un sync idéntico solo reaplica la contabilidad.
+        assert!(!thumbs.sync(vec![(1, path.clone()), (2, path.clone())], 1.0));
+        assert_eq!(thumbs.bytes(), 100 * 50 * 4, "w*h*4 una sola vez");
+
+        cleanup(&path);
+    }
+
+    /// El presupuesto en bytes desaloja la cola de la tira (nunca las que la
+    /// vista dibuja) y no vuelve a pedir lo desalojado con los mismos ítems.
+    #[test]
+    fn byte_budget_evicts_the_tail_but_keeps_the_visible_strip() {
+        let paths = (0..8)
+            .map(|index| write_png(&format!("budget-{index}"), 100, 100, [index as u8; 4]))
+            .collect::<Vec<_>>();
+        let items = paths
+            .iter()
+            .enumerate()
+            .map(|(index, path)| (index as u64 + 1, path.clone()))
+            .collect::<Vec<_>>();
+
+        let mut thumbs = Thumbs::new();
+        assert!(thumbs.sync(items.clone(), 1.0));
+        for id in 1..=8 {
+            thumbs.get(id).unwrap().wait().unwrap();
+        }
+        // 8 × 100×100×4 = 320 000 B; el tope deja sitio a 5 y medio.
+        let per_entry = 100 * 100 * 4;
+        thumbs.set_limit_bytes(per_entry * 5 + per_entry / 2);
+        assert_eq!(thumbs.budget_bytes(), per_entry * 5 + per_entry / 2);
+        assert!(!thumbs.sync(items.clone(), 1.0), "nada visible cambió");
+        assert_eq!(thumbs.len(), 5, "se recorta hasta el mínimo visible");
+        assert_eq!(thumbs.bytes(), per_entry * 5);
+        for id in 1..=5 {
+            assert!(thumbs.get(id).is_some(), "la tira dibuja {id}");
+        }
+        for id in 6..=8 {
+            assert!(thumbs.get(id).is_none(), "la cola {id} se desaloja");
+        }
+
+        // Con el tope por debajo de lo visible se supera a propósito antes
+        // que dejar huecos en la tira, y no se re-decodifica lo desalojado.
+        thumbs.set_limit_bytes(0);
+        assert!(!thumbs.sync(items.clone(), 1.0));
+        assert_eq!(thumbs.len(), 5, "nunca se deja la tira con huecos");
+        for id in 6..=8 {
+            assert!(
+                thumbs.get(id).is_none(),
+                "el id {id} desalojado no se vuelve a pedir"
+            );
+        }
+
+        for path in &paths {
+            cleanup(path);
+        }
+    }
+
+    /// Ocultar devuelve todos los bytes y el sync en frío no repuebla.
+    #[test]
+    fn trim_releases_every_byte_and_cold_sync_does_not_refill() {
+        let path = write_png("trim-bytes", 64, 32, [3, 4, 5, 255]);
+        let mut thumbs = Thumbs::new();
+        assert!(thumbs.sync(vec![(1, path.clone())], 1.0));
+        thumbs.get(1).unwrap().wait().unwrap();
+        assert_eq!(thumbs.bytes(), 64 * 32 * 4);
+        assert_eq!(thumbs.trim(COLD_BUDGET), 1);
+        assert_eq!(thumbs.bytes(), 0);
+        assert!(thumbs.is_cold());
+        assert!(!thumbs.sync(vec![(1, path.clone())], 1.0));
+        assert_eq!(thumbs.bytes(), 0);
 
         cleanup(&path);
     }
