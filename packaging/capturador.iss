@@ -87,8 +87,11 @@ ShowLanguageDialog=yes
 LanguageDetectionMethod=none
 UsePreviousLanguage=no
 UninstallDisplayName={#AppName} {#AppVersion} (x64)
-; Sin SetupIconFile: no hay un .ico de marca en el repositorio. El instalador,
-; los accesos y el desinstalador usan el icono del ejecutable.
+; Icono de marca del instalador y del desinstalador. La ruta es relativa a
+; SourceDir (la carpeta de este .iss); el .ico lo genera
+; packaging\icons\build-icons.py desde el PNG oficial. Los accesos usan el
+; icono embebido en el ejecutable.
+SetupIconFile=windows\capturador.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 VersionInfoVersion={#AppVersion}.0
 VersionInfoProductVersion={#AppVersion}.0
@@ -127,8 +130,8 @@ Source: "impr-pant-guia-en.txt"; DestDir: "{app}"; DestName: "PrintScreen-Guide.
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Comment: "{#AppName}"
-; IconFilename: sin .ico de marca se reutiliza el icono del ejecutable; el
-; .txt por defecto mostraría el icono del editor de texto.
+; IconFilename: el ejecutable lleva el icono de marca; el .txt por defecto
+; mostraría el icono del editor de texto.
 Name: "{group}\{cm:PrintScreenGuideShortcut}"; Filename: "{app}\Guia-ImprPant.txt"; IconFilename: "{app}\{#AppExeName}"; Check: IsSpanishLanguage
 Name: "{group}\{cm:PrintScreenGuideShortcut}"; Filename: "{app}\PrintScreen-Guide.txt"; IconFilename: "{app}\{#AppExeName}"; Check: IsEnglishLanguage
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
