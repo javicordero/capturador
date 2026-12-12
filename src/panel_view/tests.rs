@@ -770,6 +770,28 @@ fn overflow_indicator_labels_how_many_captures_are_hidden() {
         "la etiqueta no cuenta las 2 ocultas: {label:?}"
     );
 }
+
+#[test]
+fn gallery_controls_explain_the_action_and_leave_tab_order_while_busy() {
+    use crate::preferences::Language;
+    for lang in [Language::Es, Language::En] {
+        let mut state = State::default();
+        state.preferences.language = lang;
+        state.busy = true;
+        for capture in crate::screenshots::sample_batch(7) {
+            state.batch.complete(capture, true);
+        }
+        let mut runtime = Runtime::new(state, view, PANEL_SIZE, Env::default());
+        runtime.frame(0.0);
+        let elements = runtime.elements();
+        for key in ["panel-gallery", "panel-more"] {
+            let item = elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+            assert!(!item.focusable);
+            assert!(item.label.as_deref().unwrap().contains(i18n::tr(lang, "gallery.open")));
+        }
+    }
+}
+
 /// FULL-14 PNL14-02: cinco miniaturas más el indicador «+N» caben dentro
 /// del relleno de la tarjeta a `PANEL_SIZE`; no se recortan ni se solapan.
 #[test]

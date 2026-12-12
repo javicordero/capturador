@@ -146,6 +146,23 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
     let count = s.batch.count();
     let selected = s.panel_selected_count();
 
+    let gallery_button = |button: El, description: &str| {
+        let action = i18n::tr(lang, "gallery.open");
+        let button = button
+            .role("button")
+            .label(format!("{action} · {description}"))
+            .help(action)
+            .disabled(!idle)
+            .focusable(idle);
+        if idle {
+            button
+                .hover_fill(palette.accent.alpha(0.22))
+                .on_press_tx(|s: &mut State, _| s.open_gallery())
+        } else {
+            button
+        }
+    };
+
     // Cabecera: marca + contadores + acciones de ventana.
     let mut header = row()
         .key("panel-header")
@@ -176,15 +193,9 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         )
         .child({
             let count_text = i18n::capture_count(lang, count as u32);
-            let counter = badge(&palette, &metrics, &count_text, false);
-            if count > 0 && idle {
-                counter.key("panel-gallery")
-                    .role("button")
-                    .label(format!("{} · {count_text}", i18n::tr(lang, "gallery.open")))
-                    .help(i18n::tr(lang, "gallery.open"))
-                    .focusable(true)
-                    .hover_fill(palette.surface_hover)
-                    .on_press_tx(|s: &mut State, _| s.open_gallery())
+            let counter = badge(&palette, &metrics, &count_text, idle && count > 0);
+            if count > 0 {
+                gallery_button(counter.key("panel-gallery"), &count_text)
             } else {
                 counter
             }
@@ -414,32 +425,24 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         }
         if count > 5 {
             let extra = count - 5;
-            strip = strip.child(
-                el().key("panel-more")
-                    .size(metrics.px(42.0), metrics.px(60.0))
-                    .center()
-                    .radius(metrics.radius_md())
-                    .fill(palette.surface)
-                    // El "+N" visible es solo el número: la etiqueta accesible
-                    // dice qué cuenta, en el idioma del panel.
-                    .role("button")
-                    .focusable(idle)
-                    .help(i18n::tr(lang, "gallery.open"))
-                    .hover_fill(palette.surface_hover)
-                    .on_press_tx(|s: &mut State, _| s.open_gallery())
-                    .label(trf_or(
-                        lang,
-                        KEY_MORE,
-                        "{n} capturas más",
-                        "n",
-                        &extra.to_string(),
-                    ))
-                    .child(
-                        text(format!("+{extra}"))
-                            .font(label(11.5, 600.0))
-                            .color(palette.text_secondary),
-                    ),
+            let description = trf_or(
+                lang,
+                KEY_MORE,
+                "{n} capturas más",
+                "n",
+                &extra.to_string(),
             );
+            let more = el().key("panel-more")
+                .size(metrics.px(42.0), metrics.px(60.0))
+                .center()
+                .radius(metrics.radius_md())
+                .fill(if idle { palette.accent.alpha(0.14) } else { palette.surface })
+                .child(
+                    text(format!("+{extra}"))
+                        .font(label(11.5, 600.0))
+                        .color(if idle { palette.accent } else { palette.text_secondary }),
+                );
+            strip = strip.child(gallery_button(more, &description));
         }
     }
     card = card.child(strip);
