@@ -4,7 +4,10 @@
 //! Impr Pant cuando Ajustes cambia el atajo de captura.
 
 use super::*;
-use std::sync::{Condvar, OnceLock};
+use std::{
+    collections::VecDeque,
+    sync::{Condvar, OnceLock},
+};
 
 impl State {
     pub fn is_dark(&self, system_dark: bool) -> bool {
@@ -91,7 +94,7 @@ impl State {
                 if let Err(error) = outcome {
                     // Un fallo de escritura no puede quedar oculto: el panel
                     // muestra el mismo aviso que daba el guardado síncrono.
-                    handle.update(move |s, _| {
+                    post_panel(&handle, move |s| {
                         s.message =
                             crate::i18n::trf(language, "message.save_failed", &[("error", &error)]);
                     });
@@ -140,6 +143,9 @@ struct SaveJob {
 #[derive(Default)]
 struct SaveQueue {
     pending: std::collections::BTreeMap<PathBuf, SaveJob>,
+    /// Hay una escritura ya sacada de `pending` y todavía sin terminar: el
+    /// drenaje no puede dar por vacía la cola mientras esto sea `true`.
+    active: bool,
     stopping: bool,
 }
 
@@ -194,17 +200,43 @@ impl PreferencesWriter {
                 completions,
             },
         );
-        wake.notify_one();
+        // `notify_all`, no `notify_one`: además del hilo escritor puede haber
+        // un `flush` esperando y despertar solo a uno dejaría al otro dormido.
+        wake.notify_all();
+    }
+
+    /// Espera a que no quede ninguna escritura pendiente ni en curso.
+    ///
+    /// Devuelve `false` si se agota `timeout`; nunca detiene al escritor, así
+    /// que tras un plazo agotado se puede volver a intentar o seguir usando.
+    fn flush(&self, timeout: Duration) -> bool {
+        let (lock, wake) = &*self.shared;
+        let deadline = Instant::now() + timeout;
+        let mut queue = lock.lock().unwrap_or_else(|error| error.into_inner());
+        while !queue.pending.is_empty() || queue.active {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            queue = wake
+                .wait_timeout(queue, left)
+                .unwrap_or_else(|error| error.into_inner())
+                .0;
+        }
+        true
     }
 }
 
 impl Drop for PreferencesWriter {
+    /// Cierra el canal: el hilo escritor vacía lo que quede pendiente y
+    /// termina, y `join` espera a que la última escritura acabe en disco.
     fn drop(&mut self) {
         let (lock, wake) = &*self.shared;
-        if let Ok(mut queue) = lock.lock() {
+        {
+            let mut queue = lock.lock().unwrap_or_else(|error| error.into_inner());
             queue.stopping = true;
-            wake.notify_all();
         }
+        wake.notify_all();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -229,6 +261,7 @@ fn preferences_worker(shared: Arc<(Mutex<SaveQueue>, Condvar)>, io: SaveIo) {
                 .cloned()
                 .expect("hay un pendiente");
             let job = queue.pending.remove(&path).expect("existe");
+            queue.active = true;
             (path, job)
         };
         // Un fallo inesperado del propio escritor no puede matar al hilo ni
@@ -238,6 +271,15 @@ fn preferences_worker(shared: Arc<(Mutex<SaveQueue>, Condvar)>, io: SaveIo) {
                 .unwrap_or_else(|_| {
                     Err("El guardado de preferencias falló inesperadamente.".into())
                 });
+        {
+            // La escritura ya terminó: quien espere el drenaje (salida o
+            // `flush`) puede despertar, aunque las finalizaciones de UI sigan.
+            let (lock, wake) = &*shared;
+            let mut queue = lock.lock().unwrap_or_else(|error| error.into_inner());
+            queue.active = false;
+            drop(queue);
+            wake.notify_all();
+        }
         for completion in job.completions {
             let outcome = outcome.clone();
             // Un aviso que entre en pánico no puede tumbar al escritor y dejar
@@ -247,12 +289,103 @@ fn preferences_worker(shared: Arc<(Mutex<SaveQueue>, Condvar)>, io: SaveIo) {
     }
 }
 
+/// Aviso de finalización encolado para la UI.
+///
+/// El escritor puede terminar varias escrituras en un mismo turno; cada una
+/// encola su trabajo aquí en vez de pedir un `update` propio. La UI drena la
+/// cola entera en un solo aviso, así que una ráfaga produce un update (y un
+/// repintado), no uno por resultado, sin perder ningún aviso.
+struct Mailbox<T> {
+    tasks: Mutex<VecDeque<Box<dyn FnOnce(&mut T) + Send>>>,
+    scheduled: AtomicBool,
+}
+
+impl<T> Mailbox<T> {
+    const fn new() -> Self {
+        Self {
+            tasks: Mutex::new(VecDeque::new()),
+            scheduled: AtomicBool::new(false),
+        }
+    }
+
+    /// Encola una tarea. `true` si esta tarea debe programar el drenaje (la
+    /// primera de la ráfaga); las siguientes se consumen con ella.
+    fn push(&self, task: Box<dyn FnOnce(&mut T) + Send>) -> bool {
+        let mut tasks = self.tasks.lock().unwrap_or_else(|error| error.into_inner());
+        tasks.push_back(task);
+        !self.scheduled.swap(true, Ordering::AcqRel)
+    }
+
+    /// Ejecuta todo lo encolado, en orden. Lo que llegue durante el drenaje
+    /// queda para el siguiente (el `push` volverá a programarlo).
+    fn drain(&self, target: &mut T) {
+        // Primero se libera la marca: un productor durante el drenaje debe
+        // poder programar otro turno aunque este se quede sin tareas.
+        self.scheduled.store(false, Ordering::Release);
+        // Se toma la foto de la cola: lo que llegue mientras se ejecutan las
+        // tareas no alarga este turno; irá en el siguiente.
+        let tasks: Vec<_> = self
+            .tasks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .drain(..)
+            .collect();
+        for task in tasks {
+            task(target);
+        }
+    }
+}
+
+static PANEL_MAILBOX: Mailbox<State> = Mailbox::new();
+static SETTINGS_MAILBOX: Mailbox<settings::Settings> = Mailbox::new();
+
+/// Encola trabajo del panel y programa un único update para toda la ráfaga.
+fn post_panel(handle: &AppHandle<State>, task: impl FnOnce(&mut State) + Send + 'static) {
+    if PANEL_MAILBOX.push(Box::new(task)) {
+        handle.update(|state, _| PANEL_MAILBOX.drain(state));
+    }
+}
+
+/// Como [`post_panel`], para la ventana de Ajustes.
+fn post_settings(
+    handle: &AppHandle<settings::Settings>,
+    task: impl FnOnce(&mut settings::Settings) + Send + 'static,
+) {
+    if SETTINGS_MAILBOX.push(Box::new(task)) {
+        handle.update(|settings, _| SETTINGS_MAILBOX.drain(settings));
+    }
+}
+
 /// Escritor compartido por panel y Ajustes: una sola ruta real, un solo hilo.
+static WRITER: OnceLock<Option<PreferencesWriter>> = OnceLock::new();
+
+/// Plazo máximo para drenar preferencias al salir.
+const EXIT_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Último paso antes de que Rune termine el proceso.
+///
+/// La salida normal es *fast exit*: Rune no ejecuta destructores, así que el
+/// `Drop` del escritor (que vive en un `OnceLock`) nunca corre. Este gancho,
+/// registrado por [`preferences_writer`], espera a que la cola llegue a disco.
+fn flush_preferences_at_exit() {
+    let Some(Some(writer)) = WRITER.get() else {
+        return;
+    };
+    if !writer.flush(EXIT_FLUSH_TIMEOUT) {
+        eprintln!("capturador: quedaron preferencias sin escribir al salir");
+    }
+}
+
 fn preferences_writer() -> Option<&'static PreferencesWriter> {
-    static WRITER: OnceLock<Option<PreferencesWriter>> = OnceLock::new();
     WRITER
         .get_or_init(|| match PreferencesWriter::start() {
-            Ok(writer) => Some(writer),
+            Ok(writer) => {
+                // Se registra antes de la primera escritura: si otro
+                // componente ya registró su gancho, este no corre (ver
+                // `rune::fast_exit`).
+                rune::fast_exit(flush_preferences_at_exit);
+                Some(writer)
+            }
             Err(error) => {
                 eprintln!("capturador: no se pudo iniciar el guardado de preferencias: {error}");
                 None
@@ -563,8 +696,8 @@ fn settings_save_completion(
                 .lock()
                 .map(|guard| guard.clone())
                 .unwrap_or_else(|_| updated.clone());
-            settings_handle.update(move |s, _| s.sync(for_settings));
-            panel_handle.update(move |s, _| {
+            post_settings(&settings_handle, move |s| s.sync(for_settings));
+            post_panel(&panel_handle, move |s| {
                 // Se aplica la acción sobre el estado actual del panel en vez
                 // de pisarlo con una foto: un cambio concurrente (p. ej. el
                 // espejo de Impr Pant) sobrevive al guardado de Ajustes.
@@ -605,9 +738,10 @@ fn settings_save_completion(
             }
             let for_settings = error.clone();
             let for_panel = error;
-            settings_handle
-                .update(move |s, _| s.reject(format!("No se pudo aplicar: {for_settings}")));
-            panel_handle.update(move |s, _| {
+            post_settings(&settings_handle, move |s| {
+                s.reject(format!("No se pudo aplicar: {for_settings}"))
+            });
+            post_panel(&panel_handle, move |s| {
                 if !superseded {
                     s.preferences = revert;
                     // La reversión puede fallar: la fila del atajo no debe
@@ -761,5 +895,168 @@ mod tests {
             "no quedan temporales: {leftovers:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Una ráfaga de avisos se funde en un solo drenaje: solo el primero pide
+    /// programarlo y todos se aplican, en orden.
+    #[test]
+    fn mailbox_coalesces_a_burst_into_one_drain() {
+        let mailbox: Mailbox<Vec<u32>> = Mailbox::new();
+        let mut target = Vec::new();
+        assert!(mailbox.push(Box::new(|target: &mut Vec<u32>| target.push(1))));
+        assert!(!mailbox.push(Box::new(|target: &mut Vec<u32>| target.push(2))));
+        assert!(!mailbox.push(Box::new(|target: &mut Vec<u32>| target.push(3))));
+        mailbox.drain(&mut target);
+        assert_eq!(target, vec![1, 2, 3]);
+        assert!(
+            mailbox.push(Box::new(|target: &mut Vec<u32>| target.push(4))),
+            "tras drenar se vuelve a programar"
+        );
+        mailbox.drain(&mut target);
+        assert_eq!(target, vec![1, 2, 3, 4]);
+    }
+
+    /// Lo que llega durante un drenaje no se pierde ni se ejecuta en el mismo
+    /// turno: queda para el siguiente, que el `push` ya programó.
+    #[test]
+    fn mailbox_keeps_what_arrives_during_a_drain_for_the_next_one() {
+        let mailbox = Arc::new(Mailbox::<Vec<u32>>::new());
+        let nested = mailbox.clone();
+        assert!(mailbox.push(Box::new(move |target: &mut Vec<u32>| {
+            target.push(1);
+            nested.push(Box::new(|target: &mut Vec<u32>| target.push(2)));
+        })));
+        let mut target = Vec::new();
+        mailbox.drain(&mut target);
+        assert_eq!(target, vec![1]);
+        mailbox.drain(&mut target);
+        assert_eq!(target, vec![1, 2]);
+    }
+
+    /// IO que bloquea la primera escritura hasta que el test la suelta y
+    /// registra cada estado recibido.
+    fn blocking_io() -> (
+        SaveIo,
+        mpsc::Receiver<()>,
+        mpsc::Sender<()>,
+        Arc<Mutex<Vec<Preferences>>>,
+    ) {
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let writes = Arc::new(Mutex::new(Vec::<Preferences>::new()));
+        let io: SaveIo = {
+            let writes = writes.clone();
+            let first = Mutex::new(Some((started_tx, release_rx)));
+            Arc::new(move |_path, preferences| {
+                writes.lock().unwrap().push(preferences.clone());
+                let blocked = first.lock().unwrap().take();
+                if let Some((started, release)) = blocked {
+                    started.send(()).unwrap();
+                    release.recv().unwrap();
+                }
+                Ok(())
+            })
+        };
+        (io, started_rx, release_tx, writes)
+    }
+
+    /// Soltar el escritor cierra el canal y drena: la última escritura
+    /// pendiente se escribe antes de que `drop` vuelva, aunque haya otra en
+    /// curso.
+    #[test]
+    fn dropping_the_writer_drains_the_last_pending_write() {
+        let (io, started, release, writes) = blocking_io();
+        let writer = PreferencesWriter::start_with(io).unwrap();
+        let path = scratch("drain").join("preferences.json");
+
+        let mut first = Preferences::default();
+        first.capture_sound = true;
+        writer.submit(path.clone(), first, None);
+        started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("la primera escritura arranca");
+
+        let mut last = Preferences::default();
+        last.capture_sound = false;
+        writer.submit(path, last.clone(), None);
+
+        let (dropped_tx, dropped_rx) = mpsc::channel();
+        let (drop_started_tx, drop_started_rx) = mpsc::channel();
+        let drop_worker = thread::spawn(move || {
+            drop_started_tx.send(()).unwrap();
+            drop(writer);
+            dropped_tx.send(()).unwrap();
+        });
+        drop_started_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("el drop arranca");
+        assert!(
+            dropped_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "el drop espera a que termine la escritura en curso"
+        );
+        release.send(()).unwrap();
+        dropped_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("el drop drena la cola y termina");
+        drop_worker.join().unwrap();
+        assert_eq!(
+            writes.lock().unwrap().last(),
+            Some(&last),
+            "la última escritura pendiente no se pierde"
+        );
+    }
+
+    /// `flush` espera a la escritura en curso (no solo a la cola) y no deja
+    /// al escritor parado: tras un plazo agotado se puede reintentar.
+    #[test]
+    fn flush_waits_for_the_write_in_flight_and_keeps_the_writer_usable() {
+        let (io, started, release, _writes) = blocking_io();
+        let writer = PreferencesWriter::start_with(io).unwrap();
+        let path = scratch("flush").join("preferences.json");
+        writer.submit(path.clone(), Preferences::default(), None);
+        started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("la escritura arranca");
+
+        assert!(
+            !writer.flush(Duration::from_millis(50)),
+            "con la escritura en curso y sin plazo suficiente, no drena"
+        );
+        let (flushed_tx, flushed_rx) = mpsc::channel();
+        let (flush_started_tx, flush_started_rx) = mpsc::channel();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                flush_started_tx.send(()).unwrap();
+                flushed_tx
+                    .send(writer.flush(Duration::from_secs(10)))
+                    .unwrap();
+            });
+            flush_started_rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("el flush arranca");
+            assert!(
+                flushed_rx.recv_timeout(Duration::from_millis(100)).is_err(),
+                "flush espera a que la escritura en curso termine"
+            );
+            release.send(()).unwrap();
+            assert!(
+                flushed_rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+                "tras soltar la escritura, flush drena"
+            );
+        });
+
+        // Sigue vivo: una segunda escritura se atiende sin bloqueo.
+        let (done_tx, done_rx) = mpsc::channel();
+        writer.submit(
+            path,
+            Preferences::default(),
+            Some(Box::new(move |outcome| {
+                done_tx.send(outcome).unwrap();
+            })),
+        );
+        done_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("termina")
+            .expect("sin error");
     }
 }
