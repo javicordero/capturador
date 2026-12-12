@@ -1,0 +1,4 @@
+// Icono de marca del ejecutable de Windows.
+// Lo compila build.rs con rc.exe (Windows SDK) y el .res se pasa al enlazador
+// MSVC. El .ico lo genera packaging/icons/build-icons.py desde el PNG oficial.
+1 ICON "capturador.ico"
