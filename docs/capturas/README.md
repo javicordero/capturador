@@ -1,31 +1,34 @@
 # Capturas de la interfaz
 
-Fecha: 2026-12-12. Commit del set: `422f426`. Binario:
-`target/debug/capturador.exe`, compilado con
-`cargo build --locked --features rune/tooling` (Rune `a32440d`).
+Fecha: 2026-12-12. Binario: `target/debug/capturador.exe`, compilado desde
+`e22f02e` con `cargo build --locked --features rune/tooling` (Rune
+`a32440d`).
 
 El set vigente vive en [`actual/`](actual/) y son **renders deterministas** del
 panel en modo demo (Rune headless con `--snap`), no ventanas nativas. Los datos
-son sintéticos y todas las imágenes usan el tema oscuro, el tema por defecto.
+son sintéticos y cada captura fija su tema con `--theme`, para no depender del
+tema de Windows del equipo.
 
 ## Set actual
 
 | Archivo | Escena | Tema | Tamaño lógico | PNG | Bytes | SHA-256 (16) |
 |---|---|---|---|---|---|---|
-| `actual/panel-lote-oscuro.png` | `lote` | oscuro | 572×176 pt | 1144×352 | 38681 | `C8151576450A58E0` |
-| `actual/panel-modos-oscuro.png` | `modos` | oscuro | 572×208 pt | 1144×416 | 50342 | `A62A8C88AF022B6F` |
+| `actual/panel-lote-oscuro.png` | `lote` | oscuro | 572×176 pt | 1144×352 | 38660 | `6FEFA97FE7434485` |
+| `actual/panel-lote-claro.png` | `lote` | claro | 572×176 pt | 1144×352 | 38681 | `C8151576450A58E0` |
+| `actual/panel-modos-oscuro.png` | `modos` | oscuro | 572×208 pt | 1144×416 | 50552 | `3F6B0B2F44342F34` |
+| `actual/panel-modos-claro.png` | `modos` | claro | 572×208 pt | 1144×416 | 50342 | `A62A8C88AF022B6F` |
 
-Ambas con `--scale 2` (2×, texto nítido) y `--settle`. `PANEL_SIZE` es 572×176
+Todas con `--scale 2` (2×, texto nítido) y `--settle`. `PANEL_SIZE` es 572×176
 y `PANEL_SIZE_EXPANDED` 572×208 (`src/ui/window.rs`); `modos` usa la base
 expandida porque despliega la fila secundaria. La banda de Impr Pant no aparece
 en estos renders: sumaría `NOTICE_EXTRA_HEIGHT` = 37 pt (213/245).
 
-**Por qué estas dos:** `lote` muestra el estado compacto y el flujo principal
-(cabecera, tira de tres miniaturas, acciones por icono y estado); `modos`
-muestra la fila secundaria desplegada, que es la parte que más ha cambiado. Las
-tres miniaturas salen de `screenshots::sample_batch`, sin nombres de archivo
-reales, rutas ni historial del usuario. Se descartaron `seleccion`, `sesion` y
-`vacio` por redundantes con `lote` para un set de dos.
+**Por qué estas dos escenas en dos temas:** `lote` muestra el estado compacto y
+el flujo principal (cabecera, tira de tres miniaturas, acciones por icono y
+estado); `modos` muestra la fila secundaria desplegada, que es la parte que más
+ha cambiado. Las miniaturas salen de `screenshots::sample_batch`, sin nombres
+de archivo reales, rutas ni historial del usuario. El par claro/oscuro enseña
+las dos paletas propias del panel; la clara no es una inversión de la oscura.
 
 ## Cómo regenerarlas
 
@@ -46,40 +49,39 @@ reales, rutas ni historial del usuario. Se descartaron `seleccion`, `sesion` y
    Remove-Item Env:CAPTURADOR_DEMO* -ErrorAction SilentlyContinue
    ```
 
-3. Renderizar (una orden por archivo):
+3. Renderizar (una orden por archivo; el tema siempre explícito):
 
    ```powershell
-   .\target\debug\capturador.exe --snap "$out\panel-lote-oscuro.png" --scene lote --size 572x176 --scale 2 --settle
-   .\target\debug\capturador.exe --snap "$out\panel-modos-oscuro.png" --scene modos --size 572x208 --scale 2 --settle
+   .\target\debug\capturador.exe --snap "$out\panel-lote-oscuro.png" --theme dark --scene lote --size 572x176 --scale 2 --settle
+   .\target\debug\capturador.exe --snap "$out\panel-lote-claro.png" --theme light --scene lote --size 572x176 --scale 2 --settle
+   .\target\debug\capturador.exe --snap "$out\panel-modos-oscuro.png" --theme dark --scene modos --size 572x208 --scale 2 --settle
+   .\target\debug\capturador.exe --snap "$out\panel-modos-claro.png" --theme light --scene modos --size 572x208 --scale 2 --settle
    ```
 
 4. Copiar los PNG a `docs/capturas/actual/`.
 
 `CAPTURADOR_SHOT` elige la ventana (`panel` aquí), `--scene` la escena de
-`src/ui/demo.rs`, `--size` se da en puntos y `--scale` multiplica a píxeles.
+`src/ui/demo.rs`, `--theme` el tema (`dark`/`light`; sin él, Sistema sigue a
+Windows), `--size` se da en puntos y `--scale` multiplica a píxeles.
 `CAPTURADOR_DEMO` también siembra escenas (`lote` produce el mismo PNG que
-`--scene lote`), pero no conoce `claro`; el set usa `--scene`.
+`--scene lote`) y `CAPTURADOR_DEMO_THEME=claro` fija el tema claro; la escena
+`claro` es equivalente a `--theme light` para el contenido del panel.
 
-### Tema claro: no reproducible en este build
-
-Se probaron `--theme light`, `CAPTURADOR_DEMO_THEME=claro` y un
-`preferences.json` válido con `"theme":"light"`: los tres producen un PNG
-**byte a byte idéntico** al oscuro (mismo SHA-256). La escena `claro` fija
-`s.preferences.theme = Theme::Light`, pero el render sigue saliendo oscuro; la
-causa no se ha tocado en esta tarea (no se modifica código). Por eso el set es
-solo oscuro: la paleta clara está documentada en los README y en
-`src/panel_theme.rs`, no en una captura.
+> Antes de `e22f02e` el contenido ignoraba `--theme`: `resolve_theme_for`
+> releía el registro de Windows y descartaba el override de Rune. En este equipo
+> (Windows en claro) el set llamado «oscuro» era en realidad el claro. Las
+> capturas actuales fijan el tema explícito.
 
 ## Aislamiento de datos y riesgo
 
 - `LOCALAPPDATA` redirigido a un perfil temporal vacío: al terminar, el
-  directorio `Capturador` seguía vacío, sin `preferences.json`. Las
+  directorio `Capturador` sigue vacío, sin `preferences.json`. Las
   preferencias reales no se leen ni se escriben.
 - **HKCU no se aísla con `LOCALAPPDATA`.** En la ruta `--snap` el binario no
   llama a `platform::initialize` (`src/main.rs`): no registra atajos, no crea
   bandeja, no escribe preferencias y no toca «Iniciar con Windows» ni Impr Pant.
-  La única lectura posible de HKCU es `AppsUseLightTheme` (tema del sistema)
-  al resolver `Theme::System`; es solo lectura. El idioma del instalador no
+  La única lectura de HKCU posible es el tema del sistema; ya no la hace el
+  contenido, que usa el valor resuelto por Rune. El idioma del instalador no
   aplica porque no se ejecuta el instalador.
 - No se usaron `--setup-printscreen` ni `CAPTURADOR_SHOT=printscreen`.
 
@@ -109,5 +111,4 @@ de esas carpetas que ya no existen; no se reescriben.
   monitor activo.
 
 Límites: un render headless no prueba translucidez, sombra DWM, redondeo
-nativo, escalado DPI real, foco ni interacción; el tema claro no es
-reproducible con este build.
+nativo, escalado DPI real, foco ni interacción.
