@@ -330,7 +330,7 @@ pub(crate) fn save_scroll_result_to(
     let file = std::fs::File::create_new(&path)
         .map_err(|error| format!("No se pudo crear {}: {error}", path.display()))?;
     let mut writer = BufWriter::new(file);
-    let result = encode_capture_png(&mut writer, &region.rgba, region.width, region.height)
+    let result = encode_pixels(&mut writer, region.rgba.into(), region.width, region.height)
         .and_then(|()| writer.flush().map_err(|error| error.to_string()));
     if let Err(error) = result {
         drop(writer);

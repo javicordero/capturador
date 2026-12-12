@@ -535,3 +535,35 @@ fn history_import_4k() {
         png.len() as u64,
     );
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "sonda aislada: CAPTURADOR_PNG_PROBE=borrowed|owned"]
+fn long_capture_png_peak() {
+    let (w, h) = (3840, 8640);
+    let pixels = synthetic_rgba(w, h, 5).into_raw();
+    let mode = std::env::var("CAPTURADOR_PNG_PROBE").unwrap_or_else(|_| "owned".into());
+    let started = Instant::now();
+    match mode.as_str() {
+        "owned" => crate::platform::capture::encode_pixels(std::io::sink(), pixels.into(), w, h),
+        "borrowed" => crate::platform::capture::encode_capture_png(std::io::sink(), &pixels, w, h),
+        _ => panic!("CAPTURADOR_PNG_PROBE=borrowed|owned"),
+    }
+    .unwrap();
+    let elapsed = started.elapsed();
+    let peak = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id()),
+        ])
+        .output()
+        .unwrap();
+    assert!(peak.status.success());
+    let bytes = String::from_utf8(peak.stdout)
+        .unwrap()
+        .trim()
+        .parse::<u64>()
+        .unwrap();
+    println!("[png-probe] {mode} {elapsed:?} peak={bytes}");
+}

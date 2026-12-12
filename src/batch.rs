@@ -236,46 +236,21 @@ impl Store {
         Err(io::Error::other("no se pudo reservar un directorio único"))
     }
 
-    pub fn record(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<Capture, String> {
+    pub fn record<'a>(
+        &mut self,
+        width: u32,
+        height: u32,
+        rgba: impl Into<std::borrow::Cow<'a, [u8]>>,
+    ) -> Result<Capture, String> {
+        let rgba = rgba.into();
         let length = usize::try_from(u64::from(width) * u64::from(height))
             .ok()
             .and_then(|n| n.checked_mul(4));
         if width == 0 || height == 0 || length != Some(rgba.len()) {
             return Err("Dimensiones inválidas".into());
         }
-        let created = SystemTime::now();
-        self.serial = self
-            .serial
-            .checked_add(1)
-            .ok_or("Se agotaron los IDs de captura")?;
-        let id = self.serial;
-        let group = self.dir.file_name().unwrap_or_default().to_string_lossy();
-        let path = self.dir.join(format!("Captura-{group}-{id:04}.png"));
-        let file = OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&path)
-            .map_err(|e| e.to_string())?;
-        let mut writer = BufWriter::new(file);
-        // Codificador compartido con la captura: Level(3) + Adaptive y RGB8
-        // solo cuando todos los píxeles son opacos. El decodificado es
-        // idéntico píxel a píxel (el alfa omitido era 255 en todos).
-        let saved = crate::platform::capture::encode_capture_png(&mut writer, rgba, width, height)
-            .and_then(|()| writer.flush().map_err(|e| e.to_string()))
-            // `flush` only empties the in-process buffer: the bytes may still
-            // sit in the OS cache. Without `sync_all` a power cut can leave a
-            // definitively named, truncated PNG behind.
-            .and_then(|()| writer.get_ref().sync_all().map_err(|e| e.to_string()));
-        drop(writer);
-        if let Err(e) = saved {
-            let _ = fs::remove_file(&path);
-            return Err(format!("No se pudo escribir el PNG: {e}"));
-        }
-        Ok(Capture {
-            id,
-            created,
-            dimensions: (width, height),
-            path,
+        self.store_png((width, height), |writer| {
+            crate::platform::capture::encode_pixels(writer, rgba, width, height)
         })
     }
 
@@ -318,19 +293,7 @@ impl Store {
     /// el búfer RGBA mida exactamente `ancho * alto * 4`: una imagen inválida
     /// se rechaza antes de escribir nada.
     pub fn import_image(&mut self, image: &image::RgbaImage) -> Result<Capture, String> {
-        let (width, height) = image.dimensions();
-        if width == 0 || height == 0 {
-            return Err("La imagen no tiene dimensiones válidas".into());
-        }
-        let expected = usize::try_from(u64::from(width) * u64::from(height))
-            .ok()
-            .and_then(|pixels| pixels.checked_mul(4));
-        if expected != Some(image.as_raw().len()) {
-            return Err("El búfer RGBA no coincide con las dimensiones".into());
-        }
-        self.store_png((width, height), |writer| {
-            crate::platform::capture::encode_capture_png(writer, image.as_raw(), width, height)
-        })
+        self.record(image.width(), image.height(), image.as_raw())
     }
 
     /// Elimina del almacén el PNG de una captura que nunca llegó al lote
@@ -378,7 +341,7 @@ impl Store {
                     let mut writer = BufWriter::new(file);
                     let saved = write(&mut writer)
                         .and_then(|()| writer.flush().map_err(|error| error.to_string()))
-                        // Igual que `record`: los bytes deben estar en disco,
+                        // Los bytes deben estar en disco,
                         // no solo en la caché del sistema, antes de publicar
                         // la ruta.
                         .and_then(|()| {

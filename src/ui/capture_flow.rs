@@ -282,7 +282,7 @@ impl State {
                                 store.as_mut().unwrap().record(
                                     region.width,
                                     region.height,
-                                    &region.rgba,
+                                    region.rgba,
                                 )
                             })
                             .transpose()

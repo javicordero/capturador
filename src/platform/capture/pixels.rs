@@ -193,18 +193,26 @@ fn rgba_is_opaque(rgba: &[u8]) -> bool {
 /// of the raw bytes and hurts compression, so opaque images (all real captures)
 /// are encoded without it.
 ///
-/// This is the encoder the capture store must use: `batch.rs`'s
-/// `Store::record` still calls `PngEncoder::new` (Fast + Adaptive + RGBA8)
-/// and should delegate here instead (contract documented in the CAP-PNG-01
-/// report; batch.rs is owned by another worker).
 pub(crate) fn encode_capture_png<W: Write>(
     writer: W,
     rgba: &[u8],
     width: u32,
     height: u32,
 ) -> Result<(), String> {
+    encode_pixels(writer, std::borrow::Cow::Borrowed(rgba), width, height)
+}
+
+/// Si el productor cede los píxeles, compacta RGBA opaco en su propio búfer.
+/// Una entrada prestada conserva sus bytes originales.
+pub(crate) fn encode_pixels<W: Write>(
+    writer: W,
+    rgba: std::borrow::Cow<'_, [u8]>,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::{ExtendedColorType, ImageEncoder};
+    use std::borrow::Cow;
 
     if width == 0 || height == 0 {
         return Err(format!("PNG: dimensiones inválidas {width}x{height}"));
@@ -221,17 +229,31 @@ pub(crate) fn encode_capture_png<W: Write>(
 
     let encoder =
         PngEncoder::new_with_quality(writer, CompressionType::Level(3), FilterType::Adaptive);
-    if rgba_is_opaque(rgba) {
-        let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-        for px in rgba.chunks_exact(4) {
-            rgb.extend_from_slice(&px[..3]);
-        }
+    if rgba_is_opaque(&rgba) {
+        let rgb = match rgba {
+            Cow::Borrowed(bytes) => {
+                let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+                for px in bytes.chunks_exact(4) {
+                    out.extend_from_slice(&px[..3]);
+                }
+                out
+            }
+            Cow::Owned(mut bytes) => {
+                // Se lee cada píxel antes de sobrescribirlo; 3*i <= 4*i.
+                let pixels = bytes.len() / 4;
+                for i in 1..pixels {
+                    bytes.copy_within(4 * i..4 * i + 3, 3 * i);
+                }
+                bytes.truncate(pixels * 3);
+                bytes
+            }
+        };
         encoder
             .write_image(&rgb, width, height, ExtendedColorType::Rgb8)
             .map_err(|e| format!("PNG RGB8: {e}"))
     } else {
         encoder
-            .write_image(rgba, width, height, ExtendedColorType::Rgba8)
+            .write_image(&rgba, width, height, ExtendedColorType::Rgba8)
             .map_err(|e| format!("PNG RGBA8: {e}"))
     }
 }
@@ -562,6 +584,20 @@ mod tests {
             px[3] = alpha(i);
         }
         v
+    }
+
+    #[test]
+    fn owned_and_borrowed_png_match_for_opaque_and_translucent_pixels() {
+        for (w, h) in [(1, 1), (2, 1), (17, 31), (513, 7)] {
+            let mut pixels = make_rgba(w, h);
+            for alpha in [255, 0, 127] {
+                *pixels.last_mut().unwrap() = alpha;
+                let mut png = Vec::new();
+                encode_pixels(&mut png, pixels.clone().into(), w, h).unwrap();
+                assert_eq!(png, encode_rgba_png(&pixels, w, h));
+                assert_eq!(decode_rgba_png(&png).1, pixels);
+            }
+        }
     }
 
     #[test]
