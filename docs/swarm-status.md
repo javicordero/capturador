@@ -79,10 +79,10 @@ de otro worker.
     configurada, pero no borra si hay ventanas fijadas abiertas o capturas en
     el lote (UI-FIX-01). Falta la API de leases por id para levantar la guarda
     con seguridad.
-11. **Tamaños derivados del contenido**: galería 560×266; panel 628×198/248
-    (+43 con banda Impr Pant), HUD 334×68 y aviso 364 de ancho. El panel se
-    coloca dentro del **área de trabajo**, no del rectángulo completo del
-    monitor.
+11. **Tamaños derivados del contenido**: galería 560×266; panel 572×176/208
+    (+37 con banda Impr Pant → 213/245), HUD 334×68 y aviso 364 de ancho. El
+    panel se coloca dentro del **área de trabajo**, no del rectángulo completo
+    del monitor.
 
 ## Propiedad de archivos (un solo escritor a la vez)
 
@@ -218,10 +218,13 @@ informes en `reports/`.
   instaló con `dpkg -i --force-depends`, arrancó en X11 bajo WSLg y se
   desinstaló. Los scripts siguen validados estructuralmente en Windows
   (`build-deb.ps1`, dry runs, `sh -n`, YAML de CI). La licencia ya está
-  declarada (MIT); bloqueo restante: el icono es provisional.
-- **Release e instalador compilados el 2026-12-11**: `capturador.exe` de
-  36 185 088 bytes (SHA-256 `5503F0EA…`) y
-  `Capturador-0.1.0-x64-setup.exe` de 11 609 218 bytes (SHA-256 `1FCDD617…`).
+  declarada (MIT) y el icono oficial ya está integrado; queda comprobarlo en
+  un escritorio Linux real.
+- **Release e instalador compilados el 2026-12-11**: el instalador
+  publicado de la rc1 (`Capturador-0.1.0-x64-setup.exe`) está verificado en
+  GitHub; sus cifras viven solo en `docs/release-notes-0.1.0-rc1.md`. El
+  ejecutable y el instalador locales no fijan cifra: cambian en cada
+  compilación y se remiden con `Get-Item`/`Get-FileHash`.
   Instalación y desinstalación silenciosas verificadas sin la tarea de Impr
   Pant (ExitCode 0; sin cambios en el ajuste de Windows). La matriz M-06 no se
   ejecutó y tampoco hay validación física de Impr Pant (entrega de la tecla,
@@ -233,7 +236,7 @@ informes en `reports/`.
   quedan como historia.
 - Medición de SIZE-01: la pasada a 175 % con el panel de 660×273 dio 1155×478
   px (cliente exacto, 15,1 pt de vacío). Con los tamaños actuales
-  628×198/241 no se ha repetido: **sin medir**. Ajustes 800×640 exacto.
+  572×176/213 no se ha repetido: **sin medir**. Ajustes 800×640 exacto.
 
 ## Workers activos al cerrar este tablero
 
@@ -260,7 +263,8 @@ informes en `reports/`.
 4. Recuadro → PNG → portapapeles y DPI mixto (R-01b), incluida la entrega física
    de la tecla.
 5. Bandeja, también tras reiniciar Explorer.
-6. Instalador: compilar con ISCC, instalar/desinstalar y firmar.
+6. Instalador: faltan la instalación interactiva, la matriz M-06 con la
+   tarea marcada, la prueba física de Impr Pant y la firma Authenticode.
 7. HUD y pin reales sin captura posible con el gancho actual (solo headless);
    su tamaño con `fit_client_size` no se ha verificado en vivo (HUD 334×68,
    pin 440×310).
@@ -278,7 +282,7 @@ informes en `reports/`.
     volver a entrar, Windows puede seguir consumiéndola; ningún aviso del panel
     debe leerse como «ya funciona la tecla».
 11. **Mediciones en vivo**: repetir a 175 %, DPI mixto y multi-monitor los
-    tamaños del panel (628×198 con 241 de banda; 628×248 con 291), HUD
+    tamaños del panel (572×176 con 213 de banda; 572×208 con 245), HUD
     (334×68), galería (560×266) y aviso (364 de ancho). Hoy son constantes de
     código y pruebas headless, no medidas de pantalla.
 12. **Linux real**: en WSL2 ya está verificado compilar, `cargo test`, el

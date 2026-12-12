@@ -30,7 +30,7 @@ El estado y la UI se actualizan en Rune. La selección Win32 y el trabajo de PNG
 - **2 — No iniciada**: miniaturas flotantes, selección, arrastrar/reordenar, copiar rutas y modos adicionales de captura.
 - **3 — Parcial**: fijar y combinar imágenes (implementados; quedan validaciones manuales de transparencia y DPI).
 - **4 — No iniciada**: historial persistente, plantillas y política de limpieza.
-- **5 — En curso (parcial)**: configuración, atajos, localización, bandeja completa y distribución ya existen (Ajustes, atajos globales, catálogo ES/EN, bandeja y `packaging/` documentado); no está validada: la release está desfasada y el instalador no se ha compilado ni probado, y queda el pulido.
+- **5 — En curso (parcial)**: configuración, atajos, localización, bandeja completa y distribución ya existen (Ajustes, atajos globales, catálogo ES/EN, bandeja y `packaging/` documentado); el instalador está compilado y la instalación/desinstalación silenciosas verificadas, pero faltan la instalación interactiva, la matriz M-06 de Impr Pant, la firma y el pulido.
 
 ### Decisión aprobada para el futuro instalador: Impr Pant
 
