@@ -107,7 +107,7 @@ de otro worker.
 | `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **compilado el 2026-12-11** con Inno 6.7.3 |
 | `packaging/build-installer.ps1` | INSTALLER-VERIFY (Fase 2/3) | script reproducible: build release opcional (`-SkipBuild`), localiza `ISCC.exe`, ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del artefacto |
 | `docs/capturas/**` | CAP-03 (tras CAP-01/01b/02) | reales + headless + toggles y desplegable |
-| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT + PERF-D1 (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (1093/0/13 en Windows y 907/0/0 en Linux WSL2; 0 avisos; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados y verificados en WSL2, F2 en curso; ronda de rendimiento 3c1/3c2 medida en `PERF-AFTER-2.md`/`PERF-AFTER-3.md` e integrada en `PERF-I1.md`/`PERF-I2.md`) |
+| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT + PERF-D1 (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (1098/0/13 en Windows y 907/0/0 en Linux WSL2; 0 avisos; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados y verificados en WSL2, F2 en curso; ronda de rendimiento 3c1/3c2 medida en `PERF-AFTER-2.md`/`PERF-AFTER-3.md` e integrada en `PERF-I1.md`/`PERF-I2.md`/`PERF-I3.md`) |
 | `README.md` | DOC-FINAL | guía corregida (tarjetas de Impr Pant, alternativa y respaldo, instalador) |
 
 La ronda REV también tocó `panel_theme.rs`, `hotkeys.rs`, `hotkey_host.rs`,
@@ -190,8 +190,8 @@ informes en `reports/`.
 
 ## Verificación vigente (suite, no validación manual)
 
-- `cargo test --locked` en Windows: **1093 passed, 0 failed, 13 ignored**
-  (1106 ejecutadas; 2026-12-12, ronda de rendimiento 3c1/3c2). Las 13
+- `cargo test --locked` en Windows: **1098 passed, 0 failed, 13 ignored**
+  (1111 ejecutadas; 2026-12-12, ronda de rendimiento 3c1/3c2). Las 13
   ignoradas son las 3 sondas opt-in (`reg01_t7_real_virtual_rect...`,
   `memory_probe_4k_dib`, `manual_registry_roundtrip`) y los 10 benchmarks de
   rendimiento (`perf_bench::combine_pipeline_8x1080p`,
@@ -506,6 +506,6 @@ fsync + índice.
 - `rustfmt --check` global sigue fallando por archivos ajenos a la ronda; los
   16 archivos tocados pasan (con `skip_children`).
 
-**Suite final:** `cargo test --locked` → **1093 passed, 0 failed, 13 ignored**
-(verificado en `PERF-I2.md` §3); `cargo check --locked --all-targets` → exit 0
+**Suite final:** `cargo test --locked` → **1098 passed, 0 failed, 13 ignored**
+(verificado en `PERF-I3.md`); `cargo check --locked --all-targets` → exit 0
 sin avisos.

@@ -19,17 +19,29 @@ de validación en el escritorio Linux del usuario, y macOS no está soportado.
 | Empaquetado Linux | **Integrado; `.deb` verificado en WSL2** | `packaging/linux/`: `.deb` (`build-deb.sh`; `build-deb.ps1` prueba la estructura en Windows), AppImage (`build-appimage.sh`), tarball (`build-tarball.sh`), metadata `.desktop`/AppStream e iconos con id `com.capturador.Capturador`. Flatpak no es razonable aún, Snap está descartado y RPM aplazado. Job `linux-package` en CI. El `.deb` real sí se generó, instaló y desinstaló en WSL2 (Arch), y el binario arrancó en X11 bajo WSLg; el job `linux-package` de CI existe y se ejecuta en GitHub. La validación del escritorio real sigue pendiente. |
 
 **Cifra vigente de la suite** (sustituye a las históricas de este documento):
-`cargo test --locked` en Windows → **1032 passed, 0 failed, 6 ignored** (1038
-ejecutadas; 6 ignoradas = 3 sondas opt-in + 3 benchmarks de rendimiento). En
-Linux real (WSL2, Arch) → **907 passed, 0 failed, 0 ignored**.
+`cargo test --locked` en Windows → **1098 passed, 0 failed, 13 ignored** (1111
+ejecutadas; 13 ignoradas = 3 sondas opt-in + 10 benchmarks de rendimiento). En
+Linux real (WSL2, Arch), la última medición sigue siendo **907 passed, 0 failed,
+0 ignored** (2026-12-11; no repetida en esta ronda).
 `cargo check --locked` y `cargo check --locked --tests` → 0 errores, **0 avisos**.
 La suite respalda que el comportamiento en Windows no cambió. La ronda de
-rendimiento y divisiones del 2026-12-11 está medida en
-[`AFTER-perf.md`](swarm/reports/AFTER-perf.md) y verificada headless en
-[`VERIFICACION-headless.md`](swarm/reports/VERIFICACION-headless.md): combinar
-8×1080p **320,2 ms** de mediana frente a **326,7 ms** del baseline, escaneo del
-historial en frío **7,1 ms** frente a **500,9 ms**, A/B de importación
-**223,9 → 165,1 ms** y arranque instrumentado ~**47 ms** de suma de fases.
+rendimiento 3c1/3c2 (2026-12-12) está medida en
+[`PERF-AFTER-2.md`](swarm/reports/PERF-AFTER-2.md) (arnés) y
+[`PERF-AFTER-3.md`](swarm/reports/PERF-AFTER-3.md) (headless, arranque, idle y
+memoria), e integrada en [`PERF-I1.md`](swarm/reports/PERF-I1.md) y
+[`PERF-I2.md`](swarm/reports/PERF-I2.md). Cifras A/B medidas (mediana old → new):
+combinar 8×1080p total **341,7 → 260,2 ms** (−23,9 %), importación del almacén
+**225,1 → 169,2 ms** (−24,8 %), importación al historial 4K **48,8 → 17,6 ms**
+(−63,9 %), frame de galería con 5000 ítems y todo seleccionado **7,18 → 0,681
+ms/frame** (−90,5 %), recorte del overlay 4K **9,8 → 6,8 ms** (−30,6 %) y
+`ventana` del arranque **17 → 8 ms** (`on_ready` 27 → 18 ms). Sin cambio
+atribuible: decode de preview del pin (60,8 → 61,8 ms), escaneo del historial en
+frío (141 → 142,9 ms), decode del portapapeles 4K (42,3 → 41,6 ms), idle y
+headless. **Histórico:** la ronda del 2026-12-11
+([`AFTER-perf.md`](swarm/reports/AFTER-perf.md)) midió combinar 320,2 ms frente
+a 326,7 del baseline, escaneo del historial 7,1 ms frente a 500,9, importación
+223,9 → 165,1 ms y ~47 ms de suma de fases en el arranque; sus cifras de escaneo
+no son comparables con las de esta ronda (distinto estado del arnés).
 
 **Avances de F2 ya integrados en `main` (verificados por la suite):**
 - Contrato completo del backend `mock` y prueba de paridad
