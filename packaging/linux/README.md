@@ -203,8 +203,9 @@ needed for `apt upgrade`.
 
 Validated here:
 
-- `cargo test --locked` on `main`: 970 passed, 0 failed, 3 ignored
-  (2026-12-11). An earlier run on the packaging branch reported 966 passed,
+- `cargo test --locked` on `main`: the full suite passed (970 passed,
+  0 failed, 3 ignored at that time, 2026-12-11; run it again for the current
+  count, see `docs/pruebas.md`). An earlier run on the packaging branch reported 966 passed,
   4 failed, 3 ignored; the four failures came from the UI test helpers on the
   base sources, not from packaging (no Rust source changed here, only
   `Cargo.toml` metadata and files under `packaging/linux/`).

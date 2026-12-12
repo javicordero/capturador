@@ -19,8 +19,9 @@ de validación en el escritorio Linux del usuario, y macOS no está soportado.
 | Empaquetado Linux | **Integrado; `.deb` verificado en WSL2** | `packaging/linux/`: `.deb` (`build-deb.sh`; `build-deb.ps1` prueba la estructura en Windows), AppImage (`build-appimage.sh`), tarball (`build-tarball.sh`), metadata `.desktop`/AppStream e iconos con id `com.capturador.Capturador`. Flatpak no es razonable aún, Snap está descartado y RPM aplazado. Job `linux-package` en CI. El `.deb` real sí se generó, instaló y desinstaló en WSL2 (Arch), y el binario arrancó en X11 bajo WSLg; el job `linux-package` de CI existe y se ejecuta en GitHub. La validación del escritorio real sigue pendiente. |
 
 **Cifra vigente de la suite** (sustituye a las históricas de este documento):
-`cargo test --locked` en Windows → **1098 passed, 0 failed, 13 ignored** (1111
-ejecutadas; 13 ignoradas = 3 sondas opt-in + 10 benchmarks de rendimiento). En
+`cargo test --locked` en Windows → **1140 passed, 0 failed, 18 ignored** (1158
+ejecutadas; 18 ignoradas = 3 sondas opt-in + 15 benchmarks de rendimiento;
+medido el 2026-12-12). En
 Linux real (WSL2, Arch), la última medición sigue siendo **907 passed, 0 failed,
 0 ignored** (2026-12-11; no repetida en esta ronda).
 `cargo check --locked` y `cargo check --locked --tests` → 0 errores, **0 avisos**.
@@ -87,7 +88,7 @@ validación física de Impr Pant y la firma siguen pendientes.
 
 | Comprobación | Resultado | Origen |
 |---|---|---|
-| `cargo test --locked` | **971 passed, 0 failed, 3 ignored** | suite |
+| `cargo test --locked` | **971 passed, 0 failed, 3 ignored** (histórico) | suite |
 | `cargo check --locked --tests` y `cargo check --locked` | OK (0 errores; **0 avisos**) | compilación |
 | Linux real (WSL2, Arch, WSLg) | `cargo test --locked`: **907 passed, 0 failed, 0 ignored**; `.deb` 0.1.0-1 amd64 instalado/desinstalado y arranque X11 comprobado | WSL2 real (2026-12-11) |
 | `cargo build --release` e instalador | **release e instalador compilados** (2026-12-11); instalación/desinstalación silenciosas verificadas sin la tarea de Impr Pant; la matriz M-06 no se ejecutó | F5, DOC-M01 |

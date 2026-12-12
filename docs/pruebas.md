@@ -3,11 +3,11 @@
 ## Evidencia en este entorno
 
 - Windows `10.0.26300` (familia Windows 11), toolchain `stable-x86_64-pc-windows-msvc`.
-- **Suite vigente (2026-12-12, ronda de rendimiento 3c1/3c2):**
-  `cargo test --locked` da **1098 passed, 0 failed, 13 ignored** (verificada en
-  `PERF-I3.md`; los benchmarks `#[ignore]` no se ejecutan). Las 13 ignoradas son
-  las 3 sondas opt-in y los 10 benchmarks de rendimiento (los 3 anteriores más
-  los 7 nuevos de PERF-W-M1).
+- **Suite vigente (2026-12-12, medida en este árbol):**
+  `cargo test --locked` da **1140 passed, 0 failed, 18 ignored** (1158
+  ejecutadas; los benchmarks `#[ignore]` no se ejecutan). Las 18 ignoradas son
+  las 3 sondas opt-in y 15 benchmarks de rendimiento (lista completa con
+  `cargo test --locked -- --ignored --list`).
   `cargo check --locked --tests` y `cargo check --locked`: OK (0 errores;
   **0 avisos**). El release y el
   instalador sí se recompilaron el 2026-12-11; la instalación/desinstalación

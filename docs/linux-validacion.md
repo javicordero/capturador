@@ -188,7 +188,8 @@ Qué se espera en Linux:
   (`capture/windows/*`, DIB, overlay, picker), la serialización Win32 del
   portapapeles, `panel_click_diag`, `panel_frame` y `printscreen_setup`.
 - **El número de pruebas no será el de Windows** (971 passed, 3 ignored de
-  974): no compares cifras. En Linux real (WSL2, Arch) la referencia es **907
+  974, Windows 2026-12-11; para el dato vigente ejecuta `cargo test --locked`):
+  no compares cifras. En Linux real (WSL2, Arch) la referencia es **907
   passed, 0 failed, 0 ignored** (2026-12-11). Las 3 pruebas `#[ignore]` de
   Windows son sondas opt-in; en Linux la lista puede ser distinta.
 - **Si una prueba necesita un servidor X real** y no está marcada
@@ -500,7 +501,8 @@ xprop -root _NET_SUPPORTING_WM_CHECK _NET_ACTIVE_WINDOW 2>/dev/null || true
 ## 7. Límites honestos
 
 - **Verificado en Windows:** la suite completa (971 passed, 0 failed, 3
-  ignored de 974), el build, el instalador y parte de la integración Win32.
+  ignored de 974, 2026-12-11), el build, el instalador y parte de la
+  integración Win32.
   Las comprobaciones manuales de Windows siguen pendientes en su propia guía.
 - **Verificado en Linux real (WSL2, Arch, WSLg):** compila, la suite pasa
   (**907 passed, 0 failed, 0 ignored**), el `.deb` se genera, se instala y se
