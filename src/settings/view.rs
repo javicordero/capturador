@@ -176,6 +176,7 @@ fn window_key(s: &mut Settings, event: &KeyEvent, _tx: &mut Tx) -> bool {
 mod tests {
     use super::*;
     use crate::preferences::{Language, Preferences};
+    #[cfg(windows)]
     use crate::settings::RuntimeStatus;
     use crate::settings::test_support::{event, recorder};
     use rune::{Env, Mods, Runtime};

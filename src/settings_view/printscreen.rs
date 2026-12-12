@@ -452,8 +452,9 @@ pub(super) fn describe_optional(value: Option<u32>) -> String {
 mod tests {
     use crate::settings_view::test_support::*;
     use super::*;
-    use crate::settings::{HotkeyField, RuntimeStatus, Section, SettingsAction};
-    use crate::settings_texts::Lang;
+    use crate::settings::{HotkeyField, Section, SettingsAction};
+    #[cfg(windows)]
+    use crate::{settings::RuntimeStatus, settings_texts::Lang};
     use std::sync::Arc;
 
     /// Los estados de Impr Pant, ejercitados uno a uno, cubren todas las
