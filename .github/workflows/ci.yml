@@ -1,9 +1,6 @@
 # CI for Capturador.
 #
-# The cross-check job only compiles on Linux/macOS: on non-Windows hosts
-# main.rs keeps a stub ("Fase 1 solo admite Windows.") on purpose until a real
-# Linux/macOS backend exists. Do not remove the stub in this phase; this job
-# just keeps the shared dependency tree compiling on those targets.
+# Linux also exercises the portal protocol without a graphical session.
 
 name: CI
 
@@ -65,7 +62,7 @@ jobs:
         # - pkg-config: lets -sys build scripts locate wayland/xkbcommon.
         # - libxkbcommon-dev: xkbcommon headers for winit's keyboard handling.
         # - libwayland-dev: Wayland client headers for winit/sctk.
-        # No Vulkan or D-Bus -dev packages: this job only runs cargo check;
+        # No Vulkan or D-Bus -dev packages: the portal tests run headless;
         # Vulkan is loaded at runtime through ash/libloading and Rune's D-Bus
         # stack (zbus) is pure Rust.
         run: |
@@ -84,9 +81,14 @@ jobs:
       - name: Check
         run: cargo check --locked
 
+      - name: Test Wayland capture without a desktop
+        if: runner.os == 'Linux'
+        run: cargo test --locked wayland
+
   linux-package:
     name: Linux packaging (.deb and tarball)
-    runs-on: ubuntu-latest
+    # Pin the glibc baseline independently of the cross-check runner.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - name: Checkout
