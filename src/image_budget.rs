@@ -9,13 +9,56 @@
 //! Es un módulo de la raíz del crate (`main.rs`); lo consumen `panel_thumbs`
 //! y `toast::thumbs`. No conoce la GUI ni el lote: solo handles de imagen.
 
-use std::collections::HashSet;
+use std::{cell::Cell, collections::HashSet};
 
 use rune::Image;
 
 /// Bytes del raster base RGBA8 de una imagen de `width × height` píxeles.
+///
+/// Multiplica con `checked_mul`: en 32 bits `w * h` puede desbordar y en 64
+/// bits el producto por 4 puede hacerlo con dimensiones absurdas. Si no cabe,
+/// satura a `usize::MAX` (el presupuesto lo trata como «no cabe») en vez de
+/// envolver a un valor pequeño que lo burlaría. Las dimensiones reales de Rune
+/// están muy por debajo de ese límite.
 pub fn raster_bytes([width, height]: [u32; 2]) -> usize {
-    (width as usize) * (height as usize) * 4
+    (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .unwrap_or(usize::MAX)
+}
+
+/// Reloj monótono de uso para desalojar por LRU.
+///
+/// Cada entrada de una caché guarda su [`UseMark`]; al tocarla se le asigna el
+/// tick siguiente. El desalojo compara marcas en vez de depender del orden
+/// arbitrario de un `HashMap`.
+#[derive(Debug, Default)]
+pub struct Usage {
+    tick: Cell<u64>,
+}
+
+impl Usage {
+    /// Marca un uso y devuelve su tick.
+    pub fn touch(&self) -> u64 {
+        let next = self.tick.get().wrapping_add(1);
+        self.tick.set(next);
+        next
+    }
+}
+
+/// Última marca de uso de una entrada de caché.
+#[derive(Debug, Default)]
+pub struct UseMark(Cell<u64>);
+
+impl UseMark {
+    /// Guarda el tick de un uso.
+    pub fn set(&self, tick: u64) {
+        self.0.set(tick);
+    }
+    /// Tick del último uso (0 = nunca tocada).
+    pub fn get(&self) -> u64 {
+        self.0.get()
+    }
 }
 
 /// Bytes del raster base de `image`, o `None` mientras decodifica o si falló.
@@ -53,6 +96,32 @@ mod tests {
         assert_eq!(raster_bytes([1, 1]), 4);
         assert_eq!(raster_bytes([336, 189]), 336 * 189 * 4);
         assert_eq!(raster_bytes([0, 5]), 0);
+    }
+
+    /// Dimensiones que no caben en `usize` saturan en vez de envolver: un
+    /// valor pequeño haría que el presupuesto contase de menos.
+    #[test]
+    fn raster_bytes_saturates_instead_of_overflowing() {
+        assert_eq!(raster_bytes([u32::MAX, u32::MAX]), usize::MAX);
+        let expected = if usize::BITS == 32 {
+            // En 32 bits el producto de píxeles ya desborda.
+            usize::MAX
+        } else {
+            (u32::MAX as usize) * 2 * 4
+        };
+        assert_eq!(raster_bytes([u32::MAX, 2]), expected);
+    }
+
+    /// El reloj de uso es monótono y cada marca conserva el último tick.
+    #[test]
+    fn usage_marks_grow_and_are_kept_per_entry() {
+        let usage = Usage::default();
+        let mark = UseMark::default();
+        assert_eq!(mark.get(), 0, "sin uso");
+        mark.set(usage.touch());
+        let first = mark.get();
+        mark.set(usage.touch());
+        assert!(mark.get() > first, "cada uso avanza el reloj");
     }
 
     #[test]

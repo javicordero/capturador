@@ -107,7 +107,7 @@ de otro worker.
 | `packaging/capturador.iss` | F5-INSTALLER (tras INS-01/02) | registro unificado, toma condicionada y restauración verificada; **compilado el 2026-12-11** con Inno 6.7.3 |
 | `packaging/build-installer.ps1` | INSTALLER-VERIFY (Fase 2/3) | script reproducible: build release opcional (`-SkipBuild`), localiza `ISCC.exe`, ejecuta el `.iss` y muestra ruta, tamaño y SHA-256 del artefacto |
 | `docs/capturas/**` | CAP-03 (tras CAP-01/01b/02) | reales + headless + toggles y desplegable |
-| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (1032/0/6 en Windows y 907/0/0 en Linux WSL2; 0 avisos; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados y verificados en WSL2, F2 en curso; ronda de rendimiento medida en `AFTER-perf.md` y verificada en `VERIFICACION-headless.md`) |
+| `docs/plan.md`, `docs/pruebas.md`, `docs/swarm-status.md` | DOC-FINAL + XPLAT + PERF-D1 (tras UIREF-01/DOC-M01) | cifras y estado sincronizados (1093/0/13 en Windows y 907/0/0 en Linux WSL2; 0 avisos; instalador compilado y verificado en silencio; port multiplataforma F0/F1 completadas, backend Linux L0–L6 y empaquetado Linux integrados y verificados en WSL2, F2 en curso; ronda de rendimiento 3c1/3c2 medida en `PERF-AFTER-2.md`/`PERF-AFTER-3.md` e integrada en `PERF-I1.md`/`PERF-I2.md`) |
 | `README.md` | DOC-FINAL | guía corregida (tarjetas de Impr Pant, alternativa y respaldo, instalador) |
 
 La ronda REV también tocó `panel_theme.rs`, `hotkeys.rs`, `hotkey_host.rs`,
@@ -190,13 +190,16 @@ informes en `reports/`.
 
 ## Verificación vigente (suite, no validación manual)
 
-- `cargo test --locked` en Windows: **1032 passed, 0 failed, 6 ignored**
-  (1038 ejecutadas; 2026-12-11, ronda de rendimiento y divisiones). Las 6
+- `cargo test --locked` en Windows: **1093 passed, 0 failed, 13 ignored**
+  (1106 ejecutadas; 2026-12-12, ronda de rendimiento 3c1/3c2). Las 13
   ignoradas son las 3 sondas opt-in (`reg01_t7_real_virtual_rect...`,
-  `memory_probe_4k_dib`, `manual_registry_roundtrip`) y los 3 benchmarks de
+  `memory_probe_4k_dib`, `manual_registry_roundtrip`) y los 10 benchmarks de
   rendimiento (`perf_bench::combine_pipeline_8x1080p`,
-  `perf_bench::history_scan_50x1080p` y
-  `batch::tests::perf_bench_import_paths_3840x4320`).
+  `perf_bench::history_scan_50x1080p`,
+  `batch::tests::perf_bench_import_paths_3840x4320` y los 7 nuevos de
+  PERF-W-M1: `gallery_frame_items`, `gallery_set_items_hidden_visible`,
+  `pin_preview_decode_1080p_4k`, `clipboard_publish_decode_4k`,
+  `overlay_pixels_1080p_4k`, `compositor_flush` e `history_import_4k`).
 - `cargo test --locked` en Linux real (WSL2, Arch): **907 passed, 0 failed, 0
   ignored**. La diferencia con Windows viene de los módulos Windows-only.
 - La suite cubre ya el contrato del backend `mock` con la paridad
@@ -224,7 +227,7 @@ informes en `reports/`.
   ejecutó y tampoco hay validación física de Impr Pant (entrega de la tecla,
   AltGr, política en VM) ni capturas visuales de las tarjetas de Ajustes.
 - **Verificación final independiente: pendiente.**
-- Cifras anteriores (971 de WSL-LINUX-01, 912 de XPLAT-F2, 896 de XPLAT-02, 819 de UIREF-01, 835 de ED-01, 813 de FINAL-VERIFY-03,
+- Cifras anteriores (1032 de la ronda de rendimiento del 2026-12-11, 971 de WSL-LINUX-01, 912 de XPLAT-F2, 896 de XPLAT-02, 819 de UIREF-01, 835 de ED-01, 813 de FINAL-VERIFY-03,
   776 de FINAL-VERIFY-02, 771 de THEME-SYS-01, 762 de SETTINGS-SLIM-01, 754 de
   DOCS-SYNC-01, 789 de DOCS-FINAL-01, 648/685 de DOCS-02/03 y 731/768 de REV)
   quedan como historia.
@@ -371,3 +374,138 @@ benchmarks de rendimiento.
   foco/NOACTIVATE ni interacción.
 - `RUNE_STRICT_KEYS` / `RUNE_VERIFY_MEMO` no existen en la revisión de Rune
   fijada (`a32440d`): no se ejecutó ninguna pasada con ellos.
+
+## Ronda de rendimiento 3c1/3c2 (2026-12-12)
+
+**Objetivo:** atacar el pico de memoria y el trabajo repetido de las rutas
+calientes señaladas por PERF-A1…A5 (combinar/lote, historial, galería,
+portapapeles, pin, miniaturas, overlay, arranque, aviso/HUD y preferencias) y
+demostrarlo con un A/B controlado (worktrees + arnés idéntico), no con humo.
+Los informes de los workers están en `docs/swarm/reports/PERF-W-*.md` y la
+medición centralizada en `PERF-AFTER-2.md` (arnés) y `PERF-AFTER-3.md`
+(headless, arranque, idle y memoria).
+
+**Commits de código** (de `PERF-I1.md` y `PERF-I2.md`; sin push):
+
+| Tanda | Commit | Mensaje |
+|---|---|---|
+| 3c1 | `b6c2b6e` | perf(gallery): prune selection once per frame and memoize card texts |
+| 3c1 | `2802637` | perf(clipboard): build DIB formats from a single PNG read |
+| 3c1 | `02c8a3d` | perf(history): verify PNG containers without decoding and read entries once |
+| 3c1 | `f0bade5` | perf(combine): stream layout rows and validate batch imports by container |
+| 3c1 | `43f25c1` | perf(pin): cap concurrent decodes and lease previews in use |
+| 3c1 | `a499644` | test(perf): extend the benchmark harness for the new hot paths |
+| 3c2 | `7fe791c` | perf(thumbs): bound panel and toast thumbnail caches by decoded bytes |
+| 3c2 | `26a7b08` | perf(startup): honest startup marks and deferred first-frame work |
+| 3c2 | `c277e08` | perf(toast): skip redundant polling, sizing and HUD repaints |
+| 3c2 | `fcdfe44` | perf(overlay): cap paint buffer memory and speed up pixel passes |
+| 3c2 | `cb9695a` | perf(prefs): coalesce save completions and drain the writer at exit |
+
+**Mejoras por área**
+
+- **Combinar/lote:** streaming por filas (una entrada o una fila de celdas
+  retenida, no todas), salida escrita una vez sin zeroing ni copia RGB→RGBA,
+  presupuesto agregado `max_total_bytes` (384 MB por defecto) e `import_png`
+  validando el contenedor sin decodificar el raster.
+- **Historial:** restauración con una sola lectura/verificación; importación
+  validada por estructura sin materializar píxeles; workers con `busy` RAII y
+  tickets «última gana» (lista y vista previa).
+- **Galería:** poda de selección una vez por frame, memo de tarjetas por
+  revisión, `can_move` O(n·log m) sin clonar el lote, top-k con
+  `select_nth_unstable_by` y salida temprana si `set_items` recibe la misma
+  lista.
+- **Portapapeles:** una sola lectura del PNG (decode y formato PNG comparten
+  bloque), DIB directo desde RGB, DIBV5 derivado del DIB y `dropfiles` escrito
+  directo en el bloque.
+- **Pin:** admisión de decodes concurrentes (2), comprobación de generación
+  antes de decodificar, leases que impiden desalojar previews en uso y
+  liberación de la imagen completa antes del RGBA de la preview.
+- **Miniaturas:** presupuesto en bytes con contabilidad real (`w*h*4`,
+  deduplicado por `Image::id`), desalojo que protege las visibles (LRU en el
+  panel; en el aviso, por bytes entre las no dibujadas) y mapas encogidos al
+  ocultar.
+- **Overlay:** back buffer liberado tras los primeros frames, presupuesto
+  agregado (384 MiB), `dimmed` liberado antes del recorte y pases de píxeles con
+  iteradores seguros.
+- **Arranque:** marcas honestas (origen `process_age`, `primer_frame_real`
+  desde marcas de Rune, alias legado documentado), volcado de marcas del
+  anfitrión, bandeja y `sync_hud` diferidos a `on_ready` y fit duplicado
+  eliminado.
+- **Aviso/HUD:** poll barato con la pila vacía, refresco de tamaño solo al
+  cambiar tarjetas, `update_if` para tema/idioma/HUD y coalescing del aviso de
+  sesión en un solo update.
+- **Preferencias:** finalizaciones coalescidas en un update por turno y
+  drenaje de la última escritura al salir vía `rune::fast_exit` (plazo 2 s).
+
+**Mediciones A/B** (medianas old → new; Δ = new − old; fuente
+`PERF-AFTER-2.md` §3 y `PERF-AFTER-3.md` §0/§4.1/§5.1). Montaje: worktrees
+`old` = `3a83fb5` (`7b63569` + cherry-pick del arnés `a499644`) y `new` =
+`47af9e8` (`main`), mismo `perf_bench.rs` en ambos lados (verificado con
+`git diff`), builds con target propio, 5 pares válidos por benchmark
+alternando old/new y descartando el par si aparece `cargo`/`rustc` ajeno antes
+o después.
+
+| Camino (unidad) | n | old | new | Δ | Δ % |
+|---|---:|---:|---:|---:|---:|
+| combinar 8×1080p, total (ms) | 5 | 341,7 | 260,2 | −81,5 | −23,9 % |
+| combinar `import_png` (ms) | 5 | 65,3 | 4,6 | −60,7 | −93,0 % |
+| importación al almacén, «antes» (ms) | 5 | 225,1 | 169,2 | −55,9 | −24,8 % |
+| importación al historial 4K (ms) | 5 | 48,8 | 17,6 | −31,2 | −63,9 % |
+| galería frame 5000 ítems, todos (ms/frame) | 5 | 7,18 | 0,681 | −6,499 | −90,5 % |
+| overlay crop 4K completo (ms) | 5 | 9,8 | 6,8 | −3,0 | −30,6 % |
+| arranque `ventana` (ms) | 5 | 17 | 8 | −9 | −52,9 % |
+| arranque `on_ready` (ms; old `primer_frame`) | 5 | 27 | 18 | −9 | −33,3 % |
+
+Todas son mediciones A/B de esta ronda. `combine/import_png` tiene la mediana
+new marcada como ruido (máx 7,7 > 1,5 × 4,6), pero la caída es mucho mayor que
+la dispersión. `history/import 4K` incluye decode de validación + copia +
+fsync + índice.
+
+**Sin cambio atribuible** (misma campaña; no se leen como mejoras):
+
+| Camino (unidad) | n | old | new | Δ | Lectura |
+|---|---:|---:|---:|---:|---|
+| pin decode preview 4K (ms) | 15 | 60,8 | 61,8 | +1,0 (+1,6 %) | sin cambio |
+| historial scan cold (ms) | 5 | 141 | 142,9 | +1,9 (+1,3 %) | sin cambio |
+| portapapeles decode 4K (ms) | 5 | 42,3 | 41,6 | −0,7 (−1,7 %) | ruido |
+| combinar encode PNG (ms) | 5 | 160,4 | 160,3 | −0,1 (−0,1 %) | sin cambio |
+| importación al almacén, «después» (ms) | 5 | 163,3 | 163,9 | +0,6 (+0,4 %) | sin cambio |
+| `DwmFlush` (ms/pasada) | 5 | 6,665 | 6,461 | −0,204 (−3,1 %) | ruido |
+| idle, CPU acumulada 90 s (s) | 3 | 0,297 | 0,25 | −0,047 | rangos solapados |
+| headless, pared panel/hud/settings (ms) | 5 | 237,6 / 237,9 / 250,1 | 236,2 / 234,0 / 252,4 | −1,4 / −3,9 / +2,3 | ≤ 1,6 %, ruido |
+
+- **Pin, escaneo en frío y decode del portapapeles:** sin cambio atribuible.
+- **Escaneo en frío no comparable con PERF-BASE-1:** sus 7,2 ms son otro estado
+  del arnés; no se usa esa comparación.
+- **`memory_probe_4k_dib` (104,5 → 72,8 MB): NO es una mejora de la ronda.**
+  Compara dos implementaciones dentro del mismo binario
+  (`CAPTURADOR_MEM_PROBE=old|new`): el modo `old` da 104,5 MB también en el
+  binario new, y el modo `new` da 72,8 MB allí. No compara old vs new de la
+  ronda.
+
+**Pendientes y limitaciones**
+
+- Los picos de memoria de overlay, pin, miniaturas y combinar siguen siendo
+  **teóricos** (cálculo de búferes): no hay sonda de working set para ellos.
+- Pin: con más de 6 pins abiertos el presupuesto se supera a propósito (no se
+  desaloja lo que está en uso); no se midió el efecto de la admisión.
+- Miniaturas: se cuenta `w*h*4` (mip 0); Rune retiene además ~1/3 de mips. Las
+  decodificaciones pendientes/fallidas cuentan 0 y panel y aviso tienen cachés
+  separadas.
+- Arranque: `process_age()` se toma al entrar en `run()` (no al inicio de
+  `main`); la bandeja nace en `on_ready` y el alias `primer_frame` es la
+  entrada de `on_ready`, no el frame real (`primer_frame_real`).
+- Preferencias: lo pendiente se pierde si el proceso no pasa por el fast exit de
+  Rune; el gancho es único y la salida puede esperar hasta 2 s al disco.
+- Validación PNG estructural: un IDAT con CRC correcto y zlib dañado se acepta
+  al importar (lote e historial); `import_png` no pone tope a dimensiones de
+  cabecera.
+- A/B: datos sintéticos, solo Windows, carga ajena no controlada; una carga que
+  empiece y termine dentro de una ejecución no sería detectable. Headless no
+  prueba GPU real, DPI, foco ni interacción.
+- `rustfmt --check` global sigue fallando por archivos ajenos a la ronda; los
+  16 archivos tocados pasan (con `skip_children`).
+
+**Suite final:** `cargo test --locked` → **1093 passed, 0 failed, 13 ignored**
+(verificado en `PERF-I2.md` §3); `cargo check --locked --all-targets` → exit 0
+sin avisos.

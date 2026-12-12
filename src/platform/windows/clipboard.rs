@@ -70,6 +70,19 @@ pub fn clipboard_sequence() -> u32 {
 /// bloque no se transfiere, `Drop` lo libera.
 pub struct ClipboardBlock(HGLOBAL);
 
+/// Desbloquea la memoria global al salir del ámbito, también por pánico.
+struct GlobalLockGuard(HGLOBAL);
+
+impl Drop for GlobalLockGuard {
+    fn drop(&mut self) {
+        // SAFETY: el guard solo existe tras un `GlobalLock` correcto del mismo
+        // bloque, que sigue vivo mientras dure el préstamo.
+        unsafe {
+            GlobalUnlock(self.0);
+        }
+    }
+}
+
 impl ClipboardBlock {
     /// Reserva un bloque móvil de `len` bytes y lo rellena en sitio, para que
     /// los llamadores que pueden escribir sus bytes directamente (DIB y PNG)
@@ -92,13 +105,13 @@ impl ClipboardBlock {
             if dest.is_null() {
                 return Err("No se pudo bloquear la memoria global".into());
             }
+            // El guard desbloquea también si `fill` entra en pánico.
+            let _lock = GlobalLockGuard(h);
             let buffer = std::slice::from_raw_parts_mut(dest, len);
             // GlobalAlloc memory is not zeroed; DIB headers/padding and any
             // future format with gaps rely on zero bytes.
             buffer.fill(0);
-            let filled = fill(buffer);
-            GlobalUnlock(h);
-            filled?;
+            fill(buffer)?;
             Ok(block)
         }
     }
@@ -113,16 +126,15 @@ impl ClipboardBlock {
     pub fn with_bytes<R>(&self, len: usize, read: impl FnOnce(&[u8]) -> R) -> Result<R, String> {
         // SAFETY: the handle is owned by this block and stays alive during the
         // read; the first `len` bytes were initialized by with_len and the lock
-        // covers exactly them.
+        // covers exactly them. The guard releases the lock even on panic.
         unsafe {
             let ptr = GlobalLock(self.0).cast::<u8>();
             if ptr.is_null() {
                 return Err("No se pudo bloquear la memoria global".into());
             }
+            let _lock = GlobalLockGuard(self.0);
             let bytes = std::slice::from_raw_parts(ptr, len);
-            let result = read(bytes);
-            GlobalUnlock(self.0);
-            Ok(result)
+            Ok(read(bytes))
         }
     }
 
@@ -285,6 +297,24 @@ mod tests {
         assert!(sequence_unchanged(0, 0).is_ok());
         // Sin cambios, cualquier valor coincide y se permite.
         assert!(sequence_unchanged(7, 7).is_ok());
+    }
+
+    /// Un pánico dentro de `read` no deja el bloque global bloqueado: el guard
+    /// RAII lo desbloquea al desenrollar.
+    #[test]
+    fn with_bytes_unlocks_after_a_panic_in_read() {
+        let block = ClipboardBlock::with_len(4, |bytes| {
+            bytes.copy_from_slice(&[1, 2, 3, 4]);
+            Ok(())
+        })
+        .expect("bloque reservado");
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = block.with_bytes(4, |_| panic!("fallo simulado"));
+        }));
+        assert!(outcome.is_err(), "el pánico se propaga");
+        // Si el guard no hubiera desbloqueado, este desbloqueo acertaría.
+        let still_locked = unsafe { GlobalUnlock(block.0) } != 0;
+        assert!(!still_locked, "el guard desbloqueó durante el pánico");
     }
 
     #[test]

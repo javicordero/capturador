@@ -159,10 +159,11 @@ impl ToastStack {
         }
     }
 
-    /// Desaloja por bytes lo que ninguna tarjeta dibuja ya (de la más antigua a
-    /// la más reciente). Nunca suelta una miniatura visible: dejar una tarjeta
-    /// en blanco cambiaría la UI; si las visibles solas pasan del presupuesto,
-    /// se mantienen a propósito (como los leases del pin).
+    /// Desaloja por bytes lo que ninguna tarjeta dibuja ya. Sin orden de
+    /// recencia: `thumbs` es un `HashMap` sin marcas de uso, así que cualquier
+    /// entrada no dibujada es candidata. Nunca suelta una miniatura visible:
+    /// dejar una tarjeta en blanco cambiaría la UI; si las visibles solas pasan
+    /// del presupuesto, se mantienen a propósito (como los leases del pin).
     fn evict_thumbs(&mut self) -> usize {
         let mut removed = 0;
         while self.cached_thumb_bytes() > MAX_CACHED_BYTES {

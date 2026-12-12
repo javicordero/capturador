@@ -4,6 +4,8 @@
 //! RAII (se libera también en pánico o error) y aplica su resultado solo si el
 //! ticket con el que arrancó sigue vigente (última petición gana).
 
+use std::cell::RefCell;
+
 use super::*;
 
 /// Ticket de una lectura de la lista del historial: el resultado solo se
@@ -13,6 +15,24 @@ use super::*;
 struct ListTicket {
     query: String,
     filter: HistoryFilter,
+}
+
+thread_local! {
+    /// Último refresco de la lista pedido mientras `busy` estaba ocupado.
+    ///
+    /// `State` no puede crecer en esta tanda (`ui.rs` es de otro worker), así
+    /// que el pendiente vive aquí: hay un panel por hilo de UI y cada prueba
+    /// corre en su propio hilo. Se consume una sola vez y siempre gana la
+    /// petición más reciente (coalescido).
+    static PENDING_REFRESH: RefCell<Option<ListTicket>> = const { RefCell::new(None) };
+}
+
+fn request_pending_refresh(ticket: ListTicket) {
+    PENDING_REFRESH.with(|pending| *pending.borrow_mut() = Some(ticket));
+}
+
+fn take_pending_refresh() -> Option<ListTicket> {
+    PENDING_REFRESH.with(|pending| pending.borrow_mut().take())
 }
 
 /// Ticket de una vista previa de limpieza: selección y retención con las que se
@@ -48,8 +68,13 @@ impl State {
     }
     pub fn refresh_history(&mut self) {
         if self.busy {
+            // No se descarta: se reintenta al terminar la operación en curso
+            // (coalescido, la última petición gana).
+            request_pending_refresh(self.history_list_ticket());
             return;
         }
+        // Esta lectura atiende el pendiente que hubiera.
+        take_pending_refresh();
         let Some(panel) = self.handle.clone() else {
             return;
         };
@@ -59,6 +84,7 @@ impl State {
         let filter = ticket.filter;
         let narrowed = !query.is_empty() || filter.is_active();
         let Some(op) = self.begin_op() else {
+            request_pending_refresh(ticket);
             return;
         };
         self.history_notice =
@@ -89,6 +115,7 @@ impl State {
                         // Llegó tarde: gana la última petición.
                         s.refresh_history();
                     }
+                    s.retry_pending_history_refresh();
                 });
             });
         if let Err(error) = worker {
@@ -98,6 +125,13 @@ impl State {
                 &[("error", &error.to_string())],
             );
             self.sync_settings_status();
+        }
+    }
+    /// Atiende el último refresco que quedó pendiente mientras `busy` estaba
+    /// ocupado. Coalescido: varias peticiones se reducen a la más reciente.
+    pub fn retry_pending_history_refresh(&mut self) {
+        if take_pending_refresh().is_some() {
+            self.refresh_history();
         }
     }
     fn history_list_ticket(&self) -> ListTicket {
@@ -318,6 +352,7 @@ impl State {
                         Err(error) => s.history_notice = format!("Historial: {error}"),
                     }
                     s.sync_settings_status();
+                    s.retry_pending_history_refresh();
                 });
             });
         if let Err(error) = worker {
@@ -379,6 +414,7 @@ impl State {
                         // La selección o la retención cambiaron: se recalcula.
                         s.preview_history_delete();
                     }
+                    s.retry_pending_history_refresh();
                 });
             });
         if let Err(error) = worker {
@@ -489,6 +525,7 @@ impl State {
                         Err(error) => s.history_notice = format!("Historial: {error}"),
                     }
                     s.sync_settings_status();
+                    s.retry_pending_history_refresh();
                 });
             });
         if let Err(error) = worker {
@@ -588,5 +625,30 @@ mod tests {
         let current = state.history_preview_ticket();
         assert!(state.apply_history_preview(&current, Err("fallo".into())));
         assert!(state.history_notice.contains("fallo"));
+    }
+
+    /// Un refresco pedido con `busy` ocupado no se pierde: queda pendiente,
+    /// varias peticiones se reducen a la última y se consume al reintentar.
+    #[test]
+    fn pending_refresh_is_coalesced_and_retried_when_busy_ends() {
+        take_pending_refresh();
+        let mut state = State::default();
+        let op = state.begin_op().expect("libre");
+        state.history_edit.text = "uno".into();
+        state.refresh_history();
+        state.history_edit.text = "dos".into();
+        state.refresh_history();
+        let pending = take_pending_refresh().expect("no se descartó");
+        assert_eq!(pending.query, "dos", "gana la última petición");
+
+        // Mientras siga ocupado, el reintento conserva la petición.
+        request_pending_refresh(pending);
+        state.retry_pending_history_refresh();
+        assert!(take_pending_refresh().is_some(), "busy la conserva");
+
+        // Al liberar la operación, el reintento la consume una sola vez.
+        state.finish_op(op);
+        state.retry_pending_history_refresh();
+        assert!(take_pending_refresh().is_none(), "se atiende una vez");
     }
 }

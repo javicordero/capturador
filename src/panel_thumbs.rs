@@ -44,7 +44,7 @@ use std::{
 
 use rune::{Image, ImageCache, Waker};
 
-use crate::image_budget::unique_bytes;
+use crate::image_budget::{Usage, UseMark, unique_bytes};
 
 /// Lado lógico disponible para cada miniatura, en puntos.
 ///
@@ -97,12 +97,17 @@ pub struct Thumbs {
     /// pruebas lo bajan con [`Self::set_limit_bytes`] para ejercitar el
     /// desalojo sin decodificar imágenes enormes.
     limit_bytes: usize,
+    /// Reloj de uso compartido por las entradas: el desalojo por bytes elige
+    /// la menos recientemente usada.
+    usage: Usage,
 }
 
 struct Thumbnail {
     path: PathBuf,
     scale: f32,
     image: Image,
+    /// Última vez que se usó esta entrada (vista o reconciliación).
+    last_used: UseMark,
 }
 
 impl Default for Thumbs {
@@ -123,6 +128,7 @@ impl Thumbs {
             cold: false,
             scale: 1.0,
             limit_bytes: MAX_CACHED_BYTES,
+            usage: Usage::default(),
         }
     }
 
@@ -210,16 +216,17 @@ impl Thumbs {
             let path = wanted
                 .remove(&id)
                 .expect("order y wanted salen del mismo recorrido");
+            let tick = self.usage.touch();
             let key = (path.clone(), scale.to_bits());
             if let Some(image) = requested.get(&key) {
-                next.insert(
-                    id,
-                    Thumbnail {
-                        path,
-                        scale,
-                        image: image.clone(),
-                    },
-                );
+                let entry = Thumbnail {
+                    path,
+                    scale,
+                    image: image.clone(),
+                    last_used: UseMark::default(),
+                };
+                entry.last_used.set(tick);
+                next.insert(id, entry);
                 continue;
             }
             let reused = match old.remove(&id) {
@@ -235,9 +242,15 @@ impl Thumbs {
                     // Solo se programa la decodificación; Rune lee y reduce
                     // en sus workers. Aquí no hay E/S.
                     let image = self.cache.file_scaled(&path, THUMB_EDGE_PT, scale);
-                    Thumbnail { path, scale, image }
+                    Thumbnail {
+                        path,
+                        scale,
+                        image,
+                        last_used: UseMark::default(),
+                    }
                 }
             };
+            entry.last_used.set(tick);
             requested.insert(key, entry.image.clone());
             next.insert(id, entry);
         }
@@ -268,24 +281,38 @@ impl Thumbs {
         self.limit_bytes = limit;
     }
 
-    /// Desaloja de la tira, de la última a la primera, mientras se pase del
-    /// presupuesto de bytes. Nunca baja de `MIN_WARM_ENTRIES`: las primeras son
-    /// las que la vista dibuja, y dejarlas sin miniatura cambiaría la UI.
-    /// Devuelve cuántas entradas se soltaron.
+    /// Desaloja de la tira mientras se pase del presupuesto de bytes, de la
+    /// menos recientemente usada a la más reciente. Nunca baja de
+    /// `MIN_WARM_ENTRIES`: las primeras de la tira son las que la vista dibuja,
+    /// y dejarlas sin miniatura cambiaría la UI. Devuelve cuántas entradas se
+    /// soltaron.
     fn evict_bytes(&mut self) -> usize {
+        // Posición de cada id en la tira: las primeras `MIN_WARM_ENTRIES` están
+        // protegidas y, a igualdad de marca de uso, se desaloja la más lejana.
+        let positions = self
+            .order
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (*id, index))
+            .collect::<HashMap<_, _>>();
         let mut removed = 0;
         while self.bytes() > self.limit_bytes && self.entries.len() > MIN_WARM_ENTRIES {
-            // `order` conserva la tira completa: se busca la última retenida en
-            // vez de vaciarla, para que un sync idéntico siga siendo no-op.
-            let Some(id) = self
-                .order
+            let victim = self
+                .entries
                 .iter()
-                .rev()
-                .copied()
-                .find(|id| self.entries.contains_key(id))
-            else {
-                break;
-            };
+                .filter(|(id, _)| {
+                    positions
+                        .get(id)
+                        .is_none_or(|index| *index >= MIN_WARM_ENTRIES)
+                })
+                .min_by_key(|(id, entry)| {
+                    (
+                        entry.last_used.get(),
+                        std::cmp::Reverse(positions.get(id).copied().unwrap_or(usize::MAX)),
+                    )
+                })
+                .map(|(id, _)| *id);
+            let Some(id) = victim else { break };
             self.entries.remove(&id);
             removed += 1;
         }
@@ -341,7 +368,9 @@ impl Thumbs {
     /// Handle compartido de la miniatura de `id`, o `None` si no está en la
     /// última reconciliación. Clonarlo para la vista es barato.
     pub fn get(&self, id: u64) -> Option<&Image> {
-        self.entries.get(&id).map(|entry| &entry.image)
+        let entry = self.entries.get(&id)?;
+        entry.last_used.set(self.usage.touch());
+        Some(&entry.image)
     }
 
     /// Número de miniaturas retenidas (incluidas las que aún se están
@@ -693,6 +722,40 @@ mod tests {
                 "el id {id} desalojado no se vuelve a pedir"
             );
         }
+
+        for path in &paths {
+            cleanup(path);
+        }
+    }
+
+    /// El desalojo por bytes es LRU entre las entradas que la tira no dibuja:
+    /// la usada más recientemente sobrevive a las que llevan más tiempo sin
+    /// tocarse, sin depender del orden del `HashMap`.
+    #[test]
+    fn byte_budget_evicts_the_least_recently_used_tail_entry() {
+        let paths = (0..8)
+            .map(|index| write_png(&format!("lru-{index}"), 100, 100, [index as u8; 4]))
+            .collect::<Vec<_>>();
+        let items = paths
+            .iter()
+            .enumerate()
+            .map(|(index, path)| (index as u64 + 1, path.clone()))
+            .collect::<Vec<_>>();
+
+        let mut thumbs = Thumbs::new();
+        assert!(thumbs.sync(items.clone(), 1.0));
+        for id in 1..=8 {
+            thumbs.get(id).unwrap().wait().unwrap();
+        }
+        // Uso explícito de la 6 después del resto: su marca pasa por delante.
+        thumbs.get(6).unwrap();
+        let per_entry = 100 * 100 * 4;
+        thumbs.set_limit_bytes(per_entry * 6);
+        assert!(!thumbs.sync(items.clone(), 1.0), "nada visible cambió");
+        assert_eq!(thumbs.len(), 6);
+        assert!(thumbs.get(6).is_some(), "la última usada no se desaloja");
+        assert!(thumbs.get(7).is_none(), "la menos reciente cae primero");
+        assert!(thumbs.get(8).is_none());
 
         for path in &paths {
             cleanup(path);
