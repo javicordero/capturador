@@ -164,15 +164,15 @@ impl std::error::Error for StitchError {}
 
 /// Un frame de captura: RGBA opaco top-down, 4 bytes por píxel.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Frame {
+pub(crate) struct Frame<B = Vec<u8>> {
     pub(crate) width: u32,
     pub(crate) height: u32,
-    pub(crate) rgba: Vec<u8>,
+    pub(crate) rgba: B,
 }
 
-impl Frame {
+impl<B: AsRef<[u8]>> Frame<B> {
     /// Construye un frame validando vacío, desbordamiento y longitud.
-    pub(crate) fn new(width: u32, height: u32, rgba: Vec<u8>) -> Result<Self, StitchError> {
+    pub(crate) fn new(width: u32, height: u32, rgba: B) -> Result<Self, StitchError> {
         let frame = Self {
             width,
             height,
@@ -193,10 +193,10 @@ impl Frame {
         let expected = stride
             .checked_mul(self.height as usize)
             .ok_or(StitchError::DimensionOverflow)?;
-        if self.rgba.len() != expected {
+        if self.rgba.as_ref().len() != expected {
             return Err(StitchError::BufferLen {
                 expected,
-                got: self.rgba.len(),
+                got: self.rgba.as_ref().len(),
             });
         }
         Ok(stride)
@@ -290,8 +290,12 @@ impl FrameStitcher {
     }
 
     /// Integra un frame. En error no muta el acumulador.
-    pub(crate) fn push(&mut self, frame: &Frame) -> Result<PushOutcome, StitchError> {
+    pub(crate) fn push(
+        &mut self,
+        frame: &Frame<impl AsRef<[u8]>>,
+    ) -> Result<PushOutcome, StitchError> {
         let stride = frame.validate()?;
+        let pixels = frame.rgba.as_ref();
         if let Some(width) = self.width {
             if width != frame.width {
                 return Err(StitchError::WidthMismatch {
@@ -317,7 +321,7 @@ impl FrameStitcher {
         let content_end = ((frame.height - bottom) as usize)
             .checked_mul(stride)
             .ok_or(StitchError::DimensionOverflow)?;
-        let new_bytes = &frame.rgba[content_start..content_end];
+        let new_bytes = &pixels[content_start..content_end];
         if self.width.is_none() {
             check_cap_bytes(stride, frame.height, self.config.max_bytes)?;
         }
@@ -335,7 +339,7 @@ impl FrameStitcher {
             // Primer frame: fija ancho y bandas, sin detección de solape.
             self.width = Some(frame.width);
             self.stride = stride;
-            self.rgba.extend_from_slice(&frame.rgba);
+            self.rgba.extend_from_slice(pixels);
             self.content_hashes = new_hashes;
             self.content_rows = content_rows;
             self.total_rows = frame.height;
@@ -363,7 +367,7 @@ impl FrameStitcher {
         let overlap = find_overlap(
             &self.rgba[start..end],
             previous,
-            &frame.rgba[start..content_end - skip_bottom * stride],
+            &pixels[start..content_end - skip_bottom * stride],
             current,
             stride,
             compared,
@@ -407,7 +411,7 @@ impl FrameStitcher {
         }
         self.rgba.truncate(end);
         self.rgba
-            .extend_from_slice(&frame.rgba[start + overlap_bytes..]);
+            .extend_from_slice(&pixels[start + overlap_bytes..]);
         if skip_top + skip_bottom > 0 {
             self.config.sticky_top_rows = skip_top as u32;
             self.config.sticky_bottom_rows = skip_bottom as u32;
@@ -565,7 +569,7 @@ mod tests {
     fn scroll_4k() {
         let frames: Vec<_> = (0..5)
             .map(|step| {
-                let rgba = (0..2160u32)
+                let rgba: Vec<u8> = (0..2160u32)
                     .flat_map(|y| (y + step * 360).to_le_bytes().repeat(3840))
                     .collect();
                 Frame::new(3840, 2160, rgba).unwrap()

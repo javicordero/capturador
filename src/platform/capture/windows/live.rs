@@ -66,10 +66,9 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, ClientToScreen, CreateFontW, DC_BRUSH, DeleteObject, EndPaint, FillRect,
-    GdiFlush, GetDC, GetMonitorInfoW, GetStockObject, InvalidateRect, MONITOR_DEFAULTTONEAREST,
-    MONITORINFO, MonitorFromWindow, ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetDCBrushColor,
-    SetTextColor, TRANSPARENT, TextOutW,
+    BeginPaint, CreateFontW, DC_BRUSH, DeleteObject, EndPaint, FillRect, GetMonitorInfoW,
+    GetStockObject, InvalidateRect, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    SelectObject, SetBkMode, SetDCBrushColor, SetTextColor, TRANSPARENT, TextOutW,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
@@ -86,8 +85,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::super::stitching::{Frame, FrameStitcher, PushOutcome};
 use super::super::{
-    PointI, RectI, Region, check_snapshot_size, crop_dib_bgra_to_rgba, ensure_per_monitor_v2,
-    os_error, rgb, wide,
+    PointI, RectI, Region, check_snapshot_size, ensure_per_monitor_v2, os_error, rgb, wide,
 };
 use super::gdi::Dib;
 use super::modes::{virtual_desktop_rect, window_is_own_or_unknown_process, window_is_shell_class};
@@ -651,79 +649,8 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
 // Captura del área de cliente
 // ---------------------------------------------------------------------------
 
-/// `HDC` de cliente prestado; `ReleaseDC` en `Drop`.
-struct ClientDc {
-    hwnd: HWND,
-    dc: windows_sys::Win32::Graphics::Gdi::HDC,
-}
-
-impl Drop for ClientDc {
-    fn drop(&mut self) {
-        // SAFETY: `dc` came from `GetDC(self.hwnd)` on this thread and is released once.
-        unsafe { ReleaseDC(self.hwnd, self.dc) };
-    }
-}
-
-/// Rectángulo del área de cliente en coordenadas de pantalla (píxeles físicos).
-fn client_screen_rect(hwnd: HWND) -> Result<RectI, String> {
-    let mut client = RECT::default();
-    // SAFETY: `hwnd` is a live window; `client` is a valid out-param.
-    if unsafe { GetClientRect(hwnd, &mut client) } == 0 {
-        return Err(os_error("GetClientRect de la ventana objetivo falló"));
-    }
-    let mut origin = POINT { x: 0, y: 0 };
-    // SAFETY: `hwnd` is live; `origin` is a valid in/out point (0,0) in client space.
-    if unsafe { ClientToScreen(hwnd, &mut origin) } == 0 {
-        return Err(os_error("ClientToScreen de la ventana objetivo falló"));
-    }
-    let right = i64::from(origin.x) + i64::from(client.right - client.left);
-    let bottom = i64::from(origin.y) + i64::from(client.bottom - client.top);
-    let right = i32::try_from(right)
-        .map_err(|_| "El área de cliente de la ventana objetivo desborda i32".to_string())?;
-    let bottom = i32::try_from(bottom)
-        .map_err(|_| "El área de cliente de la ventana objetivo desborda i32".to_string())?;
-    let rect = RectI::new(origin.x, origin.y, right, bottom);
-    if rect.is_empty() {
-        return Err("La ventana objetivo no tiene área de cliente visible.".to_string());
-    }
-    Ok(rect)
-}
-
-/// Copia el área de cliente con `BitBlt` y la convierte a RGBA opaco top-down.
-fn capture_client_rgba(hwnd: HWND, width: u32, height: u32) -> Result<Vec<u8>, String> {
-    let width_i32 = i32::try_from(width).map_err(|_| "ancho de ventana > i32::MAX")?;
-    let height_i32 = i32::try_from(height).map_err(|_| "alto de ventana > i32::MAX")?;
-    check_snapshot_size(width, height)?;
-    // SAFETY: `hwnd` is live; `GetDC` returns the client DC or NULL (checked) and
-    // is released by `source`'s Drop. No reference outlives the call.
-    let raw = unsafe { GetDC(hwnd) };
-    if raw.is_null() {
-        return Err(os_error("GetDC de la ventana objetivo falló"));
-    }
-    let source = ClientDc { hwnd, dc: raw };
-    let dib = Dib::new_blank(source.dc, width, height)?;
-    // SAFETY: `dib` owns a width×height top-down DIB; `source.dc` is the window
-    // client DC; no scaling; the return value is checked and `GdiFlush` runs
-    // before the bits are read.
-    let ok = unsafe {
-        BitBlt(
-            dib.dc(),
-            0,
-            0,
-            width_i32,
-            height_i32,
-            source.dc,
-            0,
-            0,
-            SRCCOPY,
-        )
-    };
-    unsafe { GdiFlush() };
-    if ok == 0 {
-        return Err(os_error("BitBlt de la ventana objetivo falló"));
-    }
-    crop_dib_bgra_to_rgba(&dib, RectI::new(0, 0, width_i32, height_i32))
-}
+mod surface;
+use surface::{Surface, client_screen_rect};
 
 // ---------------------------------------------------------------------------
 // Reenvío de la rueda y restauración
@@ -849,6 +776,7 @@ struct CaptureState {
     wheel_target: HWND,
     width: u32,
     height: u32,
+    surface: Surface,
     stitcher: FrameStitcher,
     frames: u32,
 }
@@ -883,11 +811,11 @@ fn run_session(
                     {
                         stop = Some(StopReason::WindowResized);
                     }
-                    Ok(_) => match capture_client_rgba(state.target, state.width, state.height) {
-                        Ok(rgba) => {
-                            let frame = Frame::new(state.width, state.height, rgba)
-                                .map_err(|error| format!("Frame inválido: {error}"))?;
-                            let outcome = state.stitcher.push(&frame)
+                    Ok(_) => match state.surface.sample() {
+                        Ok(frame) => {
+                            let outcome = state
+                                .stitcher
+                                .push(&frame)
                                 .map_err(|error| format!("No se pudo coser el frame: {error}"))?;
                             if matches!(outcome, PushOutcome::Appended { .. }) {
                                 state.frames = state.frames.saturating_add(1);
@@ -926,10 +854,9 @@ fn run_session(
                         let press = targets.under_cursor(PointI::new(x, y))?;
                         let client = client_screen_rect(press.root)?;
                         let (width, height) = (client.width_u32(), client.height_u32());
-                        let rgba = capture_client_rgba(press.root, width, height)?;
+                        let mut surface = Surface::new(press.root, width, height)?;
                         let mut stitcher = FrameStitcher::live();
-                        let first = Frame::new(width, height, rgba)
-                            .map_err(|error| format!("Frame inválido: {error}"))?;
+                        let first = surface.sample()?;
                         stitcher
                             .push(&first)
                             .map_err(|error| format!("No se pudo coser el frame: {error}"))?;
@@ -939,6 +866,7 @@ fn run_session(
                             wheel_target: press.wheel,
                             width,
                             height,
+                            surface,
                             stitcher,
                             frames: 1,
                         });
@@ -1078,545 +1006,4 @@ pub fn live_capture() -> Result<Option<Region>, String> {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::PathBuf;
-    use std::rc::Rc;
-    use windows_sys::Win32::Graphics::Gdi::UpdateWindow;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWLP_USERDATA, GetWindowLongPtrW, SetWindowLongPtrW,
-    };
-
-    fn down() -> LiveEvent {
-        LiveEvent::ButtonDown { x: 0, y: 0 }
-    }
-
-    fn wheel(delta: i32) -> LiveEvent {
-        LiveEvent::Wheel {
-            delta,
-            horizontal: false,
-        }
-    }
-
-    // --- máquina de estados -------------------------------------------------
-
-    #[test]
-    fn machine_maps_down_wheel_escape_and_up() {
-        let mut machine = LiveMachine::new();
-        // Esperando el clic se ignoran rueda y botón arriba.
-        assert_eq!(machine.on_event(wheel(120)), LiveAction::Ignore);
-        assert_eq!(machine.on_event(LiveEvent::ButtonUp), LiveAction::Ignore);
-        // Down inicia en su punto; la rueda se reenvía con su delta y eje.
-        assert_eq!(
-            machine.on_event(LiveEvent::ButtonDown { x: 10, y: 20 }),
-            LiveAction::Start { x: 10, y: 20 }
-        );
-        assert_eq!(
-            machine.on_event(wheel(-120)),
-            LiveAction::ForwardWheel {
-                delta: -120,
-                horizontal: false
-            }
-        );
-        assert_eq!(
-            machine.on_event(LiveEvent::Wheel {
-                delta: 60,
-                horizontal: true
-            }),
-            LiveAction::ForwardWheel {
-                delta: 60,
-                horizontal: true
-            }
-        );
-        // Up termina y lo posterior se ignora.
-        assert_eq!(machine.on_event(LiveEvent::ButtonUp), LiveAction::Finish);
-        assert_eq!(machine.on_event(wheel(120)), LiveAction::Ignore);
-    }
-
-    #[test]
-    fn escape_before_press_cancels_without_choosing_a_window() {
-        let mut machine = LiveMachine::new();
-        assert_eq!(machine.on_event(LiveEvent::Escape), LiveAction::Cancel);
-        assert_eq!(machine.on_event(down()), LiveAction::Ignore);
-    }
-
-    #[test]
-    fn machine_escape_cancels_and_a_second_down_does_not_restart() {
-        let mut machine = LiveMachine::new();
-        assert_eq!(machine.on_event(down()), LiveAction::Start { x: 0, y: 0 });
-        assert_eq!(machine.on_event(down()), LiveAction::Ignore);
-        assert_eq!(machine.on_event(LiveEvent::Escape), LiveAction::Cancel);
-        assert_eq!(machine.on_event(LiveEvent::ButtonUp), LiveAction::Ignore);
-        assert_eq!(machine.on_event(down()), LiveAction::Ignore);
-    }
-
-    // --- hook de ratón: carrera del clic rápido ------------------------------
-
-    #[test]
-    fn a_quick_up_is_consumed_even_before_the_session_processes_the_down() {
-        // El down activa el hook en el acto, no cuando el bucle lo procese...
-        let mode = hook_mode_after(WM_LBUTTONDOWN, HookMode::Disengaged);
-        assert_eq!(mode, HookMode::Engaged);
-        // ...por eso el up inmediato se consume y encola en vez de perderse.
-        assert_eq!(
-            mouse_hook_action(WM_LBUTTONUP, mode == HookMode::Engaged, (0, 0), 0),
-            MouseHookAction::Consume(LiveEvent::ButtonUp)
-        );
-        // Un up suelto, sin down previo, no se toca.
-        assert_eq!(
-            mouse_hook_action(WM_LBUTTONUP, false, (0, 0), 0),
-            MouseHookAction::Pass
-        );
-        // La rueda tampoco se consume antes de que exista una sesión.
-        assert_eq!(
-            mouse_hook_action(WM_MOUSEWHEEL, false, (0, 0), 120),
-            MouseHookAction::Pass
-        );
-    }
-
-    // --- HUD puro -----------------------------------------------------------
-
-    #[test]
-    fn hud_lines_report_height_frames_and_the_gesture_hints() {
-        let lines = hud_lines(HudModel {
-            height: 640,
-            frames: 3,
-        });
-        assert_eq!(lines[0], "Captura con scroll");
-        assert!(lines[1].contains("640 px"), "{}", lines[1]);
-        assert!(lines[1].contains("3 tramos"), "{}", lines[1]);
-        assert!(lines[2].contains("Rueda: desplazar"), "{}", lines[2]);
-        assert!(lines[2].contains("Esc: cancelar"), "{}", lines[2]);
-        // Singular explícito para el primer tramo.
-        assert!(
-            hud_lines(HudModel {
-                height: 1,
-                frames: 1
-            })[1]
-                .contains("1 tramo")
-        );
-    }
-
-    #[test]
-    fn hud_rect_prefers_outside_the_target_and_clamps_to_the_work_area() {
-        let work = RectI::new(0, 0, 1920, 1080);
-        let client = RectI::new(400, 300, 1200, 900);
-        // Encima del objetivo.
-        assert_eq!(
-            hud_rect(client, work, HUD_WIDTH, HUD_HEIGHT),
-            RectI::new(400, 300 - 8 - HUD_HEIGHT, 400 + HUD_WIDTH, 300 - 8)
-        );
-        // Sin sitio fuera (objetivo maximizado): dentro, arriba a la derecha.
-        let full = RectI::new(0, 0, 1920, 1080);
-        assert_eq!(
-            hud_rect(full, work, HUD_WIDTH, HUD_HEIGHT),
-            RectI::new(1920 - HUD_WIDTH - 8, 8, 1920 - 8, 8 + HUD_HEIGHT)
-        );
-        // Un monitor más pequeño que el HUD no genera un rectángulo inválido.
-        let tiny = RectI::new(0, 0, 100, 50);
-        let rect = hud_rect(tiny, tiny, HUD_WIDTH, HUD_HEIGHT);
-        assert!(rect.width() >= 1 && rect.height() >= 1);
-        assert!(rect.left >= 0 && rect.top >= 0);
-    }
-
-    // --- ventana de prueba con contenido desplazable determinista -------------
-
-    const TEST_WIDTH: i32 = 120;
-    const TEST_HEIGHT: i32 = 96;
-    const ROW_HEIGHT: i32 = 8;
-    const CONTENT_ROWS: u32 = 40;
-    /// Filas visibles en la ventana de prueba.
-    const VISIBLE_ROWS: u32 = TEST_HEIGHT as u32 / ROW_HEIGHT as u32;
-    /// Filas que avanza cada muesca de rueda (120) en la ventana de prueba.
-    const WHEEL_ROWS: i32 = 4;
-    const MAX_SCROLL: i32 = (CONTENT_ROWS as i32 - VISIBLE_ROWS as i32) * ROW_HEIGHT;
-
-    /// Color por fila de contenido y etiqueta de ventana: la fila es única dentro
-    /// de una ventana y la etiqueta distingue una ventana de otra.
-    fn row_color(tag: u8, row: u32) -> (u8, u8, u8) {
-        let row = row as u8;
-        (
-            row,
-            row.wrapping_mul(7).wrapping_add(tag),
-            row.wrapping_mul(13).wrapping_add(tag.wrapping_mul(3)),
-        )
-    }
-
-    /// Filas `first_row..first_row + rows` en RGBA opaco, a lo ancho de la ventana.
-    fn expected_content(tag: u8, first_row: u32, rows: u32) -> Vec<u8> {
-        let mut rgba =
-            Vec::with_capacity(TEST_WIDTH as usize * rows as usize * ROW_HEIGHT as usize * 4);
-        for row in first_row..first_row + rows {
-            let (r, g, b) = row_color(tag, row);
-            for _ in 0..(TEST_WIDTH * ROW_HEIGHT) {
-                rgba.extend_from_slice(&[r, g, b, 255]);
-            }
-        }
-        rgba
-    }
-
-    #[derive(Debug)]
-    struct TestWindowState {
-        scroll: i32,
-        tag: u8,
-    }
-
-    unsafe extern "system" fn test_wndproc(
-        hwnd: HWND,
-        message: u32,
-        wparam: WPARAM,
-        lparam: LPARAM,
-    ) -> LRESULT {
-        match message {
-            WM_MOUSEWHEEL => {
-                // SAFETY: GWLP_USERDATA points to the Box owned by TestWindow for
-                // the whole window lifetime; checked before dereferencing.
-                let state =
-                    unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *mut TestWindowState;
-                if !state.is_null() {
-                    // SAFETY: non-null and alive as explained above.
-                    let state = unsafe { &mut *state };
-                    let delta = ((wparam >> 16) as u16 as i16) as i32;
-                    state.scroll =
-                        (state.scroll - delta / 120 * WHEEL_ROWS * ROW_HEIGHT).clamp(0, MAX_SCROLL);
-                    // Repinta ya: la captura siguiente debe ver el contenido nuevo.
-                    unsafe {
-                        InvalidateRect(hwnd, null(), 0);
-                        UpdateWindow(hwnd);
-                    }
-                }
-                0
-            }
-            WM_PAINT => {
-                paint_test_content(hwnd);
-                0
-            }
-            WM_ERASEBKGND => 1,
-            // SAFETY: default handling for the rest.
-            _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
-        }
-    }
-
-    fn paint_test_content(hwnd: HWND) {
-        let mut paint = windows_sys::Win32::Graphics::Gdi::PAINTSTRUCT::default();
-        // SAFETY: WM_PAINT for our own window; valid out-param.
-        let hdc = unsafe { BeginPaint(hwnd, &mut paint) };
-        if hdc.is_null() {
-            return;
-        }
-        // SAFETY: same userdata invariant as the wheel handler.
-        let state = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const TestWindowState;
-        let (scroll, tag) = if state.is_null() {
-            (0, 0)
-        } else {
-            // SAFETY: non-null and alive.
-            unsafe { ((*state).scroll, (*state).tag) }
-        };
-        let first_row = (scroll / ROW_HEIGHT) as u32;
-        // SAFETY: stock DC_BRUSH is shared and never deleted; hdc is our paint DC.
-        let brush = unsafe { GetStockObject(DC_BRUSH) };
-        for index in 0..VISIBLE_ROWS {
-            let (r, g, b) = row_color(tag, first_row + index);
-            let rect = RECT {
-                left: 0,
-                top: index as i32 * ROW_HEIGHT,
-                right: TEST_WIDTH,
-                bottom: (index as i32 + 1) * ROW_HEIGHT,
-            };
-            // SAFETY: drawing into our paint DC with a stock brush.
-            unsafe {
-                SetDCBrushColor(hdc, rgb(r, g, b));
-                FillRect(
-                    hdc,
-                    &rect,
-                    brush as windows_sys::Win32::Graphics::Gdi::HBRUSH,
-                );
-            }
-        }
-        // SAFETY: balanced with BeginPaint.
-        unsafe { EndPaint(hwnd, &paint) };
-    }
-
-    /// Ventana real propia con contenido desplazable determinista.
-    struct TestWindow {
-        hwnd: HWND,
-        state: Box<TestWindowState>,
-        _class: WindowClass,
-    }
-
-    impl TestWindow {
-        fn create(tag: u8, x: i32) -> Result<Self, String> {
-            let class = WindowClass::register("CapturadorScrollTest", Some(test_wndproc))?;
-            let mut state = Box::new(TestWindowState { scroll: 0, tag });
-            let title = wide("Captura con scroll - ventana de prueba");
-            // SAFETY: class registered; strings alive for the call; no parent/menu.
-            // Without WS_VISIBLE so no WM_PAINT runs before the state pointer is set.
-            let hwnd = unsafe {
-                CreateWindowExW(
-                    0,
-                    class.name.as_ptr(),
-                    title.as_ptr(),
-                    WS_POPUP,
-                    x,
-                    120,
-                    TEST_WIDTH,
-                    TEST_HEIGHT,
-                    null_mut(),
-                    null_mut(),
-                    class.instance,
-                    null(),
-                )
-            };
-            if hwnd.is_null() {
-                return Err(os_error("CreateWindowExW(ventana de prueba) failed"));
-            }
-            // SAFETY: hwnd is alive; the Box outlives it (destroyed in Drop first).
-            unsafe {
-                SetWindowLongPtrW(
-                    hwnd,
-                    GWLP_USERDATA,
-                    (&mut *state) as *mut TestWindowState as isize,
-                )
-            };
-            // SAFETY: our window; show without activating and paint the first frame.
-            unsafe {
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                UpdateWindow(hwnd);
-            }
-            Ok(Self {
-                hwnd,
-                state,
-                _class: class,
-            })
-        }
-
-        fn tag(&self) -> u8 {
-            self.state.tag
-        }
-
-        fn scroll(&self) -> i32 {
-            self.state.scroll
-        }
-    }
-
-    impl Drop for TestWindow {
-        fn drop(&mut self) {
-            // SAFETY: our window; the state Box stays alive until after this Drop.
-            unsafe { DestroyWindow(self.hwnd) };
-        }
-    }
-
-    // --- entrada y objetivo inyectables --------------------------------------
-
-    struct ScriptStep {
-        before: Option<Box<dyn FnOnce()>>,
-        event: LiveEvent,
-    }
-
-    /// Entrada enlatada; cada paso puede ejecutar una acción antes del evento
-    /// (p. ej. mover el cursor simulado justo antes del down).
-    struct ScriptedInput {
-        steps: VecDeque<ScriptStep>,
-    }
-
-    impl ScriptedInput {
-        fn new(events: impl IntoIterator<Item = LiveEvent>) -> Self {
-            Self::with_steps(events.into_iter().map(|event| (None, event)))
-        }
-
-        fn with_steps(
-            steps: impl IntoIterator<Item = (Option<Box<dyn FnOnce()>>, LiveEvent)>,
-        ) -> Self {
-            Self {
-                steps: steps
-                    .into_iter()
-                    .map(|(before, event)| ScriptStep { before, event })
-                    .collect(),
-            }
-        }
-    }
-
-    impl LiveInput for ScriptedInput {
-        fn next_event(&mut self) -> Option<LiveEvent> {
-            let step = self.steps.pop_front()?;
-            if let Some(before) = step.before {
-                before();
-            }
-            Some(step.event)
-        }
-    }
-
-    /// Objetivo inyectado: la ventana «bajo el cursor» es mutable desde la prueba.
-    struct TestTargets {
-        cursor: Rc<Cell<HWND>>,
-    }
-
-    impl TestTargets {
-        fn new(cursor: Rc<Cell<HWND>>) -> Self {
-            Self { cursor }
-        }
-    }
-
-    impl TargetSource for TestTargets {
-        fn under_cursor(&mut self, _point: PointI) -> Result<PressTarget, String> {
-            let hwnd = self.cursor.get();
-            if hwnd.is_null() {
-                return Err("sin ventana inyectada".to_string());
-            }
-            Ok(PressTarget {
-                root: hwnd,
-                wheel: hwnd,
-            })
-        }
-    }
-
-    fn test_config() -> SessionConfig {
-        SessionConfig {
-            poll_interval: Duration::from_millis(2),
-            deadline: Some(Instant::now() + Duration::from_secs(10)),
-            hud: false,
-        }
-    }
-
-    fn unique_directory(prefix: &str) -> PathBuf {
-        static SERIAL: AtomicU32 = AtomicU32::new(0);
-        std::env::temp_dir().join(format!(
-            "{prefix}-{}-{}",
-            std::process::id(),
-            SERIAL.fetch_add(1, Ordering::Relaxed)
-        ))
-    }
-
-    // --- integración -------------------------------------------------------
-
-    #[test]
-    fn live_session_stitches_scrolled_frames_into_the_full_content() {
-        let window = TestWindow::create(3, 120).expect("ventana de prueba");
-        let mut targets = TestTargets::new(Rc::new(Cell::new(window.hwnd)));
-        let mut events = vec![down()];
-        for _ in 0..9 {
-            events.push(wheel(-120));
-        }
-        events.push(LiveEvent::ButtonUp);
-        let mut input = ScriptedInput::new(events);
-        let result =
-            run_session(&mut targets, &mut input, test_config()).expect("sesión sin error");
-        let region = result.expect("soltar entrega imagen, no cancelación");
-
-        assert_eq!(region.width, TEST_WIDTH as u32);
-        // La imagen completa (40 filas) demuestra que no faltan ni sobran filas:
-        // una fila duplicada daría 41+ y una perdida 39-.
-        assert_eq!(region.height, CONTENT_ROWS * ROW_HEIGHT as u32);
-        assert!(region.height > TEST_HEIGHT as u32, "hubo al menos 2 frames");
-        assert_eq!(region.rgba, expected_content(window.tag(), 0, CONTENT_ROWS));
-
-        // La entrega real escribe un PNG que decodifica a la misma imagen.
-        let directory = unique_directory("capturador-scroll-png");
-        let saved = super::super::super::save_scroll_result_to(Some(region.clone()), &directory)
-            .expect("guardar PNG")
-            .expect("hay imagen");
-        assert!(saved.starts_with(&directory));
-        let decoded = image::open(&saved).expect("decodificar PNG").to_rgba8();
-        assert_eq!(decoded.dimensions(), (region.width, region.height));
-        assert_eq!(decoded.into_raw(), region.rgba);
-        std::fs::remove_dir_all(&directory).ok();
-    }
-
-    #[test]
-    fn target_is_resolved_when_the_button_goes_down_not_at_launch() {
-        let window_a = TestWindow::create(7, 120).expect("ventana A");
-        let window_b = TestWindow::create(23, 600).expect("ventana B");
-        let cursor = Rc::new(Cell::new(window_a.hwnd));
-        // Al «lanzar» la sesión el cursor está en A; antes del down se mueve a B.
-        let cursor_at_press = Rc::clone(&cursor);
-        let b = window_b.hwnd;
-        let mut input = ScriptedInput::with_steps([
-            (
-                Some(Box::new(move || cursor_at_press.set(b)) as Box<dyn FnOnce()>),
-                down(),
-            ),
-            (None, wheel(-120)),
-            (None, LiveEvent::ButtonUp),
-        ]);
-        let mut targets = TestTargets::new(cursor);
-        let region = run_session(&mut targets, &mut input, test_config())
-            .expect("sesión")
-            .expect("imagen");
-
-        // Se capturó B (su etiqueta y su scroll), no A.
-        assert_eq!(region.width, TEST_WIDTH as u32);
-        assert_eq!(
-            region.rgba,
-            expected_content(window_b.tag(), 0, VISIBLE_ROWS + WHEEL_ROWS as u32)
-        );
-        // El delta inverso se reenvía a B al terminar; se procesa aquí.
-        pump_messages();
-        assert_eq!(window_b.scroll(), 0, "la rueda y su restauración van a B");
-        assert_eq!(window_a.scroll(), 0, "A nunca recibe nada");
-    }
-
-    #[test]
-    fn finishing_restores_the_forwarded_scroll_delta() {
-        let window = TestWindow::create(1, 120).expect("ventana de prueba");
-        let mut targets = TestTargets::new(Rc::new(Cell::new(window.hwnd)));
-        let mut input = ScriptedInput::new([down(), wheel(-120), wheel(-120), LiveEvent::ButtonUp]);
-        let result = run_session(&mut targets, &mut input, test_config()).expect("sesión");
-        assert!(result.is_some());
-        // El delta inverso se reenvía al terminar; la ventana de prueba lo aplica.
-        pump_messages();
-        assert_eq!(
-            window.scroll(),
-            0,
-            "la restauración best effort devuelve el scroll"
-        );
-    }
-
-    #[test]
-    fn escape_cancels_without_clipboard_or_file_output() {
-        // Aislamiento en un proceso hijo: otros tests pueden tocar el portapapeles.
-        if std::env::var_os("CAPTURADOR_SCROLL_CANCEL_CHILD").is_some() {
-            measure_escape_cancel();
-            return;
-        }
-        let exe = std::env::current_exe().expect("test executable");
-        let output = std::process::Command::new(exe)
-            .args([
-                "--exact",
-                "platform::capture::windows::live::tests::escape_cancels_without_clipboard_or_file_output",
-                "--test-threads=1",
-            ])
-            .env("CAPTURADOR_SCROLL_CANCEL_CHILD", "1")
-            .output()
-            .expect("spawn isolated cancel probe");
-        assert!(
-            output.status.success(),
-            "isolated cancel probe failed:\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    fn measure_escape_cancel() {
-        let window = TestWindow::create(5, 120).expect("ventana de prueba");
-        let mut targets = TestTargets::new(Rc::new(Cell::new(window.hwnd)));
-        let before = crate::platform::clipboard_sequence();
-        let directory = unique_directory("capturador-scroll-cancel");
-        let mut input = ScriptedInput::new([down(), wheel(-120), LiveEvent::Escape]);
-        let result =
-            run_session(&mut targets, &mut input, test_config()).expect("cancelar no es un error");
-        assert_eq!(result, None, "Esc devuelve Ok(None)");
-        // La misma entrega que usa el CLI: cancelación = ni directorio ni PNG.
-        let saved =
-            super::super::super::save_scroll_result_to(result, &directory).expect("entrega");
-        assert_eq!(saved, None);
-        assert!(
-            !directory.exists(),
-            "la cancelación no debe crear el directorio ni el PNG"
-        );
-        assert_eq!(
-            crate::platform::clipboard_sequence(),
-            before,
-            "la cancelación no toca el portapapeles"
-        );
-    }
-}
+mod tests;
