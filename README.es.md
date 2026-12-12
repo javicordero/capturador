@@ -24,6 +24,15 @@ Capturador nace de una idea sencilla: hacer todas las capturas que necesites, or
 
 Sin cuentas. Sin telemetría. Sin nube. Todo se queda en tu ordenador.
 
+## Capturas
+
+<p align="center">
+  <img src="docs/capturas/actual/panel-lote-oscuro.png" alt="Panel de Capturador con un lote de tres capturas" width="572"><br>
+  <img src="docs/capturas/actual/panel-modos-oscuro.png" alt="Panel de Capturador con la fila de modos de captura desplegada" width="572">
+</p>
+
+Renders deterministas del panel actual en modo demo (tema oscuro, datos sintéticos) a 2x; [docs/capturas/README.md](docs/capturas/README.md) explica cómo regenerarlas.
+
 ## Paleta
 
 El panel trae sus propias paletas clara y oscura (`src/panel_theme.rs`); la oscura no es una inversión de la clara. Los colores con alfa usan `#RRGGBBAA`:

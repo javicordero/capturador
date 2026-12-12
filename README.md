@@ -24,6 +24,15 @@ Capturador is built around a simple idea: take as many screenshots as you need, 
 
 No accounts. No telemetry. No cloud. Everything stays on your computer.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/capturas/actual/panel-lote-oscuro.png" alt="Capturador panel with a batch of three captures" width="572"><br>
+  <img src="docs/capturas/actual/panel-modos-oscuro.png" alt="Capturador panel with the capture modes row expanded" width="572">
+</p>
+
+Deterministic demo-mode renders of the current panel (dark theme, synthetic data) at 2x; [docs/capturas/README.md](docs/capturas/README.md) explains how to regenerate them.
+
 ## Palette
 
 The panel ships its own light and dark palettes (`src/panel_theme.rs`); the dark one is not an inversion of the light one. Colors with alpha use `#RRGGBBAA`:
