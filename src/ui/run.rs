@@ -72,6 +72,7 @@ pub fn run() {
             )
         })
         .windowless()
+        .on_close(|g, tx| g.request_close(tx))
         .configured_options(gallery::window_options().windows(gallery::windows_options()))
         .on_window_geometry(|s, geometry, _| s.set_thumbnail_scale(geometry.scale_factor as f32));
         let gallery_handle = gallery.handle();

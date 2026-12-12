@@ -132,15 +132,21 @@ impl Gallery {
         gallery
     }
 
+    pub(crate) fn apply_appearance(&mut self, theme: Theme, language: Language) -> bool {
+        if self.theme == theme && self.language == language {
+            return false;
+        }
+        self.set_theme(theme);
+        self.set_language(language);
+        true
+    }
+
     /// Tema de la galería; oscuro por defecto.
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
     }
 
     /// Idioma de los textos de la galería; español por defecto.
-    ///
-    /// `ui.rs` aún no lo cablea (solo pasa el tema), así que la galería real
-    /// sigue en español hasta que el anfitrión llame a este método.
     pub fn set_language(&mut self, language: Language) {
         if self.language == language {
             return;

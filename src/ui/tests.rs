@@ -1096,6 +1096,31 @@ fn toast_open_reports_failures_without_launching_a_viewer() {
 /// compartidos (copiar/guardar) que ya usa la galería.
 #[test]
 
+fn gallery_opens_only_on_request_and_closes_without_mutating_the_batch() {
+    let gallery = App::new(gallery::spec()).windowless();
+    let mut state = State { gallery: Some(gallery.handle()), ..State::default() };
+    state.open_gallery();
+    assert!(!state.gallery_open);
+    state.batch.complete(test_item(7), true);
+    state.panel_selected.extend([7, 42]);
+    state.sync_gallery();
+    assert!(!state.gallery_open);
+    assert_eq!(state.panel_selected_ids(), [7]);
+    state.open_gallery();
+    assert!(state.gallery_open);
+    state.busy = true;
+    state.apply_gallery_action(gallery::Action::Close, &mut Tx::default());
+    assert!(!state.gallery_open);
+    assert_eq!(state.batch.count(), 1);
+    state.busy = false;
+    state.open_gallery();
+    state.batch.clear();
+    state.sync_gallery();
+    assert!(!state.gallery_open);
+    assert!(state.panel_selected.is_empty());
+}
+
+#[test]
 fn a_capture_shows_the_toast_instead_of_the_gallery() {
     let production = ui_source("capture_flow");
     assert!(

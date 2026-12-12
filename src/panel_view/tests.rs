@@ -762,6 +762,8 @@ fn overflow_indicator_labels_how_many_captures_are_hidden() {
         .into_iter()
         .find(|e| e.key.as_deref() == Some("panel-more"))
         .expect("sin indicador +N");
+    assert!(more.focusable);
+    assert!(runtime.find("panel-gallery").is_some());
     let label = more.label.expect("el +N no tiene etiqueta accesible");
     assert!(
         label.contains('2'),

@@ -48,15 +48,16 @@ impl Gallery {
     ///
     /// Si la lista es idéntica no se incrementa la generación ni se reconcilia
     /// nada: `sync_gallery` puede reenviar el mismo lote sin coste.
-    pub fn set_items(&mut self, items: Vec<Item>) {
+    pub fn set_items(&mut self, items: Vec<Item>) -> bool {
         if self.items == items {
-            return;
+            return false;
         }
         self.items = items;
         self.items_generation = self.items_generation.wrapping_add(1);
         self.card_memo.clear();
         let scale = self.thumbnail_scale;
         self.sync_thumbnails(scale);
+        true
     }
 
     /// Reconcilia la caché con `items`. Sin cambios de escala, rutas ni IDs no
@@ -91,7 +92,7 @@ impl Gallery {
             .iter()
             .map(|item| item.id)
             .collect::<BTreeSet<_>>();
-        let before_selection = self.selected.clone();
+        let before_selection = self.selected.len();
         self.selected.retain(|id| retained_ids.contains(id));
         self.visible.retain(|id| retained_ids.contains(id));
         if self.anchor.is_some_and(|id| !retained_ids.contains(&id)) {
@@ -131,7 +132,7 @@ impl Gallery {
         }
 
         changed |= !old.is_empty();
-        changed |= before_selection != self.selected;
+        changed |= before_selection != self.selected.len();
         self.thumbnails = next;
         self.used.retain(|id, _| self.thumbnails.contains_key(id));
         self.evict_lru();
@@ -663,7 +664,7 @@ mod tests {
             .thumbnails
             .get(&1)
             .map(|thumbnail| thumbnail.image.id());
-        gallery.set_items(gallery.items.clone());
+        assert!(!gallery.set_items(gallery.items.clone()));
         assert_eq!(gallery.items_generation, generation);
         assert_eq!(gallery.synced, synced);
         assert_eq!(

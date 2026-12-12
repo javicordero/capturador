@@ -298,6 +298,11 @@ pub const LABELS: &[Label] = &[
         en: "Del removes · Ctrl+A all · Ctrl+C paths",
     },
     Label {
+        key: "gallery.open",
+        es: "Abrir la galería del lote",
+        en: "Open the batch gallery",
+    },
+    Label {
         key: "gallery.thumb.label",
         es: "Miniatura PNG de {name}",
         en: "PNG thumbnail of {name}",

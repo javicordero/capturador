@@ -146,9 +146,10 @@ impl State {
                 window.set_color_scheme(scheme);
             }
         }
-        if let Some(gallery) = &self.gallery {
+        if self.gallery_open && let Some(gallery) = &self.gallery {
             let theme = self.preferences.theme;
-            gallery.update(move |g, _| g.set_theme(theme));
+            let language = self.preferences.language;
+            gallery.update_if(move |g, _| g.apply_appearance(theme, language));
         }
         if let Some(toast) = &self.toast {
             let theme = self.preferences.theme;
@@ -235,7 +236,6 @@ impl State {
                 hud.hide();
             }
             self.sync_hud();
-            self.sync_gallery();
             // Un solo update: el aviso de fin sustituye las tarjetas, que
             // apuntan a rutas del lote de la sesión terminada.
             self.show_session_notice(false);

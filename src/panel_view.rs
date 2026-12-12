@@ -174,12 +174,21 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
                 ))
                 .window_drag(),
         )
-        .child(badge(
-            &palette,
-            &metrics,
-            &i18n::capture_count(lang, count as u32),
-            false,
-        ));
+        .child({
+            let count_text = i18n::capture_count(lang, count as u32);
+            let counter = badge(&palette, &metrics, &count_text, false);
+            if count > 0 && idle {
+                counter.key("panel-gallery")
+                    .role("button")
+                    .label(format!("{} · {count_text}", i18n::tr(lang, "gallery.open")))
+                    .help(i18n::tr(lang, "gallery.open"))
+                    .focusable(true)
+                    .hover_fill(palette.surface_hover)
+                    .on_press_tx(|s: &mut State, _| s.open_gallery())
+            } else {
+                counter
+            }
+        });
     if s.batch.in_session() {
         header = header.child(badge(
             &palette,
@@ -413,7 +422,11 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
                     .fill(palette.surface)
                     // El "+N" visible es solo el número: la etiqueta accesible
                     // dice qué cuenta, en el idioma del panel.
-                    .role("text")
+                    .role("button")
+                    .focusable(idle)
+                    .help(i18n::tr(lang, "gallery.open"))
+                    .hover_fill(palette.surface_hover)
+                    .on_press_tx(|s: &mut State, _| s.open_gallery())
                     .label(trf_or(
                         lang,
                         KEY_MORE,

@@ -3,16 +3,30 @@
 use super::*;
 
 impl State {
-    pub(super) fn sync_gallery(&mut self) {
-        let ids = self
-            .batch
-            .entries()
-            .map(|capture| capture.id)
-            .collect::<BTreeSet<_>>();
-        self.panel_selected.retain(|id| ids.contains(id));
-        self.sync_thumbs();
+    pub fn open_gallery(&mut self) {
+        if self.busy || self.batch.count() == 0 || self.gallery.is_none() {
+            return;
+        }
+        self.gallery_open = true;
+        self.publish_gallery();
+        if let Some(gallery) = &self.gallery {
+            gallery.show();
+        }
+    }
+
+    fn close_gallery(&mut self) {
+        self.gallery_open = false;
+        if let Some(gallery) = &self.gallery {
+            gallery.hide();
+            gallery.update_if(|state, _| state.set_items(Vec::new()));
+        }
+    }
+
+    /// Solo una galería abierta consume la proyección. La ocultación temporal
+    /// de ventanas durante la captura no cambia la intención del usuario.
+    fn publish_gallery(&self) {
         let Some(gallery) = &self.gallery else { return };
-        let items: Vec<_> = self
+        let items = self
             .batch
             .entries()
             .map(|capture| {
@@ -24,10 +38,26 @@ impl State {
                 )
             })
             .collect();
-        if items.is_empty() {
-            gallery.hide();
+        let theme = self.preferences.theme;
+        let language = self.preferences.language;
+        gallery.update_if(move |state, _| {
+            let appearance = state.apply_appearance(theme, language);
+            state.set_items(items) || appearance
+        });
+    }
+
+    pub(super) fn sync_gallery(&mut self) {
+        if !self.panel_selected.is_empty() {
+            self.panel_selected = self.panel_selected_ids().into_iter().collect();
         }
-        gallery.update(move |state, _| state.set_items(items));
+        self.sync_thumbs();
+        if self.gallery_open {
+            if self.batch.count() == 0 {
+                self.close_gallery();
+            } else {
+                self.publish_gallery();
+            }
+        }
     }
     pub(super) fn capture_path(&self, id: u64) -> Option<PathBuf> {
         self.batch
@@ -36,7 +66,7 @@ impl State {
             .map(|capture| capture.path.clone())
     }
     pub(super) fn apply_gallery_action(&mut self, action: gallery::Action, tx: &mut Tx) {
-        if self.busy {
+        if self.busy && !matches!(action, gallery::Action::Close) {
             return;
         }
         match action {
@@ -92,14 +122,7 @@ impl State {
                             .into();
                 }
             }
-            gallery::Action::Close => {
-                if let Some(gallery) = &self.gallery {
-                    gallery.hide();
-                }
-            }
-            // Acciones de otros módulos en retirada: sin efecto en la UI.
-            #[allow(unreachable_patterns)]
-            _ => {}
+            gallery::Action::Close => self.close_gallery(),
         }
     }
 }
