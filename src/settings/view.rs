@@ -78,7 +78,25 @@ pub fn resolve_theme(theme: Theme, system_dark: bool) -> ThemeDecision {
 /// verdad. Releer el registro por nuestra cuenta descartaría ese override (la
 /// captura headless saldría siempre con el tema del escritorio anfitrión).
 pub fn resolve_theme_for(theme: Theme, rune_system_dark: bool) -> ThemeDecision {
-    resolve_theme_preferring_rune(theme, rune_system_dark, crate::platform::system_theme_dark)
+    resolve_theme_preferring_rune(theme, rune_system_dark, os_system_dark)
+}
+
+/// Fuente del SO que recibe la decisión de precedencia.
+///
+/// En producción es la lectura real de la plataforma. En pruebas se puede
+/// forzar con `FORCED_OS_DARK` para simular un escritorio que discrepa de Rune
+/// sin tocar el registro del usuario.
+fn os_system_dark(fallback: bool) -> bool {
+    #[cfg(test)]
+    if let Some(value) = FORCED_OS_DARK.with(std::cell::Cell::get) {
+        return value;
+    }
+    crate::platform::system_theme_dark(fallback)
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static FORCED_OS_DARK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 /// Punto único de precedencia: el valor de Rune manda sobre la lectura del SO.
@@ -285,15 +303,32 @@ mod tests {
         }
     }
 
+    /// Fija la fuente del SO durante `f` y la restaura incluso con pánico.
+    fn with_forced_os_dark<R>(value: bool, f: impl FnOnce() -> R) -> R {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                FORCED_OS_DARK.with(|cell| cell.set(None));
+            }
+        }
+        FORCED_OS_DARK.with(|cell| cell.set(Some(value)));
+        let _reset = Reset;
+        f()
+    }
+
     /// Regresión del defecto: se releía el SO y se descartaba el valor de Rune.
     /// Con Windows en claro, `--theme dark` producía el mismo PNG claro.
-    /// La fuente del SO se inyecta para fijar ese caso sin tocar el registro.
+    /// El SO forzado discrepa siempre de Rune: si `resolve_theme_for` vuelve a
+    /// consultarlo, este test falla.
     #[test]
     fn rune_value_beats_the_os_reading() {
         for rune_system_dark in [false, true] {
             for os_dark in [false, true] {
+                let decision = with_forced_os_dark(os_dark, || {
+                    resolve_theme_for(Theme::System, rune_system_dark)
+                });
                 assert_eq!(
-                    resolve_theme_preferring_rune(Theme::System, rune_system_dark, |_| os_dark),
+                    decision,
                     resolve_theme(Theme::System, rune_system_dark),
                     "el SO ({os_dark}) pisó el valor de Rune ({rune_system_dark})"
                 );
