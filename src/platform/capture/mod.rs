@@ -175,6 +175,7 @@
 //! └── windows/
 //!     ├── mod.rs         reexport interno del backend Win32
 //!     ├── gdi.rs         propietarios RAII (ScreenDC, Dib, PaintBuffer, GdiObject)
+//!     ├── live.rs        captura con scroll en vivo (hooks, HUD, stitching)
 //!     ├── overlay.rs     overlay de región, pintado, WndProc y bucle modal
 //!     ├── picker.rs      selector de ventana
 //!     └── modes.rs       modos de captura y snapshot de pantalla
@@ -184,32 +185,36 @@
 use std::ffi::c_void;
 #[cfg(windows)]
 use std::iter::once;
+use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 mod geometry;
 mod limits;
 mod pixels;
+mod stitching;
 
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 use windows::gdi::{Dib, ScreenDC};
 #[cfg(windows)]
-pub use windows::{capture, diag_mark_external, select_region};
+pub use windows::{capture, diag_mark_external, live_capture, select_region};
 
 // Backend Linux: X11 real y Wayland con límites honestos. En pruebas se
 // compila también en Windows para correr su lógica pura y la paridad.
 #[cfg(any(test, target_os = "linux"))]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{capture, diag_mark_external, select_region};
+pub use linux::{capture, diag_mark_external, live_capture, select_region};
 
 // Doble de pruebas y backend de los hosts sin backend propio (macOS hasta F5).
 #[cfg(any(test, all(not(windows), not(target_os = "linux"))))]
 mod mock;
 #[cfg(all(not(windows), not(target_os = "linux")))]
-pub use mock::{capture, diag_mark_external, select_region};
+pub use mock::{capture, diag_mark_external, live_capture, select_region};
 
 pub(crate) use geometry::*;
 pub(crate) use limits::{check_snapshot_size, overlay_paint_budget};
@@ -301,6 +306,43 @@ unsafe fn darken_dib_bits(bits: *mut c_void, width: u32, height: u32) -> Result<
 /// Human-readable dimension label, e.g. `"1920x1080 px"`. Pure.
 pub(crate) fn dimension_label(rect: RectI) -> String {
     format!("{}x{} px", rect.width(), rect.height())
+}
+
+/// Guarda una captura con scroll como PNG y devuelve su ruta.
+///
+/// `result` es el contrato de `live_capture`: `None` significa que el usuario
+/// canceló con `Esc` y **no se escribe nada**. Con imagen se escribe un PNG
+/// único bajo `directory` (en producción, el directorio temporal) usando el
+/// mismo codificador de captura que el resto de la app.
+pub(crate) fn save_scroll_result_to(
+    result: Option<Region>,
+    directory: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let Some(region) = result else {
+        return Ok(None);
+    };
+    let mut png = Vec::new();
+    encode_capture_png(&mut png, &region.rgba, region.width, region.height)?;
+    std::fs::create_dir_all(directory)
+        .map_err(|error| format!("No se pudo crear {}: {error}", directory.display()))?;
+    let path = unique_scroll_png_path(directory);
+    std::fs::write(&path, png)
+        .map_err(|error| format!("No se pudo escribir {}: {error}", path.display()))?;
+    Ok(Some(path))
+}
+
+/// Nombre único de la captura con scroll dentro de `directory`.
+fn unique_scroll_png_path(directory: &Path) -> PathBuf {
+    static SERIAL: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
+    directory.join(format!(
+        "capturador-scroll-{}-{nanos}-{serial}.png",
+        std::process::id()
+    ))
 }
 
 // ---------------------------------------------------------------------------

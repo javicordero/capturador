@@ -142,6 +142,7 @@ fn assert_capture_contract() {
     let _: fn(super::capture::CaptureMode) -> Result<Option<super::capture::Region>, String> =
         super::capture::capture;
     let _: fn() -> Result<Option<super::capture::Region>, String> = super::capture::select_region;
+    let _: fn() -> Result<Option<super::capture::Region>, String> = super::capture::live_capture;
     let _: fn(&'static str) = super::capture::diag_mark_external;
     let _: fn(Vec<u8>, &[u8], u32, u32) -> Result<(), String> =
         super::capture::encode_capture_png::<Vec<u8>>;

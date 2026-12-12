@@ -115,10 +115,36 @@ fn run_printscreen_setup() {
     );
 }
 
+/// Captura con scroll en vivo (`--scroll-capture`).
+///
+/// Mantén pulsado el botón izquierdo sobre la ventana, desplaza con la rueda y
+/// suelta para terminar; `Esc` cancela sin escribir nada. En éxito entrega un
+/// PNG temporal e imprime su ruta (decisión del MVP: no toca el portapapeles).
+fn run_scroll_capture() {
+    #[cfg(windows)]
+    eprintln!(
+        "Captura con scroll: mantén pulsado el botón izquierdo sobre la ventana, usa la rueda y suelta para terminar (Esc cancela)."
+    );
+    match platform::capture::live_capture() {
+        Ok(region) => {
+            match platform::capture::save_scroll_result_to(region, &std::env::temp_dir()) {
+                Ok(Some(path)) => println!("Captura con scroll: {}", path.display()),
+                Ok(None) => eprintln!("Captura con scroll cancelada; no se guardó nada."),
+                Err(error) => eprintln!("{error}"),
+            }
+        }
+        Err(error) => eprintln!("{error}"),
+    }
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 fn main() {
     if std::env::args_os().any(|arg| arg == "--setup-printscreen") {
         run_printscreen_setup();
+        return;
+    }
+    if std::env::args_os().any(|arg| arg == "--scroll-capture") {
+        run_scroll_capture();
         return;
     }
     if let Ok(shot) = std::env::var("CAPTURADOR_SHOT") {
@@ -153,5 +179,10 @@ fn main() {
 /// macOS sigue con el backend `mock` (F5): el paso 7 del diseño no está hecho.
 #[cfg(not(any(windows, target_os = "linux")))]
 fn main() {
+    if std::env::args_os().any(|arg| arg == "--scroll-capture") {
+        // El backend mock responde `Err` explícito, nunca `Ok(None)`.
+        run_scroll_capture();
+        return;
+    }
     eprintln!("Fase 1 solo admite Windows.");
 }
