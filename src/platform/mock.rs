@@ -94,8 +94,7 @@ pub fn with_clipboard_owner<R>(
 /// Real OS dark preference for `Theme::System`.
 ///
 /// En un host no Windows todavía no hay preferencia que leer: se devuelve el
-/// valor de Rune que el llamador pasa como `fallback`. La UI no la usa: el
-/// contenido decide con `Cx::system_dark()` para no descartar `--theme`.
+/// valor de Rune que el llamador pasa como `fallback`.
 pub fn system_theme_dark(fallback: bool) -> bool {
     fallback
 }

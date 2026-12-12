@@ -78,6 +78,20 @@ pub fn resolve_theme(theme: Theme, system_dark: bool) -> ThemeDecision {
 /// verdad. Releer el registro por nuestra cuenta descartaría ese override (la
 /// captura headless saldría siempre con el tema del escritorio anfitrión).
 pub fn resolve_theme_for(theme: Theme, rune_system_dark: bool) -> ThemeDecision {
+    resolve_theme_preferring_rune(theme, rune_system_dark, crate::platform::system_theme_dark)
+}
+
+/// Punto único de precedencia: el valor de Rune manda sobre la lectura del SO.
+///
+/// La fuente del SO entra como parámetro para que las pruebas puedan simular
+/// un escritorio que dice lo contrario que Rune (el caso real de `--theme`
+/// sobre Windows en claro) sin tocar el registro. No se llama: si se llamara,
+/// volvería la regresión de descartar `--theme`.
+fn resolve_theme_preferring_rune(
+    theme: Theme,
+    rune_system_dark: bool,
+    _os_dark: impl FnOnce(bool) -> bool,
+) -> ThemeDecision {
     resolve_theme(theme, rune_system_dark)
 }
 
@@ -266,6 +280,22 @@ mod tests {
                 assert_eq!(
                     resolve_theme_for(theme, system_dark),
                     resolve_theme(theme, system_dark)
+                );
+            }
+        }
+    }
+
+    /// Regresión del defecto: se releía el SO y se descartaba el valor de Rune.
+    /// Con Windows en claro, `--theme dark` producía el mismo PNG claro.
+    /// La fuente del SO se inyecta para fijar ese caso sin tocar el registro.
+    #[test]
+    fn rune_value_beats_the_os_reading() {
+        for rune_system_dark in [false, true] {
+            for os_dark in [false, true] {
+                assert_eq!(
+                    resolve_theme_preferring_rune(Theme::System, rune_system_dark, |_| os_dark),
+                    resolve_theme(Theme::System, rune_system_dark),
+                    "el SO ({os_dark}) pisó el valor de Rune ({rune_system_dark})"
                 );
             }
         }
