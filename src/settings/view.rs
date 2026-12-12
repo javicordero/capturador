@@ -78,25 +78,7 @@ pub fn resolve_theme(theme: Theme, system_dark: bool) -> ThemeDecision {
 /// verdad. Releer el registro por nuestra cuenta descartaría ese override (la
 /// captura headless saldría siempre con el tema del escritorio anfitrión).
 pub fn resolve_theme_for(theme: Theme, rune_system_dark: bool) -> ThemeDecision {
-    resolve_theme_preferring_rune(theme, rune_system_dark, os_system_dark)
-}
-
-/// Fuente del SO que recibe la decisión de precedencia.
-///
-/// En producción es la lectura real de la plataforma. En pruebas se puede
-/// forzar con `FORCED_OS_DARK` para simular un escritorio que discrepa de Rune
-/// sin tocar el registro del usuario.
-fn os_system_dark(fallback: bool) -> bool {
-    #[cfg(test)]
-    if let Some(value) = FORCED_OS_DARK.with(std::cell::Cell::get) {
-        return value;
-    }
-    crate::platform::system_theme_dark(fallback)
-}
-
-#[cfg(test)]
-std::thread_local! {
-    static FORCED_OS_DARK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    resolve_theme_preferring_rune(theme, rune_system_dark, crate::platform::system_theme_dark)
 }
 
 /// Punto único de precedencia: el valor de Rune manda sobre la lectura del SO.
@@ -308,10 +290,10 @@ mod tests {
         struct Reset;
         impl Drop for Reset {
             fn drop(&mut self) {
-                FORCED_OS_DARK.with(|cell| cell.set(None));
+                crate::platform::force_system_theme_dark(None);
             }
         }
-        FORCED_OS_DARK.with(|cell| cell.set(Some(value)));
+        crate::platform::force_system_theme_dark(Some(value));
         let _reset = Reset;
         f()
     }

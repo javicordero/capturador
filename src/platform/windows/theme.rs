@@ -18,6 +18,10 @@ pub fn apps_use_light_theme_is_dark(value: u32) -> bool {
 /// `Cx::system_dark()`, used when the registry cannot be read and in tests:
 /// the suite never touches the user's real registry.
 pub fn system_theme_dark(fallback: bool) -> bool {
+    #[cfg(test)]
+    if let Some(value) = crate::platform::forced_system_theme_dark() {
+        return value;
+    }
     #[cfg(not(test))]
     if let Some(value) = read_apps_use_light_theme() {
         return apps_use_light_theme_is_dark(value);

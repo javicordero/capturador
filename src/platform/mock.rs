@@ -96,6 +96,10 @@ pub fn with_clipboard_owner<R>(
 /// En un host no Windows todavía no hay preferencia que leer: se devuelve el
 /// valor de Rune que el llamador pasa como `fallback`.
 pub fn system_theme_dark(fallback: bool) -> bool {
+    #[cfg(test)]
+    if let Some(value) = crate::platform::forced_system_theme_dark() {
+        return value;
+    }
     fallback
 }
 

@@ -70,6 +70,10 @@ fn gsettings_get(key: &str) -> Option<String> {
 /// En pruebas nunca se consulta el escritorio real (gsettings o el entorno):
 /// se devuelve `fallback`, igual que el backend de Windows con su registro.
 pub fn system_theme_dark(fallback: bool) -> bool {
+    #[cfg(test)]
+    if let Some(value) = crate::platform::forced_system_theme_dark() {
+        return value;
+    }
     #[cfg(not(test))]
     {
         return desktop_theme_dark(fallback);

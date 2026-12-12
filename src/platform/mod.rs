@@ -46,6 +46,27 @@ mod mock;
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub use mock::*;
 
+// Fuente del SO forzada por las pruebas: permite que el valor de plataforma
+// discrepe del `fallback` que pasa Rune y demostrar cuál manda, sin leer el
+// registro ni el entorno reales.
+#[cfg(test)]
+std::thread_local! {
+    static FORCED_SYSTEM_DARK: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Fija el valor que devolverá `system_theme_dark` durante una prueba.
+#[cfg(test)]
+pub(crate) fn force_system_theme_dark(value: Option<bool>) {
+    FORCED_SYSTEM_DARK.with(|cell| cell.set(value));
+}
+
+/// Valor forzado, si la prueba fijó uno.
+#[cfg(test)]
+pub(crate) fn forced_system_theme_dark() -> Option<bool> {
+    FORCED_SYSTEM_DARK.with(std::cell::Cell::get)
+}
+
 // El motor de visibilidad de captura es portable (`api`), pero cada host
 // necesita el suyo: este alias explícito sombrea los glob y deja una sola
 // respuesta para `platform::CaptureVisibility`.
