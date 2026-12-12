@@ -55,8 +55,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, Condvar, Mutex, Weak},
-    thread,
+    sync::{Arc, Mutex, Weak},
 };
 
 use rune::{
@@ -85,80 +84,45 @@ pub const WINDOW_RADIUS: f32 = 12.0;
 /// suya, ≤ ~4,6 MB) antes que re-decodificar en bucle.
 pub const MAX_DECODED_PREVIEWS: usize = 6;
 
-/// Tope de decodificaciones de preview simultáneas por presupuesto.
+/// Tope de decodificaciones de preview simultáneas por proceso.
 ///
 /// Acota el pico de memoria y de CPU: cada decodificación materializa el PNG
 /// completo antes de reducirlo. Las peticiones de más esperan turno; no se
 /// pierde ninguna.
 const MAX_CONCURRENT_DECODES: usize = 2;
 
-/// Admisión de decodificaciones concurrentes (mutex + condición, sin hilos
-/// propios: los que esperan son los workers ya lanzados por cada petición).
-struct DecodeGate {
-    state: Mutex<GateState>,
-    released: Condvar,
+pub(crate) fn guarded_decode<T>(decode: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode))
+        .unwrap_or_else(|_| Err("Fallo inesperado al decodificar la imagen.".into()))
 }
 
-#[derive(Debug, Default)]
-struct GateState {
-    active: usize,
-    max: usize,
+type DecodeJob = Box<dyn FnOnce() + Send>;
+
+/// Una ruta siempre va a la misma cola: la segunda apertura verá la entrada
+/// de la primera. Rune solo ocupa un worker mientras haya trabajo pendiente.
+pub(crate) fn enqueue_decode(
+    path: &Path,
+    job: impl FnOnce() + Send + 'static,
+) -> Result<(), &'static str> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    path.hash(&mut hash);
+    let index = hash.finish() as usize % MAX_CONCURRENT_DECODES;
+    static QUEUES: std::sync::LazyLock<[rune::task::Queue<DecodeJob>; MAX_CONCURRENT_DECODES]> =
+        std::sync::LazyLock::new(|| std::array::from_fn(decode_queue));
+    QUEUES[index]
+        .send(Box::new(job))
+        .map_err(|_| "Cola de previsualizaciones no disponible.")
 }
 
-impl GateState {
-    fn new(max: usize) -> Self {
-        Self { active: 0, max }
-    }
-
-    /// Toma un permiso si queda alguno; `false` si hay que esperar.
-    fn try_acquire(&mut self) -> bool {
-        if self.active >= self.max {
-            return false;
+fn decode_queue(index: usize) -> rune::task::Queue<DecodeJob> {
+    rune::task::queue(format!("capturador-pin-{index}"), |job: DecodeJob| {
+        // Un pánico sin capturar desconectaría la cola y descartaría el resto.
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+            eprintln!("pin: fallo inesperado en la cola de previsualizaciones");
         }
-        self.active += 1;
-        true
-    }
-
-    /// Devuelve un permiso.
-    fn release(&mut self) {
-        self.active = self.active.saturating_sub(1);
-    }
-}
-
-impl DecodeGate {
-    fn new(max: usize) -> Self {
-        Self {
-            state: Mutex::new(GateState::new(max)),
-            released: Condvar::new(),
-        }
-    }
-
-    /// Espera a que haya un permiso libre y lo toma.
-    fn acquire(self: &Arc<Self>) -> DecodePermit {
-        let mut state = lock(&self.state);
-        while !state.try_acquire() {
-            state = self
-                .released
-                .wait(state)
-                .unwrap_or_else(|error| error.into_inner());
-        }
-        drop(state);
-        DecodePermit {
-            gate: Arc::clone(self),
-        }
-    }
-}
-
-/// Permiso RAII de una decodificación; al soltarlo libera la admisión.
-struct DecodePermit {
-    gate: Arc<DecodeGate>,
-}
-
-impl Drop for DecodePermit {
-    fn drop(&mut self) {
-        lock(&self.gate.state).release();
-        self.gate.released.notify_one();
-    }
+        std::ops::ControlFlow::Continue(())
+    })
 }
 
 /// Presupuesto compartido de previsualizaciones decodificadas, con desalojo
@@ -174,8 +138,6 @@ pub struct PreviewCache {
     entries: HashMap<PathBuf, Arc<PreviewSlot>>,
     /// Orden de uso: el frente es la entrada menos reciente.
     order: VecDeque<PathBuf>,
-    /// Admisión compartida por las decodificaciones de este presupuesto.
-    decodes: Arc<DecodeGate>,
 }
 
 impl PreviewCache {
@@ -185,13 +147,7 @@ impl PreviewCache {
             max,
             entries: HashMap::new(),
             order: VecDeque::new(),
-            decodes: Arc::new(DecodeGate::new(MAX_CONCURRENT_DECODES)),
         }
-    }
-
-    /// Admisión de decodificaciones compartida por este presupuesto.
-    fn decodes(&self) -> Arc<DecodeGate> {
-        Arc::clone(&self.decodes)
     }
 
     /// Presupuesto compartible entre las ventanas y el `PinHost`.
@@ -398,33 +354,23 @@ impl PreviewSlot {
     /// admisión acotada y comprobación de vigencia antes de decodificar.
     fn spawn(self: &Arc<Self>, generation: u64) {
         let slot = Arc::clone(self);
-        let worker = thread::Builder::new()
-            .name("capturador-pin-preview".into())
-            .spawn(move || {
-                let Some(cache) = slot.cache.upgrade() else {
-                    slot.abandon(generation);
-                    return;
-                };
-                let decodes = lock(&cache).decodes();
-                drop(cache);
-                // El permiso se suelta al terminar (RAII), también en error.
-                let _permit = decodes.acquire();
-                // Cancelación por generación: mientras esperaba turno el pin
-                // pudo cerrarse o la petición ser reemplazada; no decodifiques.
-                if !slot.is_current(generation) {
-                    slot.abandon(generation);
-                    return;
+        let worker = enqueue_decode(&self.path, move || {
+            // Cancelación por generación: mientras esperaba turno el pin
+            // pudo cerrarse o la petición ser reemplazada; no decodifiques.
+            if slot.cache.strong_count() == 0 || !slot.is_current(generation) {
+                slot.abandon(generation);
+                return;
+            }
+            match guarded_decode(|| decode_preview(&slot.path)) {
+                Ok((_, pixels)) => {
+                    slot.land(generation, pixels);
                 }
-                match decode_preview(&slot.path) {
-                    Ok((_, pixels)) => {
-                        slot.land(generation, pixels);
-                    }
-                    Err(error) => {
-                        eprintln!("pin: no se pudo redecodificar la vista previa: {error}");
-                        slot.abandon(generation);
-                    }
+                Err(error) => {
+                    eprintln!("pin: no se pudo redecodificar la vista previa: {error}");
+                    slot.abandon(generation);
                 }
-            });
+            }
+        });
         if let Err(error) = worker {
             eprintln!("pin: no se pudo iniciar la redecodificación: {error}");
             self.abandon(generation);
@@ -593,13 +539,7 @@ impl PinContent {
             preview.acquire_lease();
             return Ok(Self { name, preview });
         }
-        // Admisión acotada: espera turno antes de decodificar (el permiso se
-        // suelta al terminar, también si la decodificación falla).
-        let decodes = lock(cache).decodes();
-        let permit = decodes.acquire();
-        let decoded = decode_preview(path);
-        drop(permit);
-        let (original_size, pixels) = decoded?;
+        let (original_size, pixels) = decode_preview(path)?;
         let preview = Arc::new(PreviewSlot::new(
             path.to_path_buf(),
             original_size,
@@ -1328,6 +1268,56 @@ mod tests {
         assert!(!second.is_decoded(), "el RGBA desalojado se suelta");
     }
 
+    /// Medir en un proceso nuevo. Retener el bloqueo de publicación permite
+    /// observar toda la ráfaga antes de que termine el primer trabajo.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "sonda aislada de hilos en una ráfaga de previsualizaciones"]
+    fn pin_burst_threads() {
+        fn threads() -> usize {
+            let output = std::process::Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-Command",
+                    &format!("(Get-Process -Id {}).Threads.Count", std::process::id()),
+                ])
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap()
+        }
+        let cache = PreviewCache::shared(32);
+        let dir = std::env::temp_dir()
+            .join("opencode")
+            .join(format!("pin-burst-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let pins: Vec<_> = (1..=32)
+            .map(|id| {
+                let path = crate::screenshots::sample_png(&dir, id).unwrap();
+                let pin = PinContent::from_png(&path, &cache).unwrap();
+                pin.preview().evict();
+                pin
+            })
+            .collect();
+        let before = threads();
+        let guard = lock_cache(&cache);
+        for pin in &pins {
+            assert!(pin.image().is_none());
+        }
+        let during = threads();
+        drop(guard);
+        wait_until(|| pins.iter().all(|p| p.preview().is_decoded()));
+        println!(
+            "pin burst: {before} -> {during} threads; {} completed",
+            pins.len()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// Una petición asíncrona devuelve el placeholder de inmediato y el
     /// resultado vigente se aplica cuando el worker termina.
     #[test]
@@ -1450,58 +1440,26 @@ mod tests {
         assert!(lock_cache(&cache).is_empty());
     }
 
-    // --- Admisión de decodificaciones -----------------------------------
-
-    /// La puerta nunca admite más decodes que su tope y libera el permiso al
-    /// soltarlo.
     #[test]
-    fn admission_gate_bounds_concurrent_decodes() {
-        let gate = Arc::new(DecodeGate::new(2));
-        let first = gate.acquire();
-        let second = gate.acquire();
-        {
-            let mut state = lock(&gate.state);
-            assert!(
-                !state.try_acquire(),
-                "con dos permisos vivos no cabe un tercero"
-            );
-            assert_eq!(state.active, 2);
+    fn same_path_jobs_are_serial_and_survive_a_failed_job() {
+        use std::{sync::mpsc, time::Duration};
+        let path = Path::new("one.png");
+        let (send, receive) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        enqueue_decode(path, move || {
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
+            panic!("simulated decoder failure");
+        })
+        .unwrap();
+        for n in 0..32 {
+            let tx = send.clone();
+            enqueue_decode(path, move || tx.send(n).unwrap()).unwrap();
         }
-        drop(first);
-        {
-            let mut state = lock(&gate.state);
-            assert!(state.try_acquire(), "al soltar un permiso cabe otro");
-            state.release();
+        assert!(receive.try_recv().is_err());
+        resume.send(()).unwrap();
+        for n in 0..32 {
+            assert_eq!(receive.recv_timeout(Duration::from_secs(10)).unwrap(), n);
         }
-        drop(second);
-        assert_eq!(lock(&gate.state).active, 0);
-    }
-
-    /// Un worker que espera turno se despierta en cuanto otro suelta el permiso.
-    #[test]
-    fn admission_gate_wakes_a_waiter_when_a_permit_is_released() {
-        use std::sync::mpsc;
-        use std::time::Duration;
-
-        let gate = Arc::new(DecodeGate::new(1));
-        let held = gate.acquire();
-        let (done, finished) = mpsc::channel();
-        let waiter = {
-            let gate = Arc::clone(&gate);
-            thread::spawn(move || {
-                let _permit = gate.acquire();
-                done.send(()).expect("avisar");
-            })
-        };
-        assert!(
-            finished.recv_timeout(Duration::from_millis(100)).is_err(),
-            "sin permiso libre el worker espera"
-        );
-        drop(held);
-        finished
-            .recv_timeout(Duration::from_secs(10))
-            .expect("el permiso liberado despierta al que espera");
-        waiter.join().expect("el worker terminó");
     }
 
     /// Una petición encolada deja de ser vigente si la entrada se desaloja o el

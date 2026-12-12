@@ -56,11 +56,11 @@
 //!
 //! # Hilos
 //!
-//! * [`PinHost::open`] no lee ni decodifica en el hilo de UI: lanza el hilo
-//!   `capturador-pin-decode`, llama a [`crate::pin::PinContent::from_png`] allí y sólo mueve el
+//! * [`PinHost::open`] no lee ni decodifica en el hilo de UI: encola la tarea
+//!   en Rune, llama a [`crate::pin::PinContent::from_png`] allí y sólo mueve el
 //!   [`crate::pin::PinContent`] ya decodificado al hilo de UI.
 //! * La re-decodificación bajo demanda de una preview desalojada también ocurre en un hilo
-//!   worker (`capturador-pin-preview`): la vista sólo pide y dibuja un placeholder; el
+//!   del mismo grupo de workers: la vista sólo pide y dibuja un placeholder; el
 //!   resultado se aplica si su generación sigue vigente y el pin no se cerró (ver
 //!   `crate::pin`).
 //! * [`PinEvent`] se emite desde el hilo worker (`Failed`) o desde el hilo de UI
@@ -115,7 +115,6 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
-    thread,
 };
 
 use rune::{
@@ -123,7 +122,9 @@ use rune::{
     WindowsWindowOptions, open_window,
 };
 
-use crate::pin::{MAX_DECODED_PREVIEWS, Pin, PinContent, PinWindow, PreviewCache, spec as pin_spec};
+use crate::pin::{
+    MAX_DECODED_PREVIEWS, Pin, PinContent, PinWindow, PreviewCache, spec as pin_spec,
+};
 
 /// Prefijo de las claves de ventana fijada (`captura-fijada-<id>`).
 ///
@@ -341,12 +342,12 @@ impl<H: 'static> PinHost<H> {
         let host = self.clone();
         let failure_path = path.clone();
         let previews = Arc::clone(&self.previews);
-        let worker = thread::Builder::new()
-            .name("capturador-pin-decode".into())
-            .spawn(move || match decode_pin(&path, &previews) {
+        let worker = crate::pin::enqueue_decode(&failure_path, move || {
+            match crate::pin::guarded_decode(|| decode_pin(&path, &previews)) {
                 Ok(content) => host.schedule_open(id, content),
                 Err(error) => host.report(PinEvent::Failed { id, path, error }),
-            });
+            }
+        });
         if let Err(error) = worker {
             self.report(PinEvent::Failed {
                 id,
@@ -407,10 +408,7 @@ fn tracked_window(
 
 /// Decodifica el PNG en el hilo llamante (nunca debe ser el de UI) y lo
 /// registra en el presupuesto compartido de previsualizaciones.
-fn decode_pin(
-    path: &Path,
-    cache: &Arc<Mutex<PreviewCache>>,
-) -> Result<PinContent, String> {
+fn decode_pin(path: &Path, cache: &Arc<Mutex<PreviewCache>>) -> Result<PinContent, String> {
     PinContent::from_png(path, cache)
 }
 
