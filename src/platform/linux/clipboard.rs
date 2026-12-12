@@ -190,7 +190,7 @@ fn paths_from_uri_list(bytes: &[u8]) -> Vec<PathBuf> {
 }
 
 /// Decodifica `%XX` a bytes; None si hay un porcentaje incompleto.
-fn percent_decode(input: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn percent_decode(input: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(input.len());
     let mut index = 0;
     while index < input.len() {

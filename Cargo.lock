@@ -557,12 +557,15 @@ name = "capturador"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "async-io",
  "crc32fast",
+ "futures-lite",
  "image",
  "libc",
  "rune",
  "windows-sys 0.61.2",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

@@ -1,70 +1,176 @@
-//! Wayland: detección de sesión y límites honestos.
-//!
-//! Wayland no permite leer la pantalla desde un cliente normal: la única vía
-//! sancionada es el portal `org.freedesktop.portal.Screenshot` (fase posterior).
-//! Mientras no exista, cada entrada devuelve un `Err` con el motivo. Nunca
-//! `Ok(None)`: eso significa que el usuario canceló, no que la plataforma no
-//! pueda capturar.
+//! El worker pide la imagen al portal de la sesión, sin bloquear la UI.
+use std::{
+    collections::HashMap, ffi::OsString, os::unix::ffi::OsStringExt, path::PathBuf, time::Duration,
+};
 
-use crate::platform::capture::{CaptureMode, Region};
-use crate::platform::session::Session;
+use futures_lite::{StreamExt, future};
+use image::{DynamicImage, ImageDecoder, codecs::png::PngDecoder};
+use zbus::{
+    Connection, Proxy,
+    zvariant::{OwnedObjectPath, OwnedValue, Value},
+};
 
-/// Mensaje único de límites: nombra la capacidad que falta, no una captura falsa.
-pub(crate) const LIMITS: &str = "La captura de pantalla en Wayland necesita el portal org.freedesktop.portal.Screenshot, que todavía no está implementado; no se simula la captura.";
+use super::{CaptureMode, Region};
+use crate::platform::capture::check_snapshot_size;
 
-/// ¿La sesión es Wayland? Función pura sobre [`Session`], probada en todo host.
-pub(crate) fn is_wayland(session: Session) -> bool {
-    session.is_wayland()
+const SERVICE: &str = "org.freedesktop.portal.Desktop";
+const ROOT: &str = "/org/freedesktop/portal/desktop";
+const SCREENSHOT: &str = "org.freedesktop.portal.Screenshot";
+type Results = HashMap<String, OwnedValue>;
+
+pub fn capture(mode: CaptureMode) -> Result<Option<Region>, String> {
+    let interactive = match mode {
+        // El portal no permite elegir una salida por su identificador.
+        CaptureMode::Region | CaptureMode::Monitor | CaptureMode::Primary => true,
+        CaptureMode::Desktop => false,
+        CaptureMode::Window => return Err("La captura directa de ventana no está disponible en Wayland. Usa Región para abrir el selector del escritorio.".into()),
+        CaptureMode::Scroll => return super::live_capture(),
+    };
+    let path = future::block_on(future::or(screenshot(interactive), async {
+        async_io::Timer::after(Duration::from_secs(180)).await;
+        Err("El portal no respondió en tres minutos.".into())
+    }))
+    .map_err(|e| format!("Error del portal {SCREENSHOT} de Wayland: {e}"))?;
+    path.map(read_png).transpose()
 }
 
-/// Sesión actual del proceso.
-pub(crate) fn is_active() -> bool {
-    is_wayland(crate::platform::session::current())
+fn request_path(sender: &str, token: &str) -> String {
+    let id = sender.trim_start_matches(':').replace('.', "_");
+    format!("{ROOT}/request/{id}/{token}")
 }
 
-/// Sin captura en Wayland: `Err` explícito, nunca cancelación.
-pub fn capture(_mode: CaptureMode) -> Result<Option<Region>, String> {
-    Err(LIMITS.to_string())
+async fn screenshot(interactive: bool) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    // Conexión exclusiva: el nombre único distingue incluso peticiones simultáneas.
+    let bus = Connection::session().await?;
+    let sender = bus
+        .unique_name()
+        .ok_or("D-Bus no asignó un nombre de sesión")?;
+    let token = "capturador";
+    let path = request_path(sender.as_str(), token);
+    let request = Proxy::new(
+        &bus,
+        SERVICE,
+        path.as_str(),
+        "org.freedesktop.portal.Request",
+    )
+    .await?;
+    // El portal puede emitir Response antes de devolver el handle.
+    let mut responses = request.receive_signal("Response").await?;
+    let portal = Proxy::new(&bus, SERVICE, ROOT, SCREENSHOT).await?;
+    let options = HashMap::from([
+        ("handle_token", Value::from(token)),
+        ("interactive", Value::from(interactive)),
+    ]);
+    let handle: OwnedObjectPath = portal.call("Screenshot", &("", options)).await?;
+    if handle.as_str() != path {
+        return Err("El portal devolvió un identificador de solicitud inesperado.".into());
+    }
+    let signal = responses
+        .next()
+        .await
+        .ok_or("Se cerró la conexión con el portal.")?;
+    let (code, results) = signal.body().deserialize::<(u32, Results)>()?;
+    Ok(response(code, results)?)
 }
 
-/// Sin selector interactivo en Wayland: `Err` explícito.
-pub fn select_region() -> Result<Option<Region>, String> {
-    Err(LIMITS.to_string())
+fn response(code: u32, mut results: Results) -> Result<Option<PathBuf>, String> {
+    match code {
+        0 => {
+            let uri = results
+                .remove("uri")
+                .and_then(|v| String::try_from(v).ok())
+                .ok_or("Falta la URI de la captura.")?;
+            let path = uri
+                .strip_prefix("file://")
+                .map(|p| p.strip_prefix("localhost").unwrap_or(p))
+                .filter(|p| p.starts_with('/') && !p.contains(['?', '#', '\r', '\n']))
+                .and_then(|p| crate::platform::linux::percent_decode(p.as_bytes()))
+                .filter(|p| !p.contains(&0))
+                .ok_or("La URI de la captura no es un archivo local válido.")?;
+            Ok(Some(OsString::from_vec(path).into()))
+        }
+        1 => Ok(None),
+        _ => Err(results
+            .remove("message")
+            .and_then(|v| String::try_from(v).ok())
+            .unwrap_or_else(|| {
+                format!("El escritorio rechazó la captura o no pudo realizarla (código {code}).")
+            })),
+    }
 }
 
-/// Sin sonda de diagnóstico que alimentar: no-op.
-pub fn diag_mark_external(_name: &'static str) {}
+// La URI puede apuntar a la carpeta Imágenes del usuario: no somos dueños del archivo.
+fn read_png(path: PathBuf) -> Result<Region, String> {
+    let error = |e: image::ImageError| format!("No se pudo leer el PNG del portal: {e}");
+    let file = std::fs::File::open(path)
+        .map_err(|e| format!("No se pudo abrir la captura del portal: {e}"))?;
+    let decoder = PngDecoder::new(std::io::BufReader::new(file)).map_err(error)?;
+    let (width, height) = decoder.dimensions();
+    check_snapshot_size(width, height)?;
+    let rgba = DynamicImage::from_decoder(decoder)
+        .map_err(error)?
+        .into_rgba8()
+        .into_raw();
+    Ok(Region {
+        width,
+        height,
+        rgba,
+    })
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn only_a_wayland_session_is_claimed_as_wayland() {
-        assert!(is_wayland(Session::Wayland));
-        assert!(!is_wayland(Session::X11));
-        assert!(!is_wayland(Session::Unknown));
+    fn uri(value: &str) -> Results {
+        HashMap::from([(
+            "uri".into(),
+            OwnedValue::from(zbus::zvariant::Str::from(value.to_owned())),
+        )])
     }
 
     #[test]
-    fn wayland_capture_is_an_explicit_error_naming_the_portal() {
-        for mode in [
-            CaptureMode::Region,
-            CaptureMode::Window,
-            CaptureMode::Monitor,
-            CaptureMode::Primary,
-            CaptureMode::Desktop,
+    fn response_path_uses_bus_name_and_token() {
+        assert_eq!(
+            request_path(":1.42", "abc"),
+            "/org/freedesktop/portal/desktop/request/1_42/abc"
+        );
+    }
+
+    #[test]
+    fn accepts_local_files_and_decodes_escaped_bytes_once() {
+        assert_eq!(
+            response(0, uri("file:///tmp/caf%C3%A9%20%2520.png")).unwrap(),
+            Some("/tmp/café %20.png".into())
+        );
+        for invalid in [
+            "file://other/tmp/a",
+            "https://example.org/a",
+            "file:///tmp/%XY",
+            "file:///tmp/%00",
         ] {
-            let error = capture(mode).expect_err("Wayland no simula captura");
-            assert!(error.contains("Screenshot"), "{error}");
-            assert!(error.contains("portal"), "{error}");
+            assert!(response(0, uri(invalid)).is_err());
         }
-        let error = select_region().expect_err("Wayland no simula selector");
-        assert_eq!(error, LIMITS);
     }
 
     #[test]
-    fn wayland_diag_mark_is_a_noop() {
-        diag_mark_external("t_entry");
+    fn only_user_cancellation_is_empty() {
+        assert_eq!(response(1, Results::new()), Ok(None));
+        assert!(response(0, Results::new()).is_err());
+        assert!(response(2, Results::new()).is_err());
+        assert!(capture(CaptureMode::Window).is_err());
+    }
+
+    #[test]
+    #[ignore = "Requiere un portal Screenshot y autorización del usuario"]
+    fn portal_region() {
+        let region = capture(CaptureMode::Region)
+            .unwrap()
+            .expect("seleccionar una región");
+        assert!(region.width > 0 && region.height > 0);
+        assert_eq!(
+            region.rgba.len(),
+            (region.width * region.height * 4) as usize
+        );
     }
 }

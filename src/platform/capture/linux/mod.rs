@@ -1,18 +1,4 @@
-//! Backend Linux de la captura: X11 real y límites honestos en Wayland.
-//!
-//! La elección X11/Wayland es de ejecución (`crate::platform::session`), no una
-//! feature de Cargo. `x11.rs` (solo Linux) habla con el servidor X11; `wayland.rs`
-//! se compila en cualquier host y devuelve un `Err` explícito mientras el portal
-//! `Screenshot` no exista.
-//!
-//! ## Estructura
-//!
-//! ```text
-//! capture/linux/
-//! ├── mod.rs      helpers puros X11 (RandR, EWMH, imagen) + dispatch de sesión
-//! ├── x11.rs      backend X11: snapshot del root, modos, overlay de región
-//! └── wayland.rs  detección de sesión y límites: Err honesto, nunca captura falsa
-//! ```
+//! Linux: X11 nativo y portal Screenshot en Wayland, según la sesión.
 //!
 //! Todo lo puro vive en este `mod.rs` y se prueba en cualquier host (Windows
 //! incluido): normalización de monitores RandR, unión del escritorio con huecos y
@@ -31,9 +17,7 @@
 //!
 //! ## Límites conocidos
 //!
-//! - Wayland: la captura exige el portal `org.freedesktop.portal.Screenshot`
-//!   (fase posterior). `wayland.rs` devuelve `Err`, nunca `Ok(None)` (que
-//!   significaría cancelación del usuario) ni una imagen simulada.
+//! - Wayland: la selección depende del portal del escritorio.
 //! - X11: `GetImage` del root devuelve lo que el servidor tiene compuesto; en
 //!   modo ventana una ventana ocluida se captura ocluida, igual que el
 //!   `BitBlt` de Windows. No hay sprite de cursor en la imagen.
@@ -45,17 +29,19 @@
 //!   negativas de root. Sí puede haber monitores desplazados y huecos.
 
 use super::geometry::{PointI, RectI, clamp_rect, rect_contains_i64, union_rects};
+#[cfg(target_os = "linux")]
 use super::{CaptureMode, Region};
 
+#[cfg(target_os = "linux")]
 mod wayland;
 
 #[cfg(target_os = "linux")]
 mod x11;
 
-/// Dispatch de sesión: Wayland responde con sus límites, el resto intenta X11.
+/// Dispatch de sesión: Wayland usa el portal, el resto intenta X11.
 #[cfg(target_os = "linux")]
 pub fn capture(mode: CaptureMode) -> Result<Option<Region>, String> {
-    if wayland::is_active() {
+    if crate::platform::session::current().is_wayland() {
         wayland::capture(mode)
     } else {
         x11::capture(mode)
@@ -65,11 +51,7 @@ pub fn capture(mode: CaptureMode) -> Result<Option<Region>, String> {
 /// Selección interactiva de región (misma regla de dispatch).
 #[cfg(target_os = "linux")]
 pub fn select_region() -> Result<Option<Region>, String> {
-    if wayland::is_active() {
-        wayland::select_region()
-    } else {
-        x11::select_region()
-    }
+    capture(CaptureMode::Region)
 }
 
 /// Captura con scroll en vivo: el MVP solo existe en Windows.
@@ -84,9 +66,7 @@ pub fn live_capture() -> Result<Option<Region>, String> {
 /// Marca de diagnóstico: no-op en Linux (la sonda QPC es de Windows).
 #[cfg(target_os = "linux")]
 pub fn diag_mark_external(name: &'static str) {
-    if wayland::is_active() {
-        wayland::diag_mark_external(name);
-    } else {
+    if !crate::platform::session::current().is_wayland() {
         x11::diag_mark_external(name);
     }
 }
@@ -1040,19 +1020,15 @@ mod tests {
 
     // --- Paridad del contrato ----------------------------------------------
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn linux_backends_expose_the_capture_contract() {
         let _: fn(CaptureMode) -> Result<Option<Region>, String> = wayland::capture;
-        let _: fn() -> Result<Option<Region>, String> = wayland::select_region;
-        let _: fn(&'static str) = wayland::diag_mark_external;
-        #[cfg(target_os = "linux")]
-        {
-            let _: fn(CaptureMode) -> Result<Option<Region>, String> = x11::capture;
-            let _: fn() -> Result<Option<Region>, String> = x11::select_region;
-            let _: fn(&'static str) = x11::diag_mark_external;
-            let _: fn(CaptureMode) -> Result<Option<Region>, String> = self::capture;
-            let _: fn() -> Result<Option<Region>, String> = self::select_region;
-            let _: fn(&'static str) = self::diag_mark_external;
-        }
+        let _: fn(CaptureMode) -> Result<Option<Region>, String> = x11::capture;
+        let _: fn() -> Result<Option<Region>, String> = x11::select_region;
+        let _: fn(&'static str) = x11::diag_mark_external;
+        let _: fn(CaptureMode) -> Result<Option<Region>, String> = self::capture;
+        let _: fn() -> Result<Option<Region>, String> = self::select_region;
+        let _: fn(&'static str) = self::diag_mark_external;
     }
 }

@@ -14,6 +14,10 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9ea
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Portal Screenshot y espera acotada de la respuesta en el worker.
+zbus = "5.19"
+async-io = "2.6"
+futures-lite = "2.7"
 # Extensiones X11 que usa el backend Linux: Shape (L1, silueta del panel) y
 # RandR (L5, monitores de la captura). Rune ya trae x11rb con dl-libxcb y
 # allow-unsafe-code; aquí solo se declaran las que Capturador usa.

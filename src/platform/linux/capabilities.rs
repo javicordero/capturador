@@ -3,8 +3,6 @@
 //! Dependen de la sesión detectada en runtime. Es la lista que la UI
 //! consultará antes de ofrecer una acción; mientras no haya consumidores solo
 //! la leen las pruebas.
-//!
-//! Pendiente de compilar en un Linux real.
 
 use crate::platform::{
     PlatformCapabilities,
@@ -13,14 +11,11 @@ use crate::platform::{
 
 /// Lista completa para una sesión dada.
 ///
-/// X11 es la primera meta: captura, puntero global y hints de panel. Wayland
-/// degrada de forma explícita: no hay captura en esta fase (el portal llega
-/// en L8), ni puntero global, ni hints de panel; Rune sigue cubriendo ventana,
-/// bandeja, diálogos, atajos, tema y portapapeles.
+/// Wayland ofrece captura vía portal; el permiso se comprueba al capturar.
 pub(crate) fn capabilities_for(session: Session) -> PlatformCapabilities {
     let x11 = session.is_x11();
     PlatformCapabilities {
-        capture: x11,
+        capture: x11 || session.is_wayland(),
         window_capture: x11,
         // Linux no tiene exclusión de captura: se ocultan las ventanas propias.
         capture_exclusion: false,
@@ -74,11 +69,11 @@ mod tests {
     }
 
     #[test]
-    fn wayland_degrades_capture_pointer_and_panel_honestly() {
+    fn wayland_offers_portal_capture_without_window_picker() {
         assert_eq!(
             capabilities_for(Session::Wayland),
             PlatformCapabilities {
-                capture: false,
+                capture: true,
                 window_capture: false,
                 capture_exclusion: false,
                 global_pointer: false,
