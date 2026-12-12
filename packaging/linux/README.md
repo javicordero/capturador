@@ -36,9 +36,8 @@ packaging/linux/
   build-tarball.sh                 Portable .tar.gz with install.sh
   com.capturador.Capturador.desktop  Menu entry
   com.capturador.Capturador.metainfo.xml  AppStream metadata (version templated)
-  icons/capturador.svg             Vector icon (provisional, see below)
-  icons/render-icons.ps1           Generates the hicolor PNGs with GDI+
-  icons/hicolor/<N>x<N>/apps/capturador.png
+  icons/capturador.svg             Official icon grid as rects (generated)
+  icons/hicolor/<N>x<N>/apps/capturador.png  Official icon PNGs (generated)
   README.md                        This file
   out/                             Generated artifacts (ignored by git)
 ```
@@ -169,11 +168,15 @@ binary, `install.sh` (per-user install into `${PREFIX:-$HOME/.local}`),
 - **Screenshots:** intentionally absent from AppStream. The images in
   `docs/capturas/` are development captures with no public URLs, and
   AppStream wants hosted screenshot URLs.
-- **Icon:** the project has no brand icon (the Windows installer uses the
-  generic executable icon). `icons/capturador.svg` is a provisional design
-  made for this packaging work; `render-icons.ps1` generated the hicolor
-  PNGs with GDI+ (no new tool). Replace both when a real brand asset exists.
-  On Linux the SVG can be re-rendered with `rsvg-convert` or Inkscape.
+- **Icon:** the official Capturador icon published by the Rune Desktop
+  guidelines, imported unchanged. The single source is
+  `../icons/capturador-36x32.png` (36x32 RGBA, SHA-256
+  `6e2b598584fd88ab6fc5dda18b7f1f2807541f7ae73543759fcaf0a8ce87e800`);
+  `../icons/build-icons.py` (Python + Pillow)
+  regenerates the hicolor PNGs and `icons/capturador.svg` with a square
+  transparent canvas, intact aspect ratio and nearest-neighbour scaling.
+  Both are derived files: edit neither by hand. The old provisional design
+  and `render-icons.ps1` (GDI+) were removed.
 - **Licence:** the project is MIT (`LICENSE` at the repository root and
   `license = "MIT"` in `Cargo.toml`), so `project_license` is `MIT` and the
   Debian copyright file declares the same. `metadata_license` (`CC0-1.0`)

@@ -114,7 +114,7 @@ install_metadata() {
         "$root/usr/share/applications/$APP_ID.desktop"
     render_metainfo "$root/usr/share/metainfo/$APP_ID.metainfo.xml"
     for png in "$LINUX_DIR/icons/hicolor"/*x*/apps/"$APP_NAME".png; do
-        [ -f "$png" ] || die "no hicolor PNGs; run packaging/linux/icons/render-icons.ps1"
+        [ -f "$png" ] || die "no hicolor PNGs; run python packaging/icons/build-icons.py"
         size=$(basename "$(dirname "$(dirname "$png")")")
         install -Dm644 "$png" "$root/usr/share/icons/hicolor/$size/apps/$APP_NAME.png"
     done
