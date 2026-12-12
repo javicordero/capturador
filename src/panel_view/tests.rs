@@ -46,6 +46,45 @@ fn panel_renders_primary_action_and_window_icons_in_both_themes() {
     }
 }
 
+/// La cabecera pinta la marca oficial sin placa: `panel-brand` existe en
+/// ambos temas, mide 16×16 pt y no lleva ni fondo ni borde propios.
+#[test]
+fn panel_brand_is_the_official_mark_without_a_plate() {
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    for system_dark in [false, true] {
+        let mut runtime = Runtime::new(
+            State::default(),
+            view,
+            (PANEL_SIZE.0, PANEL_SIZE.1),
+            Env {
+                system_dark,
+                scale: 2.0,
+            },
+        );
+        runtime.frame(0.0);
+        let brand = runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some("panel-brand"))
+            .unwrap_or_else(|| panic!("falta panel-brand dark={system_dark}"));
+        assert!(
+            near(brand.rect[2], 16.0) && near(brand.rect[3], 16.0),
+            "la marca no mide 16×16 pt dark={system_dark}: {:?}",
+            brand.rect
+        );
+        assert_eq!(
+            brand.fill.a, 0.0,
+            "la marca lleva placa dark={system_dark}: {:?}",
+            brand.fill
+        );
+        assert!(
+            brand.border_color.is_none(),
+            "la marca lleva borde dark={system_dark}: {:?}",
+            brand.border_color
+        );
+    }
+}
+
 /// Firma visual del panel: ruta y relleno de cada elemento, en orden.
 /// Sin fuentes ni medidas: dos renders del mismo árbol solo difieren por la
 /// paleta.

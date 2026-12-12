@@ -1,12 +1,14 @@
 //! Panel principal rediseñado: tarjeta flotante compacta tipo CleanShot X.
 //!
-//! Estructura: cabecera (marca, contador, acciones), fila secundaria plegable
-//! (modos de captura o variantes de combinación), tira de miniaturas reales con
+//! Estructura: cabecera (marca oficial sin placa, contador, acciones), fila
+//! secundaria plegable (modos de captura o variantes de combinación), tira de
+//! miniaturas reales con
 //! selección/hover, botón primario de captura y barra de acciones por iconos con
 //! tooltip, más una línea de estado.
 //!
 //! Todo el color sale de [`crate::panel_theme`]; los iconos de
-//! [`crate::icons`]; las miniaturas de [`crate::ui::State::thumb_image`]. La
+//! [`crate::icons`]; la marca oficial de `brand`; las miniaturas de
+//! [`crate::ui::State::thumb_image`]. La
 //! ventana es **opaca**: la raíz `panel-root` rellena todo el cliente con
 //! `window_opaque`, arrastra la ventana y no tiene margen exterior; la tarjeta
 //! `panel-card` usa el mismo color (sin costura) y dibuja el borde redondeado.
@@ -37,6 +39,7 @@
 //! El código se agrupa por responsabilidad:
 //!
 //! - `widgets`: controles pequeños y helpers de estilo.
+//! - `brand`: icono oficial de la cabecera, sin placa.
 //! - `texts`: claves de i18n y resolución de textos.
 //! - `printscreen`: banda de aviso de Impr Pant y su geometría extra.
 //! - `thumbs`: tira de miniaturas y estado vacío.
@@ -52,8 +55,9 @@ use crate::{
     platform::capture::CaptureMode,
     ui::State,
 };
-use rune::{Cx, El, PointerButton, col, el, icon, row, text};
+use rune::{Cx, El, PointerButton, col, el, row, text};
 
+mod brand;
 mod printscreen;
 mod texts;
 mod thumbs;
@@ -61,6 +65,7 @@ mod widgets;
 
 pub use printscreen::NOTICE_EXTRA_HEIGHT;
 
+use brand::brand_mark;
 use printscreen::{PrintScreenNotice, printscreen_band};
 use texts::{
     KEY_COMBINE_HELP, KEY_DRAG_HELP, KEY_LAYOUT_GRID_HELP, KEY_LAYOUT_HORIZONTAL_HELP,
@@ -170,13 +175,7 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         .h(metrics.px(HEADER_HEIGHT))
         .center_y()
         .gap(metrics.px(7.0))
-        .child(
-            el().size(metrics.px(16.0), metrics.px(16.0))
-                .center()
-                .radius(metrics.px(4.0))
-                .fill(palette.accent)
-                .child(icon(&icons::CAMERA, metrics.px(10.0)).color(palette.on_accent)),
-        )
+        .child(brand_mark(&metrics))
         .child(
             text(i18n::tr(lang, "app.title"))
                 .key("panel-drag-title")

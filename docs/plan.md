@@ -83,8 +83,10 @@ validación física de Impr Pant y la firma siguen pendientes.
 > bandeja, las ventanas y el empaquetado Linux. Se genera de forma reproducible
 > desde `packaging/icons/capturador-36x32.png` con
 > `packaging/icons/build-icons.py` (procedencia y SHA-256 en
-> `packaging/icons/README.md`). Queda pendiente comprobarlo en un escritorio
-> Linux real y en la instalación interactiva.
+> `packaging/icons/README.md`). La cabecera del panel usa ese mismo glifo
+> **sin placa** desde `src/assets/tray-32.png` (embebido, decodificado una vez
+> por hilo de UI). Queda pendiente comprobarlo en un escritorio Linux real y en
+> la instalación interactiva.
 
 | Comprobación | Resultado | Origen |
 |---|---|---|
@@ -147,6 +149,10 @@ VM y capturas visuales de las tarjetas.
 
 ### Panel
 
+- La cabecera empieza con la **marca oficial sin placa** (`panel-brand`):
+  `src/assets/tray-32.png` embebido con `include_bytes!`, decodificado una sola
+  vez por hilo de UI y pintado a 16×16 pt con `El::pixels_fit`/`SurfaceFit::Fit`.
+  Sustituye al cuadrado de acento con el glifo genérico `icons::CAMERA`.
 - `PANEL_SIZE` es **572×176** y `PANEL_SIZE_EXPANDED` **572×208**; con la banda de
   Impr Pant la altura es **213** (**245** expandido), es decir +37 pt.
 - El aire muerto bajo la línea de estado era el sobrante de una base inflada

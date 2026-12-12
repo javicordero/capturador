@@ -65,6 +65,16 @@ el criterio para otros proyectos. La ficha `paletas/capturador.md` del
 repositorio de guías queda **pendiente de actualizar por su dueño**; desde este
 repositorio no hay acceso a ella.
 
+### Uso en la aplicación
+
+La cabecera del panel usa el mismo glifo oficial **sin placa**, no el PNG de
+documentación: embebe `src/assets/tray-32.png` con `include_bytes!`,
+lo decodifica una sola vez por hilo de UI y lo pinta a 16×16 pt con
+`El::pixels_fit`/`SurfaceFit::Fit` (elemento `panel-brand`). `tray-32.png` deriva
+del mismo maestro `packaging/icons/capturador-36x32.png`. El asset
+`capturador-header-light.png` sigue siendo **solo presentación** para los
+README públicos y no forma parte del binario.
+
 ### Reversión
 
 Si se quiere volver a la presentación con placa o probar el halo, sin recolorear
