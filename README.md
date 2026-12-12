@@ -1,6 +1,7 @@
 <div align="center">
 
-<h1>Capturador</h1>
+<!-- El glifo oficial no se recolorea: la imagen de cabecera solo añade una placa de presentación clara para que se lea también sobre fondos oscuros. -->
+<h1><img src="docs/assets/capturador-header.png" alt="Capturador icon" width="64" align="middle"> Capturador</h1>
 
 <p><strong>Capture more. Save when you're ready.</strong></p>
 
@@ -22,6 +23,33 @@ Taking screenshots is easy. Working with several of them at once should be just 
 Capturador is built around a simple idea: take as many screenshots as you need, organize them in a single batch, and copy, combine or save them whenever you're ready.
 
 No accounts. No telemetry. No cloud. Everything stays on your computer.
+
+## Palette
+
+The panel ships its own light and dark palettes (`src/panel_theme.rs`); the dark one is not an inversion of the light one. Colors with alpha use `#RRGGBBAA`:
+
+| Token | Dark | Light |
+| --- | --- | --- |
+| Window background | `#11131A` | `#FCFBF8` |
+| Surface | `#1E222C` | `#F7F6F2` |
+| Card | `#242832` | `#FAF9F5` |
+| Surface (hover) | `#272C38` | `#EFEEEA` |
+| Surface (active) | `#323847` | `#E5E4E0` |
+| Border | `#4E566896` | `#CDCBC5AA` |
+| Border (strong) | `#687288D2` | `#B0ADA6` |
+| Text | `#ECEEF4` | `#1A1B20` |
+| Text (secondary) | `#AAB2C0` | `#545863` |
+| Text (tertiary) | `#939BAC` | `#686C76` |
+| Accent | `#FF6868` | `#BE2035` |
+| Accent (hover) | `#FF8480` | `#A41429` |
+| On accent | `#240C10` | `#FFFFFF` |
+| Danger | `#FFB152` | `#934500` |
+| Success | `#56CA7E` | `#157A3E` |
+| Focus ring | `#FF8480D2` | `#BE2035EB` |
+| Focus / selection fill | `#73353B` | `#EFE4E1` |
+| Modal scrim | `#06080C96` | `#14161C78` |
+
+The theme follows the system by default and can be forced to light or dark in Settings. The full token set (including the translucent window tint) lives in `src/panel_theme.rs`.
 
 ## Features
 

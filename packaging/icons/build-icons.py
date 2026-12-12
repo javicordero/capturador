@@ -12,6 +12,8 @@ Salidas:
   - packaging/linux/icons/capturador.svg      (misma cuadrícula, rects)
   - src/assets/tray-{16,24,32}.png            (bandeja, embebidos con include_bytes!)
   - src/assets/app-icon-256.png               (icono de ventana, rune::set_app_icon)
+  - docs/assets/capturador-header.png         (placa de presentación para el README;
+                                              solo fondo, el glifo no se retoca)
 
 Uso: python packaging/icons/build-icons.py
 Requiere Pillow. Es idempotente: solo reescribe un archivo si cambian sus bytes.
@@ -25,7 +27,7 @@ import struct
 import sys
 from pathlib import Path
 
-from PIL import Image, __version__ as pillow_version
+from PIL import Image, ImageDraw, __version__ as pillow_version
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = REPO / "packaging" / "icons" / "capturador-36x32.png"
@@ -40,6 +42,15 @@ SVG = REPO / "packaging" / "linux" / "icons" / "capturador.svg"
 ASSETS = REPO / "src" / "assets"
 TRAY_SIZES = (16, 24, 32)
 APP_ICON_SIZE = 256
+# Cabecera del README: el glifo es pixel art oscuro con transparencia y se
+# perdería sobre el fondo oscuro de GitHub. Se presenta sobre una placa neutra
+# del propio fondo claro del panel (#FCFBF8, src/panel_theme.rs) sin retocar
+# ningún píxel del dibujo: solo se escala con vecino más próximo y se centra.
+HEADER = REPO / "docs" / "assets" / "capturador-header.png"
+HEADER_SIZE = 256
+HEADER_RADIUS = 48
+HEADER_ICON_SCALE = 6
+HEADER_PLATE = (252, 251, 248, 255)
 
 
 def sha256(data: bytes) -> str:
@@ -76,6 +87,26 @@ def square(image: Image.Image, size: int) -> Image.Image:
     scaled = image.resize((width, height), Image.Resampling.NEAREST)
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     canvas.paste(scaled, ((size - width) // 2, (size - height) // 2))
+    return canvas
+
+
+def header(image: Image.Image) -> Image.Image:
+    """Icono oficial centrado sobre la placa neutra de la cabecera."""
+    canvas = Image.new("RGBA", (HEADER_SIZE, HEADER_SIZE), (0, 0, 0, 0))
+    ImageDraw.Draw(canvas).rounded_rectangle(
+        (0, 0, HEADER_SIZE - 1, HEADER_SIZE - 1),
+        radius=HEADER_RADIUS,
+        fill=HEADER_PLATE,
+    )
+    scaled = image.resize(
+        (image.width * HEADER_ICON_SCALE, image.height * HEADER_ICON_SCALE),
+        Image.Resampling.NEAREST,
+    )
+    canvas.paste(
+        scaled,
+        ((HEADER_SIZE - scaled.width) // 2, (HEADER_SIZE - scaled.height) // 2),
+        scaled,
+    )
     return canvas
 
 
@@ -181,6 +212,8 @@ def main() -> None:
     changed += write(
         ASSETS / "app-icon-256.png", png_bytes(square(source, APP_ICON_SIZE))
     )
+
+    changed += write(HEADER, png_bytes(header(source)))
 
     print(f"{changed} archivo(s) actualizados; el resto ya estaban al día")
 

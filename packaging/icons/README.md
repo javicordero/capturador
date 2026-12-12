@@ -50,6 +50,7 @@ mezcla colores; en 72, 144 y 288 el factor sí sería entero.
 | `packaging/linux/icons/capturador.svg` | La misma cuadrícula como rects, sin suavizar |
 | `src/assets/tray-{16,24,32}.png` | Bandeja (embebidos con `include_bytes!`) |
 | `src/assets/app-icon-256.png` | Icono de ventana (`rune::set_app_icon`) |
+| `docs/assets/capturador-header.png` | Cabecera de los README: el glifo sobre una placa neutra `#FCFBF8` (solo presentación, el dibujo no se toca) |
 
 No edites los derivados a mano: se regeneran desde el PNG oficial con el
 script. `packaging/windows/capturador.rc` compila el `.ico` como recurso del

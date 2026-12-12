@@ -1,6 +1,7 @@
 <div align="center">
 
-<h1>Capturador</h1>
+<!-- El glifo oficial no se recolorea: la imagen de cabecera solo añade una placa de presentación clara para que se lea también sobre fondos oscuros. -->
+<h1><img src="docs/assets/capturador-header.png" alt="Icono de Capturador" width="64" align="middle"> Capturador</h1>
 
 <p><strong>Captura más. Guarda cuando quieras.</strong></p>
 
@@ -22,6 +23,33 @@ Hacer una captura de pantalla es fácil. Trabajar con varias a la vez debería s
 Capturador nace de una idea sencilla: hacer todas las capturas que necesites, organizarlas en un mismo lote y copiarlas, combinarlas o guardarlas cuando quieras.
 
 Sin cuentas. Sin telemetría. Sin nube. Todo se queda en tu ordenador.
+
+## Paleta
+
+El panel trae sus propias paletas clara y oscura (`src/panel_theme.rs`); la oscura no es una inversión de la clara. Los colores con alfa usan `#RRGGBBAA`:
+
+| Token | Oscuro | Claro |
+| --- | --- | --- |
+| Fondo de ventana | `#11131A` | `#FCFBF8` |
+| Superficie | `#1E222C` | `#F7F6F2` |
+| Tarjeta | `#242832` | `#FAF9F5` |
+| Superficie (hover) | `#272C38` | `#EFEEEA` |
+| Superficie (activa) | `#323847` | `#E5E4E0` |
+| Borde | `#4E566896` | `#CDCBC5AA` |
+| Borde (énfasis) | `#687288D2` | `#B0ADA6` |
+| Texto | `#ECEEF4` | `#1A1B20` |
+| Texto (secundario) | `#AAB2C0` | `#545863` |
+| Texto (terciario) | `#939BAC` | `#686C76` |
+| Acento | `#FF6868` | `#BE2035` |
+| Acento (hover) | `#FF8480` | `#A41429` |
+| Texto sobre acento | `#240C10` | `#FFFFFF` |
+| Peligro | `#FFB152` | `#934500` |
+| Éxito | `#56CA7E` | `#157A3E` |
+| Anillo de foco | `#FF8480D2` | `#BE2035EB` |
+| Foco / selección | `#73353B` | `#EFE4E1` |
+| Velo modal | `#06080C96` | `#14161C78` |
+
+El tema sigue al sistema por defecto y puede forzarse a claro u oscuro en Ajustes. El conjunto completo de tokens (incluido el tinte translúcido de la ventana) está en `src/panel_theme.rs`.
 
 ## Características
 
