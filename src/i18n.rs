@@ -769,8 +769,8 @@ pub const LABELS: &[Label] = &[
     },
     Label {
         key: "panel.mode.scroll_help",
-        es: "Mantén pulsado el botón izquierdo sobre la ventana, baja con la rueda y suelta para capturar. Esc cancela.",
-        en: "Hold the left mouse button over the window, scroll down and release to capture. Esc cancels.",
+        es: "Mantén pulsado el botón izquierdo sobre la ventana, baja con la rueda o lleva el puntero al borde inferior y suelta para capturar. Esc cancela.",
+        en: "Hold the left mouse button over the window, scroll down or move to the bottom edge, then release to capture. Esc cancels.",
     },
     Label {
         key: "panel.mode.window_help",

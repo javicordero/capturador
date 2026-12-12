@@ -177,12 +177,21 @@ impl LiveMachine {
 trait LiveInput {
     /// Siguiente evento disponible, o `None` si no hay ninguno ahora.
     fn next_event(&mut self) -> Option<LiveEvent>;
+    fn cursor(&self) -> Option<PointI> {
+        None
+    }
 }
 
 /// Entrada real: drena lo que los hooks de bajo nivel encolaron en este hilo.
 struct HookInput;
 
 impl LiveInput for HookInput {
+    fn cursor(&self) -> Option<PointI> {
+        let mut p = POINT::default();
+        // SAFETY: el punto se escribe durante la llamada y no se conserva.
+        (unsafe { GetCursorPos(&mut p) } != 0).then(|| PointI::new(p.x, p.y))
+    }
+
     fn next_event(&mut self) -> Option<LiveEvent> {
         HOOK_EVENTS.with(|events| events.borrow_mut().pop_front())
     }
@@ -503,6 +512,9 @@ thread_local! {
 fn push_hook_event(event: LiveEvent) {
     HOOK_EVENTS.with(|events| {
         if let Ok(mut queue) = events.try_borrow_mut() {
+            if event == LiveEvent::Escape {
+                queue.clear();
+            }
             queue.push_back(event);
         }
     });
@@ -649,6 +661,8 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
 // Captura del área de cliente
 // ---------------------------------------------------------------------------
 
+mod motion;
+use motion::Motion;
 mod surface;
 use surface::{Surface, client_screen_rect};
 
@@ -697,17 +711,12 @@ struct ScrollRestore {
 }
 
 impl ScrollRestore {
-    fn new() -> Self {
+    fn new(target: HWND) -> Self {
         Self {
-            target: null_mut(),
+            target,
             vertical: 0,
             horizontal: 0,
         }
-    }
-
-    /// Fija la única ventana que recibe la rueda y su restauración.
-    fn begin(&mut self, target: HWND) {
-        self.target = target;
     }
 
     fn record(&mut self, delta: i32, horizontal: bool) {
@@ -746,14 +755,6 @@ struct SessionConfig {
     hud: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StopReason {
-    Released,
-    Cancelled,
-    WindowClosed,
-    WindowResized,
-}
-
 fn pump_messages() {
     let mut message = MSG::default();
     // SAFETY: `message` is a valid out-param; this thread owns the hooks and
@@ -772,8 +773,9 @@ fn pump_messages() {
 struct CaptureState {
     /// Ventana raíz cuya área de cliente se captura (fijada al pulsar).
     target: HWND,
-    /// Ventana que recibe la rueda y su restauración (fijada al pulsar).
-    wheel_target: HWND,
+    hud: Option<Hud>,
+    motion: Motion,
+    restore: ScrollRestore,
     width: u32,
     height: u32,
     surface: Surface,
@@ -781,11 +783,85 @@ struct CaptureState {
     frames: u32,
 }
 
-/// Bucle de la sesión: bombea mensajes, sondea el contenido y consume eventos.
-///
-/// La ventana objetivo no se conoce hasta el `down`: se resuelve con
-/// [`TargetSource`] en el punto de pantalla de ese evento y se conserva para
-/// toda la sesión (captura, rueda y restauración).
+impl CaptureState {
+    fn start(press: PressTarget, cursor: PointI, hud: bool) -> Result<Self, String> {
+        let client = client_screen_rect(press.root)?;
+        let (width, height) = (client.width_u32(), client.height_u32());
+        let mut surface = Surface::new(press.root, width, height)?;
+        let mut stitcher = FrameStitcher::live();
+        stitcher
+            .push(&surface.sample()?)
+            .map_err(|error| error.to_string())?;
+        let hud = hud.then(|| Hud::create(press.root, client)).transpose()?;
+        if let Some(hud) = &hud {
+            hud.update(height, 1);
+        }
+        let now = Instant::now();
+        let mut motion = Motion::new(now);
+        motion.step(client, Some(cursor), now);
+        let restore = ScrollRestore::new(press.wheel);
+        Ok(Self {
+            target: press.root,
+            width,
+            height,
+            surface,
+            stitcher,
+            frames: 1,
+            hud,
+            motion,
+            restore,
+        })
+    }
+
+    fn forward(&mut self, delta: i32, horizontal: bool, now: Instant) -> Result<(), String> {
+        post_wheel(self.restore.target, delta, horizontal)?;
+        self.restore.record(delta, horizontal);
+        self.motion.moved(now);
+        Ok(())
+    }
+
+    fn sample(&mut self, now: Instant) -> Result<(), String> {
+        let frame = self.surface.sample()?;
+        let outcome = self
+            .stitcher
+            .push(&frame)
+            .map_err(|error| format!("No se pudo coser el frame: {error}"))?;
+        if matches!(outcome, PushOutcome::Appended { .. }) {
+            self.motion.moved(now);
+            self.frames = self.frames.saturating_add(1);
+            if let Some(hud) = &self.hud {
+                hud.update(self.stitcher.height(), self.frames);
+            }
+        }
+        Ok(())
+    }
+
+    /// Devuelve false si cambia la geometría: solo se entrega lo ya cosido.
+    fn tick(&mut self, action: LiveAction, input: &dyn LiveInput) -> Result<bool, String> {
+        let client = client_screen_rect(self.target)?;
+        if (client.width_u32(), client.height_u32()) != (self.width, self.height) {
+            return Ok(false);
+        }
+        let now = Instant::now();
+        if action == LiveAction::Finish || self.motion.sample_due(now) {
+            self.sample(now)?;
+        }
+        match action {
+            LiveAction::ForwardWheel { delta, horizontal } => {
+                self.motion.manual_wheel();
+                self.forward(delta, horizontal, now)?;
+            }
+            LiveAction::Ignore if self.motion.step(client, input.cursor(), now) => {
+                self.forward(-120, false, now)?;
+            }
+            _ => {}
+        }
+        Ok(true)
+    }
+}
+
+/// La cancelación tiene prioridad sobre cualquier lectura de pantalla.
+/// La sesión posee superficie, HUD y restauración en todas las salidas.
 fn run_session(
     targets: &mut dyn TargetSource,
     input: &mut dyn LiveInput,
@@ -793,111 +869,30 @@ fn run_session(
 ) -> Result<Option<Region>, String> {
     let mut machine = LiveMachine::new();
     let mut capture: Option<CaptureState> = None;
-    let mut hud: Option<Hud> = None;
-    let mut restore = ScrollRestore::new();
-    let mut stop: Option<StopReason> = None;
-
-    while stop.is_none() {
+    loop {
         pump_messages();
-
-        if let Some(state) = capture.as_mut() {
-            if unsafe { IsWindow(state.target) } == 0 {
-                stop = Some(StopReason::WindowClosed);
-            } else {
-                match client_screen_rect(state.target) {
-                    Ok(client)
-                        if (client.width_u32(), client.height_u32())
-                            != (state.width, state.height) =>
-                    {
-                        stop = Some(StopReason::WindowResized);
-                    }
-                    Ok(_) => match state.surface.sample() {
-                        Ok(frame) => {
-                            let outcome = state
-                                .stitcher
-                                .push(&frame)
-                                .map_err(|error| format!("No se pudo coser el frame: {error}"))?;
-                            if matches!(outcome, PushOutcome::Appended { .. }) {
-                                state.frames = state.frames.saturating_add(1);
-                                if let Some(hud) = hud.as_ref() {
-                                    hud.update(state.stitcher.height(), state.frames);
-                                }
-                            }
-                        }
-                        Err(error) => {
-                            if unsafe { IsWindow(state.target) } == 0 {
-                                stop = Some(StopReason::WindowClosed);
-                            } else {
-                                return Err(error);
-                            }
-                        }
-                    },
-                    Err(error) => {
-                        if unsafe { IsWindow(state.target) } == 0 {
-                            stop = Some(StopReason::WindowClosed);
-                        } else {
-                            return Err(error);
-                        }
-                    }
-                }
+        let action = input
+            .next_event()
+            .map_or(LiveAction::Ignore, |event| machine.on_event(event));
+        if action == LiveAction::Cancel {
+            return Ok(None);
+        }
+        if let LiveAction::Start { x, y } = action {
+            let cursor = PointI::new(x, y);
+            let press = targets.under_cursor(cursor)?;
+            capture = Some(CaptureState::start(press, cursor, config.hud)?);
+        } else if let Some(state) = &mut capture {
+            match state.tick(action, input) {
+                Ok(false) => break,
+                Err(_) if unsafe { IsWindow(state.target) } == 0 => break,
+                Err(error) => return Err(error),
+                Ok(true) if action == LiveAction::Finish => break,
+                Ok(true) => {}
             }
         }
-
-        if stop.is_none() {
-            // Un evento por iteración: entre dos eventos se bombean mensajes y se
-            // sondea el contenido, así el reenvío de la rueda se cose antes del
-            // siguiente evento (también con entrada inyectada en pruebas).
-            if let Some(event) = input.next_event() {
-                match machine.on_event(event) {
-                    LiveAction::Start { x, y } => {
-                        // El objetivo se elige aquí, en el down, no al lanzar.
-                        let press = targets.under_cursor(PointI::new(x, y))?;
-                        let client = client_screen_rect(press.root)?;
-                        let (width, height) = (client.width_u32(), client.height_u32());
-                        let mut surface = Surface::new(press.root, width, height)?;
-                        let mut stitcher = FrameStitcher::live();
-                        let first = surface.sample()?;
-                        stitcher
-                            .push(&first)
-                            .map_err(|error| format!("No se pudo coser el frame: {error}"))?;
-                        restore.begin(press.wheel);
-                        capture = Some(CaptureState {
-                            target: press.root,
-                            wheel_target: press.wheel,
-                            width,
-                            height,
-                            surface,
-                            stitcher,
-                            frames: 1,
-                        });
-                        if config.hud {
-                            hud = Some(Hud::create(press.root, client)?);
-                        }
-                        if let Some(hud) = hud.as_ref() {
-                            hud.update(height, 1);
-                        }
-                    }
-                    LiveAction::ForwardWheel { delta, horizontal } => {
-                        if let Some(state) = capture.as_ref() {
-                            post_wheel(state.wheel_target, delta, horizontal)?;
-                            restore.record(delta, horizontal);
-                        }
-                    }
-                    LiveAction::Finish => {
-                        stop = Some(StopReason::Released);
-                        break;
-                    }
-                    LiveAction::Cancel => {
-                        stop = Some(StopReason::Cancelled);
-                        break;
-                    }
-                    LiveAction::Ignore => {}
-                }
-            }
-        }
-
-        if let Some(deadline) = config.deadline
-            && Instant::now() >= deadline
+        if config
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
         {
             return Err(
                 "La sesión de captura con scroll superó el tiempo máximo de prueba.".into(),
@@ -905,31 +900,15 @@ fn run_session(
         }
         std::thread::sleep(config.poll_interval);
     }
-
-    HOOK_MODE.with(|mode| mode.set(HookMode::Disengaged));
-
-    match stop {
-        Some(StopReason::Cancelled) => Ok(None),
-        Some(StopReason::Released | StopReason::WindowClosed | StopReason::WindowResized) => {
-            match capture {
-                Some(state) => {
-                    let image = state.stitcher.finish();
-                    if image.height == 0 {
-                        Err("La captura con scroll terminó sin contenido.".to_string())
-                    } else {
-                        Ok(Some(Region {
-                            width: image.width,
-                            height: image.height,
-                            rgba: image.rgba,
-                        }))
-                    }
-                }
-                None => Err("La captura con scroll terminó antes de empezar.".to_string()),
-            }
-        }
-        None => Err("La captura con scroll terminó de forma inesperada.".to_string()),
-    }
+    let state = capture.ok_or("La captura con scroll terminó antes de empezar.")?;
+    let image = state.stitcher.finish();
+    Ok(Some(Region {
+        width: image.width,
+        height: image.height,
+        rgba: image.rgba,
+    }))
 }
+
 /// Ventana objetivo fijada al pulsar el botón izquierdo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PressTarget {
