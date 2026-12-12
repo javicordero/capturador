@@ -1,0 +1,76 @@
+# BORRADOR LOCAL: no está en .github/workflows ni se ha ejecutado.
+# Propuesta de CI para compilar el instalador al crear un tag.
+# Revisar versiones de actions, disponibilidad de Inno Setup en el runner
+# y la convención de nombres de las notas antes de activarlo.
+
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write # necesario solo para crear la GitHub Release
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      # En los runners de Windows suele haber Chocolatey. Si Inno Setup ya
+      # viene preinstalado, este paso es inocuo; si no, lo instala.
+      - name: Ensure Inno Setup 6
+        run: choco install innosetup --no-progress -y
+
+      # build-installer.ps1 -SkipBuild busca ISCC en
+      # %LOCALAPPDATA%\Programs, Program Files (x86), Program Files y PATH.
+      - name: Build installer
+        shell: pwsh
+        run: .\packaging\build-installer.ps1 -SkipBuild
+
+      - name: Compute SHA-256
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem packaging\out\*.exe |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
+          "$hash  $($exe.Name)" |
+            Set-Content -Encoding ascii -LiteralPath "$($exe.FullName).sha256"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturador-installer
+          path: packaging/out/*
+          if-no-files-found: error
+
+      # Opcional: publicar la release automáticamente. Revisar antes de usarlo.
+      # El nombre del archivo de notas debe corresponder al tag.
+      - name: Create GitHub Release (pre-release)
+        if: contains(github.ref_name, '-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "${{ github.ref_name }}" `
+            packaging\out\*.exe `
+            packaging\out\*.sha256 `
+            --title "Capturador ${{ github.ref_name }} (pre-release)" `
+            --prerelease `
+            --notes-file docs\release-notes-0.1.0-rc1.md

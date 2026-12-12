@@ -1,0 +1,64 @@
+# BORRADOR LOCAL: plantilla de manifiesto winget.
+# NO usar para la pre-release 0.1.0-rc1. winget no tiene un campo
+# "prerelease" equivalente a GitHub y winget-pkgs no es el sitio para una RC.
+# Esta plantilla es para cuando exista una versión estable, una URL pública
+# del instalador y una licencia decidida.
+#
+# Validar antes de enviar:
+#   winget validate .\docs\winget-draft\
+#   winget install --manifest .\docs\winget-draft\
+#
+# Los tres documentos siguientes irían en archivos separados dentro de un
+# directorio de manifiesto (no en este único archivo).
+
+# --- JavierCordero.Capturador.yaml ---------------------------------------
+PackageIdentifier: JavierCordero.Capturador
+PackageVersion: 0.1.0
+DefaultLocale: es-ES
+ManifestType: version
+ManifestVersion: 1.6.0
+
+# --- JavierCordero.Capturador.installer.yaml ------------------------------
+PackageIdentifier: JavierCordero.Capturador
+PackageVersion: 0.1.0
+InstallerType: inno
+Scope: user
+InstallModes:
+  - interactive: true
+    silent: true
+    silentWithProgress: true
+InstallerSwitches:
+  # Desmarcar la tarea de Impr Pant en instalaciones desatendidas. En una
+  # instalación interactiva el usuario decide con la casilla.
+  Custom: /TASKS="!printscreen"
+UpgradeBehavior: install
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/javicordero/capturador/releases/download/v0.1.0/Capturador-0.1.0-x64-setup.exe
+    InstallerSha256: 1FCDD61791FC6617364DC03E38F78E10DB05BC6276A8CA5F6AD8D22CDDF8A16F
+ManifestType: installer
+ManifestVersion: 1.6.0
+
+# --- JavierCordero.Capturador.locale.es-ES.yaml --------------------------
+PackageIdentifier: JavierCordero.Capturador
+PackageVersion: 0.1.0
+PackageLocale: es-ES
+Publisher: Javier Cordero
+PublisherUrl: https://github.com/javicordero
+PackageName: Capturador
+PackageUrl: https://github.com/javicordero/capturador
+# Pendiente: decidir la licencia del proyecto antes de enviar a winget-pkgs.
+License: <PENDIENTE>
+ShortDescription: Capturas de pantalla con sesiones, lote y portapapeles multi-imagen.
+Description: >-
+  Herramienta de captura para Windows con cinco modos de captura, sesiones,
+  gestión de lote, portapapeles multi-imagen, galería, historial local,
+  capturas fijadas, atajos configurables, temas claro/oscuro/sistema, bandeja
+  del sistema e interfaz en español e inglés.
+Tags:
+  - screenshot
+  - capture
+  - clipboard
+  - windows
+ManifestType: locale
+ManifestVersion: 1.6.0
