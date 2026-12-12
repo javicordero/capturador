@@ -733,16 +733,6 @@ fn capture_client_rgba(hwnd: HWND, width: u32, height: u32) -> Result<Vec<u8>, S
     crop_dib_bgra_to_rgba(&dib, RectI::new(0, 0, width_i32, height_i32))
 }
 
-/// FNV-1a de 64 bits: detecta cambios de contenido sin retener el frame anterior.
-fn frame_hash(bytes: &[u8]) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
-}
-
 // ---------------------------------------------------------------------------
 // Reenvío de la rueda y restauración
 // ---------------------------------------------------------------------------
@@ -868,7 +858,7 @@ struct CaptureState {
     width: u32,
     height: u32,
     stitcher: FrameStitcher,
-    previous_hash: u64,
+    previous_hash: u32,
     frames: u32,
 }
 
@@ -904,7 +894,7 @@ fn run_session(
                     }
                     Ok(_) => match capture_client_rgba(state.target, state.width, state.height) {
                         Ok(rgba) => {
-                            let hash = frame_hash(&rgba);
+                            let hash = crate::png::crc32(&rgba);
                             if state.previous_hash != hash {
                                 let frame = Frame::new(state.width, state.height, rgba)
                                     .map_err(|error| format!("Frame inválido: {error}"))?;
@@ -958,7 +948,7 @@ fn run_session(
                             max_bytes: DEFAULT_MAX_STITCH_BYTES,
                             ..StitchConfig::default()
                         });
-                        let first = Frame::new(width, height, rgba.clone())
+                        let first = Frame::new(width, height, rgba)
                             .map_err(|error| format!("Frame inválido: {error}"))?;
                         stitcher
                             .push(&first)
@@ -970,7 +960,7 @@ fn run_session(
                             width,
                             height,
                             stitcher,
-                            previous_hash: frame_hash(&rgba),
+                            previous_hash: crate::png::crc32(&first.rgba),
                             frames: 1,
                         });
                         if config.hud {

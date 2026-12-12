@@ -323,13 +323,20 @@ pub(crate) fn save_scroll_result_to(
     let Some(region) = result else {
         return Ok(None);
     };
-    let mut png = Vec::new();
-    encode_capture_png(&mut png, &region.rgba, region.width, region.height)?;
+    use std::io::{BufWriter, Write};
     std::fs::create_dir_all(directory)
         .map_err(|error| format!("No se pudo crear {}: {error}", directory.display()))?;
     let path = unique_scroll_png_path(directory);
-    std::fs::write(&path, png)
-        .map_err(|error| format!("No se pudo escribir {}: {error}", path.display()))?;
+    let file = std::fs::File::create_new(&path)
+        .map_err(|error| format!("No se pudo crear {}: {error}", path.display()))?;
+    let mut writer = BufWriter::new(file);
+    let result = encode_capture_png(&mut writer, &region.rgba, region.width, region.height)
+        .and_then(|()| writer.flush().map_err(|error| error.to_string()));
+    if let Err(error) = result {
+        drop(writer);
+        let _ = std::fs::remove_file(&path);
+        return Err(format!("No se pudo escribir {}: {error}", path.display()));
+    }
     Ok(Some(path))
 }
 

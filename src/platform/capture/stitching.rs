@@ -17,7 +17,7 @@
 //!
 //! Para cada frame nuevo se busca el mayor `k` tal que las últimas `k` filas
 //! del contenido acumulado coinciden con las primeras `k` filas del contenido
-//! del frame. Se comparan primero hashes FNV-1a de 64 bits por fila (barato)
+//! del frame. Se comparan primero hashes CRC-32 por fila (barato)
 //! y solo cuando la secuencia de hashes coincide se comparan los bytes
 //! exactos: una colisión de hash nunca decide sola. Las filas ya presentes no
 //! se anexan.
@@ -57,7 +57,7 @@
 //! [`DEFAULT_MAX_STITCH_BYTES`], 256 MiB) sobre los bytes de píxel retenidos
 //! (cabecera + contenido + pie). Al excederlo `push` devuelve
 //! [`StitchError::MemoryCapExceeded`] sin mutar el acumulador. Los hashes por
-//! fila (8 bytes por fila) y los [`Gap`] (un `u32` por costura) quedan fuera
+//! fila (4 bytes por fila) y los [`Gap`] (un `u32` por costura) quedan fuera
 //! de ese tope.
 //!
 //! ## Validaciones
@@ -78,12 +78,6 @@ pub(crate) const DEFAULT_MAX_STITCH_BYTES: usize = 256 * 1024 * 1024;
 
 /// Bytes por píxel de los frames (RGBA opaco, top-down).
 const BYTES_PER_PIXEL: usize = 4;
-
-/// Base de FNV-1a de 64 bits.
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-
-/// Primo de FNV-1a de 64 bits.
-const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// Configuración del stitcher.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,15 +238,10 @@ pub(crate) struct FrameStitcher {
     width: Option<u32>,
     /// `width * 4`, válido solo con `width` fijado.
     stride: usize,
-    /// Bandas sticky de cabecera (solo la del primer frame).
-    header: Vec<u8>,
-    /// Contenido desplazable: filas únicas de todos los frames.
-    content: Vec<u8>,
-    /// Hash FNV-1a de cada fila de `content` (misma cantidad de filas).
-    content_hashes: Vec<u64>,
+    /// Disposición final: cabecera, filas únicas y último pie.
+    rgba: Vec<u8>,
+    content_hashes: Vec<u32>,
     content_rows: u32,
-    /// Bandas sticky de pie (solo la del último frame anexado).
-    footer: Vec<u8>,
     /// Filas de la salida: cabecera + contenido + pie.
     total_rows: u32,
     gaps: Vec<Gap>,
@@ -265,11 +254,9 @@ impl FrameStitcher {
             config,
             width: None,
             stride: 0,
-            header: Vec::new(),
-            content: Vec::new(),
+            rgba: Vec::new(),
             content_hashes: Vec::new(),
             content_rows: 0,
-            footer: Vec::new(),
             total_rows: 0,
             gaps: Vec::new(),
         }
@@ -319,24 +306,28 @@ impl FrameStitcher {
             .checked_mul(stride)
             .ok_or(StitchError::DimensionOverflow)?;
         let new_bytes = &frame.rgba[content_start..content_end];
-        let new_hashes: Vec<u64> = new_bytes.chunks_exact(stride).map(row_hash).collect();
+        if self.width.is_none() {
+            check_cap_bytes(stride, frame.height, self.config.max_bytes)?;
+        }
+        let new_hashes: Vec<u32> = new_bytes
+            .chunks_exact(stride)
+            .map(crate::png::crc32)
+            .collect();
 
         if self.width.is_none() {
             // Primer frame: fija ancho y bandas, sin detección de solape.
-            check_cap_bytes(stride, frame.height, self.config.max_bytes)?;
             self.width = Some(frame.width);
             self.stride = stride;
-            self.header.extend_from_slice(&frame.rgba[..content_start]);
-            self.content.extend_from_slice(new_bytes);
-            self.content_hashes.extend_from_slice(&new_hashes);
+            self.rgba.extend_from_slice(&frame.rgba);
+            self.content_hashes = new_hashes;
             self.content_rows = content_rows;
-            self.footer.extend_from_slice(&frame.rgba[content_end..]);
             self.total_rows = frame.height;
             return Ok(PushOutcome::Appended { overlap_rows: 0 });
         }
 
+        let end = self.rgba.len() - bottom as usize * stride;
         let overlap = find_overlap(
-            &self.content,
+            &self.rgba[content_start..end],
             &self.content_hashes,
             new_bytes,
             &new_hashes,
@@ -366,14 +357,21 @@ impl FrameStitcher {
             None
         };
 
-        self.content.extend_from_slice(&new_bytes[overlap_bytes..]);
-        self.content_hashes.extend_from_slice(&new_hashes[overlap..]);
+        // Sustituye el pie anterior. Si el crecimiento geométrico rebasaría
+        // el presupuesto, reserva solo el espacio que falta.
+        let needed = total_rows as usize * stride;
+        if needed > self.rgba.capacity() && self.rgba.capacity() > self.config.max_bytes / 2 {
+            self.rgba.reserve_exact(needed - self.rgba.len());
+        }
+        self.rgba.truncate(end);
+        self.rgba
+            .extend_from_slice(&frame.rgba[content_start + overlap_bytes..]);
+        self.content_hashes
+            .extend_from_slice(&new_hashes[overlap..]);
         self.content_rows = self
             .content_rows
             .checked_add(appended)
             .ok_or(StitchError::DimensionOverflow)?;
-        self.footer.clear();
-        self.footer.extend_from_slice(&frame.rgba[content_end..]);
         self.total_rows = total_rows;
         if let Some(row) = gap_row {
             self.gaps.push(Gap { row });
@@ -384,15 +382,10 @@ impl FrameStitcher {
     /// Compone la imagen final y consume el acumulador.
     pub(crate) fn finish(self) -> StitchedImage {
         let width = self.width.unwrap_or(0);
-        let mut rgba =
-            Vec::with_capacity(self.header.len() + self.content.len() + self.footer.len());
-        rgba.extend_from_slice(&self.header);
-        rgba.extend_from_slice(&self.content);
-        rgba.extend_from_slice(&self.footer);
         StitchedImage {
             width,
             height: self.total_rows,
-            rgba,
+            rgba: self.rgba,
             gaps: self.gaps,
         }
     }
@@ -402,9 +395,9 @@ impl FrameStitcher {
 /// primeras `k` filas de `new`, comparando hashes primero y bytes después.
 fn find_overlap(
     acc_bytes: &[u8],
-    acc_hashes: &[u64],
+    acc_hashes: &[u32],
     new_bytes: &[u8],
-    new_hashes: &[u64],
+    new_hashes: &[u32],
     stride: usize,
 ) -> usize {
     let acc_rows = acc_hashes.len();
@@ -439,16 +432,6 @@ fn find_overlap(
         }
     }
     0
-}
-
-/// Hash FNV-1a de 64 bits de una fila; solo discrimina candidatos.
-fn row_hash(row: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    for &byte in row {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash
 }
 
 /// Comprueba el tope agregado para `rows` filas de `stride` bytes.
@@ -517,6 +500,29 @@ mod tests {
     }
 
     // --- acumulación básica y solapes ---------------------------------------
+
+    #[test]
+    #[ignore = "benchmark de unión de frames 4K"]
+    fn scroll_4k() {
+        let frames: Vec<_> = (0..5)
+            .map(|step| {
+                let rgba = (0..2160u32)
+                    .flat_map(|y| (y + step * 360).to_le_bytes().repeat(3840))
+                    .collect();
+                Frame::new(3840, 2160, rgba).unwrap()
+            })
+            .collect();
+        for _ in 0..5 {
+            let start = std::time::Instant::now();
+            let mut stitcher = FrameStitcher::new(StitchConfig::default());
+            for frame in &frames {
+                stitcher.push(std::hint::black_box(frame)).unwrap();
+            }
+            let image = std::hint::black_box(stitcher.finish());
+            assert_eq!(image.height, 3600);
+            println!("scroll/4K: {:?}", start.elapsed());
+        }
+    }
 
     #[test]
     fn single_frame_roundtrips() {
@@ -599,9 +605,9 @@ mod tests {
         let stride = 4;
         // Dos filas por buffer con hashes fabricados que "colisionan".
         let acc = [1u8, 2, 3, 4, 5, 6, 7, 8];
-        let acc_hashes = [7u64, 42];
+        let acc_hashes = [7u32, 42];
         let colliding = [9u8, 9, 9, 9, 5, 6, 7, 8];
-        let colliding_hashes = [7u64, 42];
+        let colliding_hashes = [7u32, 42];
         assert_eq!(
             find_overlap(&acc, &acc_hashes, &colliding, &colliding_hashes, stride),
             0,
@@ -609,8 +615,11 @@ mod tests {
         );
         // Con hashes honestos el solape real de una fila sí se encuentra.
         let new = [5u8, 6, 7, 8, 1, 1, 1, 1];
-        let new_hashes = [42u64, 99];
-        assert_eq!(find_overlap(&acc, &acc_hashes, &new, &new_hashes, stride), 1);
+        let new_hashes = [42u32, 99];
+        assert_eq!(
+            find_overlap(&acc, &acc_hashes, &new, &new_hashes, stride),
+            1
+        );
     }
 
     // --- bandas sticky ------------------------------------------------------
