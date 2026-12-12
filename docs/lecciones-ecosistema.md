@@ -14,6 +14,10 @@ ronda; los números y su detalle están en
 [PERF-I2](swarm/reports/PERF-I2.md). Aplica a Capturador, Mandao, Cajonera,
 Chivato, Papelillo, Insta Scouting y futuras apps Rune.
 
+Guía de aplicación a otros repositorios: [Arquitectura Rune](arquitectura-rune.md).
+Las [mediciones de scroll y consumidores 4K](rendimiento-scroll.md) amplían
+las estimaciones históricas de las rondas anteriores.
+
 ## 1. Separar por responsabilidad, con fachada estable
 
 El patrón que funcionó: el archivo raíz conserva la API pública y reexporta; los

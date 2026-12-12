@@ -26,7 +26,7 @@ Sin cuentas. Sin telemetría. Sin nube. Todo se queda en tu ordenador.
 ## Características
 
 **Captura**
-- Cinco modos de captura: región, ventana, monitor bajo el puntero, monitor principal y escritorio completo (todos los monitores).
+- Modos de captura: región, ventana, monitor bajo el puntero, monitor principal y escritorio completo (todos los monitores). [Scroll (Windows)](README.md#scrolling-captures-windows).
 - Sesiones de captura: las capturas se acumulan en un mismo lote hasta finalizar la sesión.
 
 **Lote**

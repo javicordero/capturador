@@ -26,7 +26,7 @@ No accounts. No telemetry. No cloud. Everything stays on your computer.
 ## Features
 
 **Capture**
-- Five capture modes: region, window, monitor under the cursor, primary monitor and entire desktop (all monitors).
+- Capture a region, window, monitor under the cursor, primary monitor or entire desktop. Windows also supports [scrolling captures](#scrolling-captures-windows).
 - Capture sessions: captures accumulate in one batch until you end the session.
 
 **Batch**
@@ -41,9 +41,15 @@ No accounts. No telemetry. No cloud. Everything stays on your computer.
 - System tray.
 - English and Spanish interface.
 
+## Scrolling captures (Windows)
+
+Choose **Modes → Scroll**. Hold the left mouse button over the window and scroll down with the wheel, or move the pointer to the bottom edge and hold it there to advance automatically. Release the button to finish. Press **Esc** to cancel.
+
+Watch the height indicator. Scroll slowly enough for consecutive views to overlap. Animations, lazy loading, protected windows and large jumps can leave the result incomplete.
+
 ## Capture sessions
 
-Take a screenshot, keep working, take another, and save everything when you're done. A floating indicator shows how many captures the session holds. Afterwards you can reorder, combine, copy or save them individually or as a group.
+Take a screenshot, keep working, take another, and save everything when you're done. A floating indicator shows how many captures the session holds. Select the capture count or **+N** in the panel to open the batch gallery. Afterwards you can reorder, combine, copy or save them individually or as a group.
 
 ## Installation
 
