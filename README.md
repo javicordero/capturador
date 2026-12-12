@@ -132,7 +132,7 @@ The interface is built with Rune. Capture and desktop integration are implemente
 
 | Platform | Status | Notes |
 | --- | --- | --- |
-| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (970 automated tests). Manual checks and Windows 10 remain pending. |
+| Windows 10/11 (x64) | Implemented; partially validated | Built and tested on Windows 11 (the full suite runs in CI; see `docs/pruebas.md`). Manual checks and Windows 10 remain pending. |
 | Linux | In validation | Linux backend integrated: XDG paths, desktop services, clipboard and X11 capture (region, window, monitor, primary, desktop); on Wayland capture reports its limits (portal pending). `cargo check` for Linux passes with 0 warnings, but the app has not been run on real Linux hardware. Package scripts exist; no Linux packages are published. |
 | macOS | Not supported | The backend is still a stub: the binary only reports that Windows is required and opens no interface. |
 

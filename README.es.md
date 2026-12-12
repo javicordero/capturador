@@ -27,11 +27,17 @@ Sin cuentas. Sin telemetría. Sin nube. Todo se queda en tu ordenador.
 ## Capturas
 
 <p align="center">
-  <img src="docs/capturas/actual/panel-lote-oscuro.png" alt="Panel de Capturador con un lote de tres capturas" width="572"><br>
-  <img src="docs/capturas/actual/panel-modos-oscuro.png" alt="Panel de Capturador con la fila de modos de captura desplegada" width="572">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/capturas/actual/panel-lote-oscuro.png">
+    <img src="docs/capturas/actual/panel-lote-claro.png" alt="Panel de Capturador con un lote de tres capturas" width="572">
+  </picture><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/capturas/actual/panel-modos-oscuro.png">
+    <img src="docs/capturas/actual/panel-modos-claro.png" alt="Panel de Capturador con la fila de modos de captura desplegada" width="572">
+  </picture>
 </p>
 
-Renders deterministas del panel actual en modo demo (tema oscuro, datos sintéticos) a 2x; [docs/capturas/README.md](docs/capturas/README.md) explica cómo regenerarlas.
+Renders deterministas del panel actual en modo demo (temas claro y oscuro, datos sintéticos) a 2x; [docs/capturas/README.md](docs/capturas/README.md) explica cómo regenerarlas.
 
 ## Paleta
 
@@ -120,7 +126,7 @@ La interfaz está hecha con Rune. La captura y la integración con el escritorio
 
 | Plataforma | Estado | Notas |
 | --- | --- | --- |
-| Windows 10/11 (x64) | Implementado; validado parcialmente | Compilado y probado en Windows 11 (970 pruebas automatizadas). Quedan pendientes las comprobaciones manuales y Windows 10. |
+| Windows 10/11 (x64) | Implementado; validado parcialmente | Compilado y probado en Windows 11 (la suite completa se ejecuta en CI; ver `docs/pruebas.md`). Quedan pendientes las comprobaciones manuales y Windows 10. |
 | Linux | En validación | Backend Linux integrado: rutas XDG, servicios de escritorio, portapapeles y captura X11 (región, ventana, monitor, principal y escritorio); en Wayland la captura declara sus límites (portal pendiente). `cargo check` para Linux pasa con 0 avisos, pero la aplicación no se ha ejecutado en hardware Linux real. Hay scripts de empaquetado; no se publica ningún paquete Linux. |
 | macOS | No soportado | El backend sigue siendo un stub: el binario solo avisa de que se requiere Windows y no abre interfaz. |
 
