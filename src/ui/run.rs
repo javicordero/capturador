@@ -28,6 +28,13 @@ pub fn run() {
         }
         startup_mark("capturador.run");
     }
+    // Icono de marca de las ventanas (título, barra de tareas y Alt+Tab). Rune
+    // no carga el icono del ejecutable por sí solo: se le pasa el PNG oficial
+    // embebido (256×256, lienzo cuadrado y vecino más próximo).
+    if let Err(error) = rune::set_app_icon(include_bytes!("../assets/app-icon-256.png").as_slice())
+    {
+        eprintln!("capturador: no se pudo aplicar el icono de la aplicación: {error}");
+    }
     rune::run_windows_with(RunOptions::default(), |_| {
         let startup_started = Instant::now();
         startup_mark("capturador.factory");

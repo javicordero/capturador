@@ -1,5 +1,5 @@
 //! Bandeja del sistema del Capturador sobre [`rune::Tray`]: un icono con menú
-//! inequívoco, tooltip/estado coherente, icono generado o PNG embebido y el re-registro que Rune
+//! inequívoco, tooltip/estado coherente, el PNG oficial embebido y el re-registro que Rune
 //! ya hace cuando Explorer se reinicia (`TaskbarCreated`).
 //!
 //! El módulo expone un dueño único ([`TrayHost`]) y dos contratos de eventos:
@@ -135,15 +135,6 @@ pub const ID_QUIT: &str = "salir";
 /// Tamaño (px) del icono principal y de sus variantes. Windows elige la representación que
 /// mejor encaja con `SM_CXSMICON × SM_CYSMICON` para el DPI actual.
 const ICON_SIZES: [u32; 3] = [32, 24, 16];
-
-/// Muestreo por eje para suavizar bordes del icono generado (16 muestras por píxel).
-const SUPERSAMPLE: u32 = 4;
-
-/// Rojo de acento del panel (tema claro).
-const ACCENT: [u8; 3] = [190, 32, 53];
-
-/// Glifo claro, legible sobre el rojo en barras claras y oscuras.
-const GLYPH: [u8; 3] = [244, 248, 255];
 
 /// Lo que el menú y el clic primario piden a la aplicación. Cada variante es una intención
 /// distinta y conocida: no hay comandos ambiguos ni cadenas sueltas fuera de este módulo.
@@ -395,9 +386,8 @@ impl IconLifecycle {
     }
 }
 
-/// Icono por defecto, generado en memoria (sin assets): un cuadrado redondeado rojo con cuatro
-/// esquinas blancas de marco de selección, el motivo del Capturador. Incluye variantes de 24 y
-/// 16 px para que Windows no tenga que reescalar en el DPI habitual.
+/// Icono por defecto: el oficial de Capturador embebido (32, 24 y 16 px) para que Windows no
+/// tenga que reescalar en el DPI habitual.
 pub fn default_icon() -> TrayIcon {
     let mut sizes = ICON_SIZES.into_iter();
     let primary = sizes.next().unwrap_or(32);
@@ -574,95 +564,23 @@ impl Drop for TrayHost {
     }
 }
 
-/// RGBA recto (`size × size × 4`) del icono generado: cuadrado redondeado rojo con cuatro
-/// esquinas blancas de marco de selección, sobre fondo transparente. Determinista.
+/// RGBA recto (`size × size × 4`) del icono oficial embebido para la bandeja.
+///
+/// Los PNG de `src/assets/tray-*.png` los genera `packaging/icons/build-icons.py`
+/// desde el PNG oficial publicado: lienzo cuadrado transparente, proporción
+/// intacta y vecino más próximo. Aquí solo se decodifican; no se redibuja ni se
+/// suaviza nada.
 fn icon_rgba(size: u32) -> Vec<u8> {
-    let size = size.max(1);
-    let samples = (SUPERSAMPLE * SUPERSAMPLE) as f32;
-    let side = size as f32;
-    let mut out = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let (mut body, mut glyph) = (0u32, 0u32);
-            for sy in 0..SUPERSAMPLE {
-                for sx in 0..SUPERSAMPLE {
-                    let u = (x as f32 + (sx as f32 + 0.5) / SUPERSAMPLE as f32) / side;
-                    let v = (y as f32 + (sy as f32 + 0.5) / SUPERSAMPLE as f32) / side;
-                    if inside_body(u, v) {
-                        body += 1;
-                    }
-                    if inside_glyph(u, v) {
-                        glyph += 1;
-                    }
-                }
-            }
-            let body_alpha = body as f32 / samples;
-            let glyph_alpha = glyph as f32 / samples;
-            out.extend_from_slice(&composite(body_alpha, glyph_alpha));
-        }
-    }
-    out
-}
-
-/// Mezcla recta (no premultiplicada) del glifo claro sobre el cuerpo rojo sobre transparente.
-fn composite(body_alpha: f32, glyph_alpha: f32) -> [u8; 4] {
-    let alpha = glyph_alpha + body_alpha * (1.0 - glyph_alpha);
-    if alpha <= 0.0 {
-        return [0, 0, 0, 0];
-    }
-    let channel = |index: usize| {
-        let mixed = (f32::from(GLYPH[index]) * glyph_alpha
-            + f32::from(ACCENT[index]) * body_alpha * (1.0 - glyph_alpha))
-            / alpha;
-        mixed.round().clamp(0.0, 255.0) as u8
+    let bytes: &[u8] = match size {
+        32 => include_bytes!("assets/tray-32.png"),
+        24 => include_bytes!("assets/tray-24.png"),
+        16 => include_bytes!("assets/tray-16.png"),
+        other => panic!("no hay icono de bandeja embebido para {other}px"),
     };
-    [
-        channel(0),
-        channel(1),
-        channel(2),
-        (alpha * 255.0).round().clamp(0.0, 255.0) as u8,
-    ]
-}
-
-/// Cuerpo del icono: cuadrado redondeado que ocupa el 89 % del lienzo.
-fn inside_body(u: f32, v: f32) -> bool {
-    sd_rounded_rect(u, v, 0.055, 0.055, 0.945, 0.945, 0.22) <= 0.0
-}
-
-/// Glifo: cuatro esquinas en L (marco de selección) dentro del cuerpo.
-fn inside_glyph(u: f32, v: f32) -> bool {
-    const OUT: f32 = 0.225;
-    const IN: f32 = 0.775;
-    const ARM: f32 = 0.215;
-    const HALF: f32 = 0.0525;
-
-    let horizontal =
-        |x0: f32, x1: f32, y: f32| u >= x0 && u <= x1 && v >= y - HALF && v <= y + HALF;
-    let vertical = |x: f32, y0: f32, y1: f32| v >= y0 && v <= y1 && u >= x - HALF && u <= x + HALF;
-
-    // Superior izquierda.
-    horizontal(OUT, OUT + ARM, OUT)
-        || vertical(OUT, OUT, OUT + ARM)
-        // Superior derecha.
-        || horizontal(IN - ARM, IN, OUT)
-        || vertical(IN, OUT, OUT + ARM)
-        // Inferior izquierda.
-        || horizontal(OUT, OUT + ARM, IN)
-        || vertical(OUT, IN - ARM, IN)
-        // Inferior derecha.
-        || horizontal(IN - ARM, IN, IN)
-        || vertical(IN, IN - ARM, IN)
-}
-
-/// Distancia con signo a un rectángulo redondeado (negativa dentro), en coordenadas 0..1.
-fn sd_rounded_rect(u: f32, v: f32, x0: f32, y0: f32, x1: f32, y1: f32, radius: f32) -> f32 {
-    let half_w = (x1 - x0) * 0.5;
-    let half_h = (y1 - y0) * 0.5;
-    let radius = radius.min(half_w).min(half_h);
-    let qx = (u - (x0 + half_w)).abs() - (half_w - radius);
-    let qy = (v - (y0 + half_h)).abs() - (half_h - radius);
-    let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
-    outside + qx.max(qy).min(0.0) - radius
+    image::load_from_memory(bytes)
+        .expect("los PNG de bandeja embebidos son válidos")
+        .to_rgba8()
+        .into_raw()
 }
 
 #[cfg(test)]
@@ -693,49 +611,61 @@ mod tests {
             .collect()
     }
 
+    /// Los ocho colores exactos del PNG oficial publicado; el vecino más
+    /// próximo nunca inventa tonos intermedios.
+    const OFFICIAL_PALETTE: [[u8; 3]; 8] = [
+        [31, 36, 48],
+        [17, 19, 26],
+        [115, 53, 59],
+        [236, 238, 244],
+        [255, 104, 104],
+        [190, 32, 53],
+        [245, 247, 250],
+        [255, 132, 128],
+    ];
+
     #[test]
-    fn generated_icon_has_the_requested_size_and_alpha() {
+    fn embedded_icon_has_the_requested_size_and_binary_alpha() {
         for size in ICON_SIZES {
             let rgba = icon_rgba(size);
             assert_eq!(rgba.len(), (size * size * 4) as usize);
             assert!(rgba.chunks_exact(4).any(|pixel| pixel[3] > 0));
             assert!(rgba.chunks_exact(4).any(|pixel| pixel[3] == 0));
+            assert!(
+                rgba.chunks_exact(4)
+                    .all(|pixel| pixel[3] == 0 || pixel[3] == 255),
+                "alfa binario en {size}px"
+            );
         }
     }
 
     #[test]
-    fn generated_icon_is_deterministic() {
+    fn embedded_icon_is_deterministic() {
         assert_eq!(icon_rgba(32), icon_rgba(32));
         assert_eq!(icon_rgba(16), icon_rgba(16));
     }
 
     #[test]
-    fn generated_icon_corners_are_transparent_and_body_is_accent() {
+    fn embedded_icon_keeps_the_official_palette_without_smoothing() {
         for size in ICON_SIZES {
             let rgba = icon_rgba(size);
-            assert_eq!(pixel(&rgba, size, 0, 0)[3], 0, "esquina en {size}px");
-            let row = (size as f32 * 0.12) as u32;
-            let body = pixel(&rgba, size, size / 2, row);
-            assert_eq!(body[3], 255, "cuerpo opaco en {size}px");
-            assert_eq!(&body[..3], &ACCENT, "cuerpo de acento en {size}px");
+            for pixel in rgba.chunks_exact(4).filter(|pixel| pixel[3] > 0) {
+                let rgb = [pixel[0], pixel[1], pixel[2]];
+                assert!(
+                    OFFICIAL_PALETTE.contains(&rgb),
+                    "color ajeno a la paleta oficial en {size}px: {rgb:?}"
+                );
+            }
         }
     }
 
     #[test]
-    fn generated_icon_has_a_light_glyph_and_a_solid_center() {
+    fn embedded_icon_corners_are_transparent_and_the_lens_is_red() {
         for size in ICON_SIZES {
             let rgba = icon_rgba(size);
-            let x = (0.325 * size as f32) as u32;
-            let y = (0.225 * size as f32) as u32;
-            let glyph = pixel(&rgba, size, x, y);
-            assert_eq!(glyph[3], 255, "glifo opaco en {size}px");
-            assert!(
-                glyph[0] >= 200 && glyph[1] >= 200 && glyph[2] >= 200,
-                "glifo claro en {size}px: {glyph:?}"
-            );
+            assert_eq!(pixel(&rgba, size, 0, 0)[3], 0, "esquina en {size}px");
             let center = pixel(&rgba, size, size / 2, size / 2);
-            assert_eq!(center[3], 255, "centro opaco en {size}px");
-            assert_eq!(&center[..3], &ACCENT, "centro de acento en {size}px");
+            assert_eq!(center, [255, 104, 104, 255], "lente en {size}px");
         }
     }
 
