@@ -33,11 +33,16 @@ desinstalación estándar.
   intacto y los datos de `%LOCALAPPDATA%\Capturador` no se modificaron.
 - **El resto del flujo interactivo no está probado**: el selector de idioma
   sí se inspeccionó (primera ventana, English preseleccionado), pero la
-  comprobación física de Impr Pant, la matriz M-06, la firma Authenticode, el
-  icono propio y Windows 10/ARM64 siguen pendientes y no se marcan como
-  probados.
-- No se ha modificado `src`, `Cargo.toml` ni `ui.rs`; solo `packaging\` y la
-  documentación de estado.
+  comprobación física de Impr Pant, la matriz M-06, la firma Authenticode y
+  Windows 10/ARM64 siguen pendientes y no se marcan como probados.
+- **El icono de marca está integrado** (2026-12-12): el ejecutable lleva el
+  `.ico` oficial como recurso, el instalador y el desinstalador usan
+  `SetupIconFile` y los accesos toman el icono del ejecutable. El artefacto se
+  recompiló con ISCC sin errores; el icono se verificó extrayéndolo del
+  ejecutable y del instalador.
+- No se ha modificado `Cargo.toml`. El único cambio de código es el uso del
+  icono de marca en la bandeja y las ventanas (`src\tray_runtime.rs`,
+  `src\ui\run.rs`), además de `build.rs`, `packaging\` y la documentación.
 
 ## Opciones evaluadas
 
@@ -153,6 +158,8 @@ Entradas versionadas:
 packaging\
   capturador.iss          Script del instalador
   README.md               Este documento
+  icons\                  PNG oficial, build-icons.py y README de procedencia
+  windows\                capturador.ico + capturador.rc (recurso del ejecutable)
   impr-pant-guia.txt      Guía mostrada al final y copiada como Guia-ImprPant.txt
   TERCEROS.txt            Avisos de terceros, instalado en la carpeta de la app
   licenses\               Textos de licencias de dependencias principales
@@ -173,6 +180,27 @@ packaging\out\
   Capturador-0.1.0-x64-setup.exe.sha256
 ```
 
+## Icono de marca
+
+- **Fuente única:** `packaging\icons\capturador-36x32.png`, copia byte a byte
+  del icono oficial publicado por el repositorio compartido de guías. SHA-256
+  `6e2b598584fd88ab6fc5dda18b7f1f2807541f7ae73543759fcaf0a8ce87e800`.
+  Procedencia y detalle en `packaging\icons\README.md`.
+- **Derivados:** `python packaging\icons\build-icons.py` (Python + Pillow)
+  comprueba el hash y regenera el `.ico` de Windows, los PNG hicolor de Linux,
+  el SVG con la misma cuadrícula, los PNG de bandeja y el icono de ventana.
+  Lienzo cuadrado, dibujo centrado, proporción intacta y vecino más próximo.
+- **Ejecutable:** `packaging\windows\capturador.rc` declara
+  `1 ICON "capturador.ico"`; `build.rs` lo compila con `rc.exe` (variable
+  `RC`, `PATH` o Windows SDK) y pasa el `.res` al enlazador MSVC. En otros
+  objetivos no hace nada y el build no depende de Windows SDK.
+- **Instalador:** `SetupIconFile=windows\capturador.ico` en
+  `capturador.iss` (ruta relativa a `SourceDir`). `UninstallDisplayIcon`
+  apunta al ejecutable, que ya lleva el icono.
+- **Ventana y bandeja:** `src\assets\app-icon-256.png` se pasa a
+  `rune::set_app_icon` antes de arrancar Rune, y
+  `src\assets\tray-{16,24,32}.png` se decodifican para la bandeja.
+
 ## Qué hace el instalador
 
 - Instala `capturador.exe` en `{localappdata}\Programs\Capturador`. La página
@@ -180,8 +208,8 @@ packaging\out\
   fija para evitar instalaciones accidentales fuera del perfil.
 - Copia `Guia-ImprPant.txt`, `TERCEROS.txt` y `licenses\`.
 - Crea accesos en el menú Inicio y, solo si se marca la tarea, en el
-  escritorio. Los iconos se toman del ejecutable; no hay un `.ico` de marca
-  todavía.
+  escritorio. Los accesos usan el icono de marca embebido en el ejecutable;
+  el instalador y el desinstalador usan `SetupIconFile`.
 - Registra la desinstalación en la clave documentada de Inno bajo
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` (nombre derivado
   del `AppId`, sufijo `_is1`). No crea servicios, tareas programadas, claves de
@@ -350,8 +378,11 @@ Pendiente antes de una distribución pública:
 - **Windows 10**: el proyecto declara Windows 11 como objetivo validado;
   Windows 10 no está validado. `MinVersion=10.0` no bloquea Windows 10.
 - **ARM64**: no hay binario nativo; se usa emulación x64.
-- **Icono**: no hay recurso `.ico` de marca. Los accesos y el desinstalador
-  usan el icono genérico del ejecutable hasta que se añada uno.
+- **Icono:** el ejecutable, el instalador y el desinstalador usan el icono
+  oficial. Si `rc.exe` (Windows SDK) no está disponible en la máquina de
+  build, `build.rs` avisa y el ejecutable queda sin recurso de icono; el
+  instalador seguiría usando `SetupIconFile`. La ventana lo recibe de Rune
+  (`rune::set_app_icon`) con el PNG embebido, no del recurso del ejecutable.
 - **Impr Pant**: depende del consentimiento en el instalador, del interruptor
   de Windows y de que no haya otra app o directiva que retenga la tecla. El
   instalador no puede verificarlo.
@@ -395,8 +426,8 @@ Ambas devolvieron ExitCode 0.
 Pant está verificada en este equipo en English y Spanish. El selector de
 idioma se inspeccionó interactivamente: es la primera ventana y English está
 preseleccionado. Siguen pendientes el resto del flujo interactivo, la matriz
-M-06 de Impr Pant (consentimiento y prueba física), la firma Authenticode, el
-icono propio y la validación en Windows 10/ARM64.**
+M-06 de Impr Pant (consentimiento y prueba física), la firma Authenticode y
+la validación en Windows 10/ARM64.**
 
 ## Mantenimiento
 
@@ -405,7 +436,9 @@ icono propio y la validación en Windows 10/ARM64.**
 - No cambiar `AppId` entre versiones.
 - Mantener sincronizado el nombre del mutex con `src\platform.rs`.
 - Actualizar `TERCEROS.txt` y `licenses\` al cambiar dependencias.
-- Si se añade un icono, declarar `SetupIconFile` y úsarlo en `[Icons]`.
+- El icono se regenera con `python packaging\icons\build-icons.py` desde
+  `packaging\icons\capturador-36x32.png` (PNG oficial, SHA-256 documentado
+  en `packaging\icons\README.md`). No editar a mano los derivados.
 - La tarea `printscreen` ejecuta `--setup-printscreen`; si el flag cambia de
   nombre o se elimina en `src/main.rs`, actualizar `[Run]`. El proceso de la
   guía no mantiene la app abierta: la prueba física requiere abrir Capturador.

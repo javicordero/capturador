@@ -181,8 +181,8 @@ silenciosas usaron `/LANG=english` y `/LANG=spanish`, siempre con
   `%LOCALAPPDATA%\Capturador` quedaron intactos y no quedaron procesos vivos.
 - **Pendiente:** el resto del flujo interactivo (casilla marcada, página de
   explicación y flag `--setup-printscreen`), matriz M-06 de Impr Pant con
-  consentimiento y prueba física, firma Authenticode, icono propio y
-  validación en Windows 10/ARM64.
+  consentimiento y prueba física, firma Authenticode y validación en
+  Windows 10/ARM64.
 
 ## Diseño de la instalación
 
@@ -404,8 +404,10 @@ usuario, así que la sintaxis aún no está confirmada por el compilador:
 - **`[Files]`**: solo el ejecutable, `TERCEROS.txt`, `licenses\` y la guía.
   No copia ni marca para borrar `%LOCALAPPDATA%\Capturador`.
 - **`[Icons]`**: menú Inicio (app, guía, desinstalar) y escritorio opcional
-  (`unchecked`). La guía usa el icono del ejecutable; no hay `.ico` de marca,
-  así que no se declara `SetupIconFile`.
+  (`unchecked`). La guía usa el icono del ejecutable, que lleva el icono de
+  marca. `SetupIconFile=windows\capturador.ico` (relativo a `SourceDir`) da
+  el mismo icono al instalador y al desinstalador; `UninstallDisplayIcon`
+  apunta a `{app}\capturador.exe`.
 - **`[Run]`**: la única entrada con `printscreen` ejecuta
   `{app}\capturador.exe` con `--setup-printscreen` (nombre y flag exactos de
   `src\main.rs`); `skipifsilent` impide la ejecución silenciosa. La entrada
@@ -498,7 +500,10 @@ necesita red al firmar; la instalación sigue siendo offline.
   usuarios», MSI ni GPO.
 - **Windows 10:** no validado; el objetivo declarado es Windows 11.
 - **ARM64:** emulación x64, sin binario nativo.
-- **Icono:** no hay `.ico` de marca; se usa el icono genérico del ejecutable.
+- **Icono:** integrado en el ejecutable (`build.rs` + `rc.exe`) y en el
+  instalador (`SetupIconFile`). Sin Windows SDK, el ejecutable se compila sin
+  recurso de icono y solo el instalador conserva el suyo; el icono de ventana
+  lo aplica Rune desde el PNG embebido.
 - **Impr Pant:** depende del interruptor de Windows, de que no haya otra app
   reteniendo la tecla y de que una directiva de equipo no lo impida. El
   instalador no puede verificarlo ni anunciar éxito.

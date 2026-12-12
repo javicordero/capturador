@@ -65,8 +65,8 @@ no son comparables con las de esta ronda (distinto estado del arnés).
 usuario (captura X11 interactiva, atajos, bandeja, portapapeles, DPI mixto y
 hardware), aunque compilar, `cargo test`, el `.deb` y el arranque X11 ya se
 verificaron en WSL2; backend macOS; retirada del gate maestro (etapas 1–2);
-icono definitivo antes de distribuir; y validación manual
-de la captura en Windows (overlay, picker y GDI) fuera de la suite.
+y validación manual de la captura en Windows (overlay, picker y GDI) fuera de
+la suite.
 
 ## Estado de la última ejecución (2026-12-11, ronda Impr Pant F1–F5 y cierre documental)
 
@@ -76,6 +76,14 @@ usuario en su escritorio. Nada de lo pendiente se marca como hecho y el
 producto **no se considera terminado**: el release y el instalador ya se
 compilaron y la instalación silenciosa se verificó, pero la matriz M-06, la
 validación física de Impr Pant y la firma siguen pendientes.
+
+> **Actualización de iconos (2026-12-12):** el icono oficial publicado ya está
+> integrado en el ejecutable de Windows, el instalador, los accesos, la
+> bandeja, las ventanas y el empaquetado Linux. Se genera de forma reproducible
+> desde `packaging/icons/capturador-36x32.png` con
+> `packaging/icons/build-icons.py` (procedencia y SHA-256 en
+> `packaging/icons/README.md`). Queda pendiente comprobarlo en un escritorio
+> Linux real y en la instalación interactiva.
 
 | Comprobación | Resultado | Origen |
 |---|---|---|
@@ -256,7 +264,7 @@ ventanas nativas reales y render headless.
 | Fase 3 | Fijar con opacidad 100/75/50/25 %, zoom Ajustar/100/200 %, flechas para mover y exclusión de captura; combinar vertical/horizontal/cuadrícula. | Transparencia y DPI del pin. |
 | Fase 4 | Historial con búsqueda (nombre/id/dimensiones), filtros 24 h y ≥1000 px, selección por id, vista previa y borrado conservador con leases; recuperación al lote con copia verificada `Store::import_png` + `Batch::adopt`; retención por días/entradas/tamaño conservando las N más recientes. | Persistencia entre reinicios reales, corrupción parcial y limpieza sobre historial real de prueba. |
 | Fase 5 | Ajustes por secciones (General/Apariencia/Atajos/Capturas/Archivos/Historial/Privacidad) con tema del sistema por defecto, retención editable, auto-ocultado y detección de conflictos internos de atajos; inicio con Windows real y reversible (`HKCU\...\Run\Capturador`, sin admin, verificado tras escribir); bandeja completa (panel, sesión, capturar región, ajustes, historial, salir); panel/HUD/controles principales en ES/EN con fallback y catálogo ampliable. | Registro físico de atajos, conflicto con otra app, bandeja tras reiniciar Explorer y ES/EN completo de las descripciones de Ajustes. |
-| Distribución | `packaging/capturador.iss` (Inno Setup, `PrivilegesRequired=lowest`), casilla «Usar Capturador para Impr Pant» marcada por defecto solo en el instalador, guía y reversión; `--setup-printscreen` implementado (abre la página documentada, explica, pide verificación física y no cambia ningún ajuste). | Compilar el instalador con ISCC, instalar/desinstalar, firma Authenticode e icono. |
+| Distribución | `packaging/capturador.iss` (Inno Setup, `PrivilegesRequired=lowest`), casilla «Usar Capturador para Impr Pant» marcada por defecto solo en el instalador, guía y reversión; `--setup-printscreen` implementado (abre la página documentada, explica, pide verificación física y no cambia ningún ajuste); icono oficial integrado en ejecutable, instalador, accesos, bandeja, ventanas y paquetes Linux. | Compilar el instalador con ISCC, instalar/desinstalar, firma Authenticode. |
 
 > **Actualización de Fase 5 (2026-12-09):** Ajustes usa la vista declarativa
 > (`settings_view`) con textos de `settings_texts`, sin truncado en el valor de
