@@ -37,7 +37,7 @@ use std::{
 
 use crate::batch::Store;
 use crate::combine::{CombineLayout, MemoryLimits, combine_from_paths};
-use crate::gallery::{Direction, Gallery, Item, MAX_CACHED_THUMBS};
+use crate::gallery::{Gallery, Item, MAX_CACHED_THUMBS};
 use crate::history::History;
 use crate::pin::{MAX_DECODED_PREVIEWS, PinContent, PreviewCache};
 use crate::platform::capture::{RectI, crop_bgra_to_rgba, darken_pixels, encode_capture_png};
@@ -248,73 +248,26 @@ fn gallery_items(count: usize, dir: &TempDir) -> Vec<Item> {
         .collect()
 }
 
-/// Trabajo lógico de un frame visible de la galería (`view`): contador de la
-/// cabecera, `has_selection`, `target_id` y los dos `can_move` de la toolbar.
-///
-/// No incluye layout ni pintado de Rune: `view` necesita un `Cx<Gallery>` que
-/// no se puede construir sin contexto de UI; esto mide el trabajo O(n) que la
-/// vista hace por frame y que PERF-A3 marca como no medido (F1/F2).
+/// Mismo cálculo que la vista, sin layout ni pintado de Rune.
 fn gallery_frame_work(gallery: &Gallery) {
-    // black_box: sin él el optimizador conoce la selección (vacía al construir)
-    // y elimina las llamadas puras cuyos resultados nadie usa; el banco
-    // mediría cero. Con la entrada opaca, el trabajo es el real.
-    let gallery = std::hint::black_box(gallery);
-    let _counter = std::hint::black_box(gallery.selected_ids().len());
-    let _has_selection = std::hint::black_box(!gallery.selected_ids().is_empty());
-    let _target = std::hint::black_box(gallery.target_id());
-    let _can_before = std::hint::black_box(gallery.can_move(Direction::Before));
-    let _can_after = std::hint::black_box(gallery.can_move(Direction::After));
+    std::hint::black_box(std::hint::black_box(gallery).selection_summary());
 }
 
-fn frame_iterations(count: usize, all_selected: bool) -> usize {
-    match (count, all_selected) {
-        (100, _) => 100,
-        (1000, true) => 10,
-        (1000, false) => 20,
-        (5000, true) => 3,
-        (5000, false) => 5,
-        _ => 1,
-    }
-}
-
-/// Frame lógico de la galería con 100/1000/5000 ítems y selección 0/1/todos.
-///
-/// Mide el coste O(n) por frame de `selected_ids` (varias veces) y el O(n·m)
-/// de `can_move` con "seleccionar todo" (clona el lote dos veces por frame y
-/// compara ids con búsqueda lineal). Datos sintéticos: `Item` con rutas bajo un
-/// directorio temporal; no se lee ningún archivo.
+/// Selección de la galería a 100/1000/5000 ítems, sin E/S ni pintado.
 #[test]
 #[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
 fn gallery_frame_items() {
     let dir = TempDir::new("gallery-frame");
     for count in [100usize, 1000, 5000] {
         let items = gallery_items(count, &dir);
-        let path_bytes: usize = items.iter().map(|item| item.path.as_os_str().len()).sum();
-        let vec_bytes = count * std::mem::size_of::<Item>();
-        println!(
-            "[perf_bench] gallery/frame {count} ítems: 2 clones de Vec<Item> por frame = {} B (Vec {} B + rutas {} B)",
-            2 * (vec_bytes + path_bytes),
-            vec_bytes,
-            path_bytes
-        );
-        for (mode, all_selected) in [
-            ("sin selección", false),
-            ("1 seleccionado", false),
-            ("todos", true),
-        ] {
+        for mode in ["sin selección", "1 seleccionado", "todos"] {
             let mut gallery = Gallery::with_items(|_, _| {}, items.clone());
             match mode {
                 "1 seleccionado" => gallery.toggle_item(1),
                 "todos" => gallery.select_all(),
                 _ => {}
             }
-            // Sin selección el trabajo es diminuto (can_move sale antes);
-            // más frames para que la resolución de la medida sea útil.
-            let frames = if mode == "sin selección" {
-                200
-            } else {
-                frame_iterations(count, all_selected)
-            };
+            let frames = 500;
             let started = Instant::now();
             for _ in 0..frames {
                 gallery_frame_work(&gallery);
@@ -322,7 +275,7 @@ fn gallery_frame_items() {
             let elapsed = started.elapsed();
             let ms = elapsed.as_secs_f64() * 1000.0;
             println!(
-                "[perf_bench] gallery/frame {count} ítems, {mode}, {frames} frames: {ms:.1} ms total, {:.3} ms/frame",
+                "[perf_bench] gallery/frame {count} ítems, {mode}, {frames} frames: {ms:.1} ms total, {:.6} ms/frame",
                 ms / frames as f64
             );
         }

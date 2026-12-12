@@ -3,10 +3,20 @@
 
 use rune::{DragItem, DragOperation, Mods};
 
-use super::{Direction, Gallery, model::paths_for_ids};
+use super::{Direction, Gallery};
+
+/// Estado derivado de los ítems visibles en el modelo, incluso si hay una
+/// reconciliación pendiente. Solo las acciones materializan el vector de ids.
+#[derive(Default)]
+pub(crate) struct SelectionSummary {
+    pub count: usize,
+    pub target: Option<u64>,
+    pub can_before: bool,
+    pub can_after: bool,
+}
 
 // Contador de pruebas: cuántas veces se reconstruye la selección. Solo existe
-// bajo `cfg(test)`; mide que la vista la calcule una vez por frame.
+// bajo `cfg(test)`; mide que la vista no materialice ids por frame.
 #[cfg(test)]
 thread_local! {
     static SELECTED_IDS_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -102,69 +112,57 @@ impl Gallery {
         }
     }
 
-    /// IDs que se exportarían desde `id`: la selección si lo contiene, o solo
-    /// ese ítem.
-    pub fn drag_ids(&self, id: u64) -> Vec<u64> {
-        if !self.items.iter().any(|item| item.id == id) {
-            return Vec::new();
-        }
-        let selected = self.selected_ids();
-        if selected.contains(&id) {
-            selected
-        } else {
-            vec![id]
-        }
-    }
-
     /// Arrastre externo de archivos reales, solo copia.
     pub fn drag_item(&self, id: u64) -> Option<DragItem> {
-        let ids = self.drag_ids(id);
-        if ids.is_empty() {
-            return None;
-        }
+        let source = self.items.iter().find(|item| item.id == id)?;
         let mut drag = DragItem::new().operation(DragOperation::Copy);
-        for path in paths_for_ids(&self.items, &ids) {
-            drag = drag.file(path);
+        if !self.selected.contains(&id) {
+            return Some(drag.file(source.path.clone()));
+        }
+        for item in &self.items {
+            if self.selected.contains(&item.id) {
+                drag = drag.file(item.path.clone());
+            }
         }
         Some(drag)
     }
 
-    /// `true` si el movimiento cambia realmente el orden visible.
-    ///
-    /// `apply_move` solo intercambia un seleccionado con el no seleccionado
-    /// que lo precede (antes) o lo sigue (después), así que el orden cambia
-    /// exactamente cuando existe ese par adyacente. Se comprueba sobre la
-    /// selección ya guardada: sin clonar el lote y en O(n·log m), no O(n·m).
-    pub fn can_move(&self, direction: Direction) -> bool {
-        if self.selected.is_empty() {
-            return false;
-        }
-        let selected = |id: u64| self.selected.contains(&id);
-        self.items.windows(2).any(|pair| match direction {
-            Direction::Before => !selected(pair[0].id) && selected(pair[1].id),
-            Direction::After => selected(pair[0].id) && !selected(pair[1].id),
-        })
-    }
-
-    /// ID de la captura enfocada o, si no hay ancla, la última seleccionada;
-    /// es el objetivo de fijar desde la toolbar.
-    pub fn target_id(&self) -> Option<u64> {
-        let selected = self.selected_ids();
-        self.target_id_in(&selected)
-    }
-
-    /// Como [`Self::target_id`] pero reutiliza los ids ya calculados por la
-    /// vista, que los necesita para la cabecera y la toolbar del mismo frame.
-    pub(super) fn target_id_in(&self, selected: &[u64]) -> Option<u64> {
-        if let Some(anchor) = self.anchor {
-            if self.items.iter().any(|item| item.id == anchor) {
-                return Some(anchor);
+    /// Una pasada para cabecera y barra. Para mover antes basta un hueco
+    /// anterior a un seleccionado; para mover después, el caso inverso.
+    pub(crate) fn selection_summary(&self) -> SelectionSummary {
+        let mut summary = SelectionSummary::default();
+        let mut anchor = None;
+        let mut last_selected = None;
+        if !self.selected.is_empty() || self.anchor.is_some() {
+            for (index, item) in self.items.iter().enumerate() {
+                if self.anchor == Some(item.id) {
+                    anchor = self.anchor;
+                }
+                if self.selected.contains(&item.id) {
+                    summary.can_before |= index > summary.count;
+                    summary.count += 1;
+                    last_selected = Some(item.id);
+                } else {
+                    summary.can_after |= summary.count > 0;
+                }
             }
         }
-        selected
-            .last()
-            .copied()
-            .or_else(|| self.items.last().map(|item| item.id))
+        summary.target = anchor
+            .or(last_selected)
+            .or_else(|| self.items.last().map(|item| item.id));
+        summary
+    }
+
+    pub fn can_move(&self, direction: Direction) -> bool {
+        let summary = self.selection_summary();
+        match direction {
+            Direction::Before => summary.can_before,
+            Direction::After => summary.can_after,
+        }
+    }
+
+    pub fn target_id(&self) -> Option<u64> {
+        self.selection_summary().target
     }
 }
 
@@ -223,6 +221,7 @@ mod tests {
                     .collect::<BTreeSet<_>>();
                 gallery.selected = selected.clone();
                 gallery.anchor = selected.first().copied();
+                assert_eq!(gallery.selection_summary().count, gallery.selected_ids().len());
                 for direction in [Direction::Before, Direction::After] {
                     assert_eq!(
                         gallery.can_move(direction),
@@ -250,29 +249,19 @@ mod tests {
     }
 
     #[test]
-    fn target_id_in_reuses_the_selection_and_matches_target_id() {
+    fn target_prefers_a_present_anchor_then_last_selected_then_last_item() {
         let mut gallery = Gallery::with_items(|_, _| {}, items());
-        let check = |gallery: &Gallery| {
-            let selected = gallery.selected_ids();
-            assert_eq!(gallery.target_id_in(&selected), gallery.target_id());
-        };
         assert_eq!(gallery.target_id(), Some(5), "sin selección, la última");
-        check(&gallery);
         gallery.toggle_item(3);
         assert_eq!(gallery.target_id(), Some(3));
-        check(&gallery);
         gallery.toggle_item(1);
         assert_eq!(gallery.target_id(), Some(1), "el ancla manda");
-        check(&gallery);
         gallery.anchor = None;
         assert_eq!(gallery.target_id(), Some(3), "sin ancla, la última seleccionada");
-        check(&gallery);
         gallery.anchor = Some(99);
         assert_eq!(gallery.target_id(), Some(3), "un ancla fuera del lote se ignora");
-        check(&gallery);
         gallery.clear_selection();
         assert_eq!(gallery.target_id(), Some(5));
-        check(&gallery);
     }
 
     #[test]

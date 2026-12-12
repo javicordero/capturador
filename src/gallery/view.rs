@@ -193,9 +193,7 @@ pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
     let viewport = cx.window_size();
     let cols = grid_columns(viewport.0);
     let now = SystemTime::now();
-    // Una sola reconstrucción de la selección por frame: cabecera, toolbar y
-    // objetivo de fijado reutilizan el mismo vector.
-    let selected = s.selected_ids();
+    let selection = s.selection_summary();
 
     cx.foreground(p.text);
     cx.press_cursor(Cursor::Pointer);
@@ -230,8 +228,8 @@ pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
                 .radius(m.radius_lg())
                 .fill(p.window_opaque)
                 .border(look.hairline, p.border)
-                .child(render_header(s, look, selected.len()))
-                .child(render_toolbar(s, look, &selected))
+                .child(render_header(s, look, selection.count))
+                .child(render_toolbar(s, look, selection))
                 .child(body),
         )
 }
@@ -286,11 +284,11 @@ fn render_header(s: &Gallery, look: Look, selected: usize) -> El {
 }
 
 
-fn render_toolbar(s: &Gallery, look: Look, selected: &[u64]) -> El {
-    let has_selection = !selected.is_empty();
-    let target = s.target_id_in(selected);
-    let can_before = s.can_move(Direction::Before);
-    let can_after = s.can_move(Direction::After);
+fn render_toolbar(s: &Gallery, look: Look, selection: super::selection::SelectionSummary) -> El {
+    let has_selection = selection.count > 0;
+    let target = selection.target;
+    let can_before = selection.can_before;
+    let can_after = selection.can_after;
     let p = look.palette;
     let m = look.metrics;
     let lang = s.language;
@@ -1120,7 +1118,7 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_rebuilds_the_selection_once() {
+    fn a_frame_does_not_materialize_selected_ids() {
         use crate::gallery::selection::{reset_selected_ids_calls, selected_ids_calls};
 
         let mut gallery = with_details();
@@ -1131,8 +1129,8 @@ mod tests {
         runtime.frame(0.0);
         assert_eq!(
             selected_ids_calls(),
-            1,
-            "cabecera y toolbar comparten la selección del frame"
+            0,
+            "solo las acciones necesitan el vector de ids"
         );
     }
 }
