@@ -149,41 +149,19 @@ pub(super) fn item_ids(items: &[Item]) -> Vec<u64> {
     items.iter().map(|item| item.id).collect()
 }
 
-fn selected_marker(selected: &[u64], id: u64) -> bool {
-    selected.contains(&id)
-}
-
 /// Reordena por ID estable; los desconocidos se ignoran y no se duplica nada.
-pub fn apply_move(items: &mut Vec<Item>, ids: &[u64], direction: Direction) {
-    let selected: Vec<u64> = ids.to_vec();
-    let mut output = std::mem::take(items);
-    match direction {
-        Direction::Before => shift_before(&mut output, &selected),
-        Direction::After => {
-            output.reverse();
-            shift_before(&mut output, &selected);
-            output.reverse();
-        }
-    }
-    *items = output;
-}
-
-fn shift_before(items: &mut [Item], selected: &[u64]) {
-    let mut index = 0;
-    while index < items.len() {
-        if selected_marker(selected, items[index].id) {
-            if index > 0 && !selected_marker(selected, items[index - 1].id) {
-                items.swap(index - 1, index);
-            }
-            index += 1;
-        } else {
-            index += 1;
-        }
-    }
+pub fn apply_move(items: &mut [Item], ids: &[u64], direction: Direction) {
+    crate::selection_order::move_blocks(
+        items,
+        ids,
+        matches!(direction, Direction::Before),
+        |item| item.id,
+    );
 }
 
 /// Resuelve IDs a rutas reales en orden visible; los desconocidos se ignoran.
 pub fn paths_for_ids(items: &[Item], ids: &[u64]) -> Vec<PathBuf> {
+    let ids: std::collections::HashSet<_> = ids.iter().copied().collect();
     items
         .iter()
         .filter(|item| ids.contains(&item.id))
@@ -242,7 +220,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn paths_for_ids_ignores_unknown_and_uses_visible_order() {
         let source = [
@@ -261,7 +238,6 @@ mod tests {
         assert!(text.contains("图片") && text.contains("café"));
         assert!(!text.contains('\r') && text.lines().count() == 2);
     }
-
 
     #[test]
     fn move_before_after_preserves_all_entries_and_relative_order() {
@@ -284,7 +260,6 @@ mod tests {
         apply_move(&mut all, &[1, 2, 3, 4, 5], Direction::Before);
         assert_eq!(item_ids(&all), item_ids(&original));
     }
-
 
     #[test]
     fn every_action_carries_visible_ids_and_the_target_capture() {

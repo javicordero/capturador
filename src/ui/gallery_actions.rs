@@ -1,6 +1,4 @@
 //! Galería: sincronización del estado y acciones desde el panel.
-//!
-//! Movido desde `ui.rs` sin cambios de lógica.
 
 use super::*;
 
@@ -53,16 +51,14 @@ impl State {
                 self.copy_paths(self.batch.selected_paths(&ids));
             }
             gallery::Action::Save(ids) => {
-                let paths = self.batch.selected_paths(&ids);
-                if paths.is_empty() {
-                    return;
+                let mut paths = Vec::new();
+                let mut last = None;
+                for capture in self.batch.selected_entries(&ids) {
+                    paths.push(capture.path.clone());
+                    last = Some(capture);
                 }
-                let suggested_name = self
-                    .batch
-                    .entries()
-                    .filter(|capture| ids.contains(&capture.id))
-                    .last()
-                    .and_then(|capture| self.suggested_name(capture));
+                let Some(last) = last else { return };
+                let suggested_name = self.suggested_name(last);
                 self.save_paths(paths, suggested_name, tx);
             }
             gallery::Action::Pin(id) => {

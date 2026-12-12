@@ -91,11 +91,15 @@ impl Batch {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    pub fn selected_paths(&self, selected: &[u64]) -> Vec<PathBuf> {
+    pub fn selected_entries(&self, selected: &[u64]) -> impl Iterator<Item = &Capture> {
         let selected: std::collections::HashSet<_> = selected.iter().copied().collect();
         self.items
             .iter()
-            .filter(|item| selected.contains(&item.id))
+            .filter(move |item| selected.contains(&item.id))
+    }
+
+    pub fn selected_paths(&self, selected: &[u64]) -> Vec<PathBuf> {
+        self.selected_entries(selected)
             .map(|item| item.path.clone())
             .collect()
     }
@@ -103,27 +107,8 @@ impl Batch {
     /// Move each selected block by one position, without changing selected or
     /// unselected relative order. No capture is copied, removed or re-encoded.
     pub fn move_selection(&mut self, selected: &[u64], earlier: bool) -> bool {
-        let selected: std::collections::HashSet<_> = selected.iter().copied().collect();
-        let mut moved = false;
-        if earlier {
-            for index in 1..self.items.len() {
-                if selected.contains(&self.items[index].id)
-                    && !selected.contains(&self.items[index - 1].id)
-                {
-                    self.items.swap(index - 1, index);
-                    moved = true;
-                }
-            }
-        } else {
-            for index in (1..self.items.len()).rev() {
-                if selected.contains(&self.items[index - 1].id)
-                    && !selected.contains(&self.items[index].id)
-                {
-                    self.items.swap(index - 1, index);
-                    moved = true;
-                }
-            }
-        }
+        let moved =
+            crate::selection_order::move_blocks(&mut self.items, selected, earlier, |item| item.id);
         if moved {
             self.touch();
         }

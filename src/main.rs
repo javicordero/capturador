@@ -3,6 +3,8 @@
 
 #[cfg(any(windows, target_os = "linux", test))]
 mod batch;
+#[cfg(any(windows, target_os = "linux", test))]
+mod selection_order;
 // Serialización del portapapeles por SO: Win32 en `windows` y MIME en `linux`.
 #[cfg(any(windows, target_os = "linux"))]
 #[allow(unsafe_code)]
