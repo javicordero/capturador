@@ -4,8 +4,6 @@
 //! RAII (se libera también en pánico o error) y aplica su resultado solo si el
 //! ticket con el que arrancó sigue vigente (última petición gana).
 
-use std::cell::RefCell;
-
 use super::*;
 
 /// Ticket de una lectura de la lista del historial: el resultado solo se
@@ -15,24 +13,6 @@ use super::*;
 struct ListTicket {
     query: String,
     filter: HistoryFilter,
-}
-
-thread_local! {
-    /// Último refresco de la lista pedido mientras `busy` estaba ocupado.
-    ///
-    /// `State` no puede crecer en esta tanda (`ui.rs` es de otro worker), así
-    /// que el pendiente vive aquí: hay un panel por hilo de UI y cada prueba
-    /// corre en su propio hilo. Se consume una sola vez y siempre gana la
-    /// petición más reciente (coalescido).
-    static PENDING_REFRESH: RefCell<Option<ListTicket>> = const { RefCell::new(None) };
-}
-
-fn request_pending_refresh(ticket: ListTicket) {
-    PENDING_REFRESH.with(|pending| *pending.borrow_mut() = Some(ticket));
-}
-
-fn take_pending_refresh() -> Option<ListTicket> {
-    PENDING_REFRESH.with(|pending| pending.borrow_mut().take())
 }
 
 /// Ticket de una vista previa de limpieza: selección y retención con las que se
@@ -70,21 +50,19 @@ impl State {
         if self.busy {
             // No se descarta: se reintenta al terminar la operación en curso
             // (coalescido, la última petición gana).
-            request_pending_refresh(self.history_list_ticket());
+            self.history_refresh_pending = true;
             return;
         }
         // Esta lectura atiende el pendiente que hubiera.
-        take_pending_refresh();
+        self.history_refresh_pending = false;
         let Some(panel) = self.handle.clone() else {
             return;
         };
         let history = self.history.clone();
         let ticket = self.history_list_ticket();
-        let query = ticket.query.clone();
-        let filter = ticket.filter;
-        let narrowed = !query.is_empty() || filter.is_active();
+        let narrowed = !ticket.query.is_empty() || ticket.filter.is_active();
         let Some(op) = self.begin_op() else {
-            request_pending_refresh(ticket);
+            self.history_refresh_pending = true;
             return;
         };
         self.history_notice =
@@ -104,18 +82,18 @@ impl State {
                     guard
                         .as_ref()
                         .expect("abierto arriba")
-                        .search(&query, &filter)
+                        .search(&ticket.query, &ticket.filter)
                         .map_err(|e| e.to_string())
                 })();
                 panel.update(move |s, _| {
-                    s.finish_op(op);
-                    if s.apply_history_list(&ticket, narrowed, result) {
-                        s.sync_settings_status();
-                    } else {
-                        // Llegó tarde: gana la última petición.
-                        s.refresh_history();
-                    }
-                    s.retry_pending_history_refresh();
+                    s.finish_then(op, |s| {
+                        if s.apply_history_list(&ticket, narrowed, result) {
+                            s.sync_settings_status();
+                        } else {
+                            // Llegó tarde: gana la última petición.
+                            s.refresh_history();
+                        }
+                    });
                 });
             });
         if let Err(error) = worker {
@@ -129,8 +107,8 @@ impl State {
     }
     /// Atiende el último refresco que quedó pendiente mientras `busy` estaba
     /// ocupado. Coalescido: varias peticiones se reducen a la más reciente.
-    pub fn retry_pending_history_refresh(&mut self) {
-        if take_pending_refresh().is_some() {
+    pub(super) fn retry_pending_history_refresh(&mut self) {
+        if !self.busy && self.history_refresh_pending {
             self.refresh_history();
         }
     }
@@ -149,7 +127,7 @@ impl State {
         narrowed: bool,
         result: Result<Vec<HistoryEntry>, String>,
     ) -> bool {
-        if self.history_list_ticket() != *ticket {
+        if self.history_edit.text.trim() != ticket.query || self.history_filter != ticket.filter {
             return false;
         }
         match result {
@@ -318,41 +296,41 @@ impl State {
                     Ok((captures, summary.failed.len() + import_failed))
                 })();
                 panel.update(move |s, _| {
-                    s.finish_op(op);
-                    match result {
-                        Ok((captures, failed)) => {
-                            let mut adopted = 0;
-                            for capture in captures {
-                                if s.batch.adopt(capture, true) {
-                                    adopted += 1;
+                    s.finish_then(op, |s| {
+                        match result {
+                            Ok((captures, failed)) => {
+                                let mut adopted = 0;
+                                for capture in captures {
+                                    if s.batch.adopt(capture, true) {
+                                        adopted += 1;
+                                    }
+                                }
+                                s.sync_hud();
+                                s.sync_gallery();
+                                s.history_notice = if failed == 0 {
+                                    crate::i18n::trf(
+                                        s.preferences.language,
+                                        "message.history_adopted",
+                                        &[("adopted", &adopted.to_string())],
+                                    )
+                                } else {
+                                    crate::i18n::trf(
+                                        s.preferences.language,
+                                        "message.history_adopted_partial",
+                                        &[
+                                            ("adopted", &adopted.to_string()),
+                                            ("failed", &failed.to_string()),
+                                        ],
+                                    )
+                                };
+                                if adopted > 0 {
+                                    s.publish(crate::clipboard::sequence());
                                 }
                             }
-                            s.sync_hud();
-                            s.sync_gallery();
-                            s.history_notice = if failed == 0 {
-                                crate::i18n::trf(
-                                    s.preferences.language,
-                                    "message.history_adopted",
-                                    &[("adopted", &adopted.to_string())],
-                                )
-                            } else {
-                                crate::i18n::trf(
-                                    s.preferences.language,
-                                    "message.history_adopted_partial",
-                                    &[
-                                        ("adopted", &adopted.to_string()),
-                                        ("failed", &failed.to_string()),
-                                    ],
-                                )
-                            };
-                            if adopted > 0 {
-                                s.publish(crate::clipboard::sequence());
-                            }
+                            Err(error) => s.history_notice = format!("Historial: {error}"),
                         }
-                        Err(error) => s.history_notice = format!("Historial: {error}"),
-                    }
-                    s.sync_settings_status();
-                    s.retry_pending_history_refresh();
+                        s.sync_settings_status();
+                    });
                 });
             });
         if let Err(error) = worker {
@@ -407,14 +385,14 @@ impl State {
                     Ok((preview, count, bytes, protected))
                 })();
                 panel.update(move |s, _| {
-                    s.finish_op(op);
-                    if s.apply_history_preview(&ticket, result) {
-                        s.sync_settings_status();
-                    } else {
-                        // La selección o la retención cambiaron: se recalcula.
-                        s.preview_history_delete();
-                    }
-                    s.retry_pending_history_refresh();
+                    s.finish_then(op, |s| {
+                        if s.apply_history_preview(&ticket, result) {
+                            s.sync_settings_status();
+                        } else {
+                            // La selección o la retención cambiaron: se recalcula.
+                            s.preview_history_delete();
+                        }
+                    });
                 });
             });
         if let Err(error) = worker {
@@ -515,17 +493,17 @@ impl State {
                     ))
                 })();
                 panel.update(move |s, _| {
-                    s.finish_op(op);
-                    match result {
-                        Ok((summary, entries)) => {
-                            s.history_notice = summary;
-                            s.history_entries = entries;
-                            s.history_selected.clear();
+                    s.finish_then(op, |s| {
+                        match result {
+                            Ok((summary, entries)) => {
+                                s.history_notice = summary;
+                                s.history_entries = entries;
+                                s.history_selected.clear();
+                            }
+                            Err(error) => s.history_notice = format!("Historial: {error}"),
                         }
-                        Err(error) => s.history_notice = format!("Historial: {error}"),
-                    }
-                    s.sync_settings_status();
-                    s.retry_pending_history_refresh();
+                        s.sync_settings_status();
+                    });
                 });
             });
         if let Err(error) = worker {
@@ -631,24 +609,34 @@ mod tests {
     /// varias peticiones se reducen a la última y se consume al reintentar.
     #[test]
     fn pending_refresh_is_coalesced_and_retried_when_busy_ends() {
-        take_pending_refresh();
         let mut state = State::default();
-        let op = state.begin_op().expect("libre");
+        let op = state.begin_op().unwrap();
         state.history_edit.text = "uno".into();
         state.refresh_history();
         state.history_edit.text = "dos".into();
         state.refresh_history();
-        let pending = take_pending_refresh().expect("no se descartó");
-        assert_eq!(pending.query, "dos", "gana la última petición");
 
-        // Mientras siga ocupado, el reintento conserva la petición.
-        request_pending_refresh(pending);
-        state.retry_pending_history_refresh();
-        assert!(take_pending_refresh().is_some(), "busy la conserva");
+        let mut other = State::default();
+        other.refresh_history();
+        assert!(state.history_refresh_pending);
+        assert_eq!(state.history_list_ticket().query, "dos");
 
-        // Al liberar la operación, el reintento la consume una sola vez.
-        state.finish_op(op);
-        state.retry_pending_history_refresh();
-        assert!(take_pending_refresh().is_none(), "se atiende una vez");
+        let mut next = None;
+        state.finish_then(op, |s| next = s.begin_op());
+        assert!(
+            state.history_refresh_pending,
+            "la continuación tiene prioridad"
+        );
+        state.finish_op(next.unwrap());
+        assert!(!state.history_refresh_pending);
+    }
+
+    #[test]
+    fn capture_failure_drains_pending_history() {
+        let mut state = State::default();
+        state.busy = true;
+        state.refresh_history();
+        state.end_capture_without_worker(None);
+        assert!(!state.history_refresh_pending);
     }
 }

@@ -128,6 +128,7 @@ impl State {
     /// auto-hide until another capture is attempted (REV-01).
     pub(super) fn end_capture_without_worker(&mut self, message: Option<String>) {
         self.busy = false;
+        self.retry_pending_history_refresh();
         if let Some(message) = message {
             self.message = message;
         }
@@ -332,6 +333,7 @@ impl State {
                                 )
                             }
                         }
+                        s.retry_pending_history_refresh();
                     }),
                     Err(_) => handle.update(move |s, _| {
                         let current =
@@ -349,6 +351,7 @@ impl State {
                         }
                         s.capture_run = None;
                         s.busy = false;
+                        s.retry_pending_history_refresh();
                         s.apply_panel(crate::panel_state::Event::CaptureFinished);
                         s.message =
                             crate::i18n::tr(s.preferences.language, "message.selector_failed")

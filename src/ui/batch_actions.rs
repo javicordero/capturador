@@ -191,6 +191,7 @@ impl State {
             });
         if let Err(error) = worker {
             self.busy = false;
+            self.retry_pending_history_refresh();
             self.message = crate::i18n::trf(
                 self.preferences.language,
                 "message.combine_failed",
@@ -232,6 +233,7 @@ impl State {
             return;
         }
         self.busy = false;
+        self.retry_pending_history_refresh();
         if !self.batch.combine_is_current(ticket) {
             self.discard_combine_outcome(outcome);
             return;

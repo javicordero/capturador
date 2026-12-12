@@ -84,10 +84,10 @@ use settings_bridge::apply_settings_action;
 pub struct State {
     pub batch: Batch,
     pub busy: bool,
-    /// Operaciones vivas que derivan `busy` (ver [`State::begin_op`]). El
-    /// campo `busy` sigue siendo la fuente autoritativa que leen los demás
-    /// módulos; este registro solo permite que cada guard libere la suya.
-    busy_ops: BTreeSet<u64>,
+    /// La exclusión admite un único propietario. Un token tardío no puede
+    /// liberar una operación que ya lo sustituyó.
+    busy_op: Option<u64>,
+    history_refresh_pending: bool,
     next_busy_op: u64,
     pub message: String,
     pub preferences: Preferences,
@@ -205,12 +205,9 @@ impl State {
         if self.busy {
             return None;
         }
-        // `busy` manda: un token viejo (p. ej. tras un `busy = false` directo
-        // de otro módulo) ya no representa ninguna operación viva.
-        self.busy_ops.clear();
         let id = self.next_busy_op;
         self.next_busy_op = self.next_busy_op.wrapping_add(1);
-        self.busy_ops.insert(id);
+        self.busy_op = Some(id);
         self.busy = true;
         let handle = self.handle.clone();
         Some(BusyOp::new(id, move || {
@@ -219,20 +216,29 @@ impl State {
             }
         }))
     }
-    /// Libera la operación `id`; solo apaga `busy` si era la última viva.
-    ///
-    /// Un token tardío (de una operación ya reemplazada) no toca nada, así no
-    /// puede liberar una operación posterior.
-    pub fn end_op(&mut self, id: u64) {
-        if self.busy_ops.remove(&id) && self.busy_ops.is_empty() {
+    fn end_op(&mut self, id: u64) {
+        if self.busy_op == Some(id) {
+            self.busy_op = None;
             self.busy = false;
+            self.retry_pending_history_refresh();
         }
     }
-    /// Cierra el token en el hilo de UI sin reencolar una actualización.
-    pub fn finish_op(&mut self, mut op: BusyOp) {
-        let id = op.id();
+
+    /// Al encadenar operaciones, la continuación tiene prioridad sobre
+    /// cualquier lectura de historial pendiente (p. ej. publicar un lote).
+    fn finish_then(&mut self, mut op: BusyOp, next: impl FnOnce(&mut Self)) {
         op.disarm();
-        self.end_op(id);
+        if self.busy_op != Some(op.id()) {
+            return;
+        }
+        self.busy_op = None;
+        self.busy = false;
+        next(self);
+        self.retry_pending_history_refresh();
+    }
+
+    pub fn finish_op(&mut self, op: BusyOp) {
+        self.finish_then(op, |_| {});
     }
 }
 
