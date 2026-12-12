@@ -211,13 +211,88 @@ impl Drop for Dib {
     }
 }
 
+/// Area slack kept before the paint buffer shrinks: the bitmap is reused while
+/// it retains at most this many times the requested region, so a drag that
+/// grows gradually does not reallocate on every `WM_PAINT`.
+const PAINT_SHRINK_SLACK: usize = 4;
+
+/// Growth factor per dimension when (re)allocating. A 2×2 region reserves 4×
+/// the area, exactly the shrink slack, so a stable or slowly growing dirty
+/// region keeps reusing the same bitmap.
+const PAINT_GROW_FACTOR: i32 = 2;
+
+/// What [`PaintBuffer::ensure`] should do with the current bitmap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaintBufferPlan {
+    /// The current bitmap covers the region and stays within budget.
+    Reuse,
+    /// (Re)create a bitmap of exactly this size.
+    Allocate { width: i32, height: i32 },
+    /// The region cannot be buffered within the budget: paint directly.
+    TooLarge,
+}
+
+/// Pure sizing policy of [`PaintBuffer`].
+///
+/// `current` is the live bitmap size (`None` when empty) and `max_bytes` the
+/// aggregate budget left for this buffer (see `overlay_paint_budget`). The
+/// buffer never exceeds `max_bytes` (`TooLarge` degrades to direct painting,
+/// which produces the same pixels), grows with [`PAINT_GROW_FACTOR`] slack when
+/// the budget allows, and is reused while it covers the request and retains at
+/// most [`PAINT_SHRINK_SLACK`] times the requested bytes.
+pub(crate) fn plan_paint_buffer(
+    current: Option<(i32, i32)>,
+    width: i32,
+    height: i32,
+    max_bytes: usize,
+) -> PaintBufferPlan {
+    if width <= 0 || height <= 0 {
+        return PaintBufferPlan::TooLarge;
+    }
+    let Some(needed) = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+    else {
+        return PaintBufferPlan::TooLarge;
+    };
+    if needed > max_bytes {
+        return PaintBufferPlan::TooLarge;
+    }
+    if let Some((current_w, current_h)) = current {
+        let current_bytes = (current_w as usize)
+            .checked_mul(current_h as usize)
+            .and_then(|n| n.checked_mul(4));
+        let covers = current_w >= width && current_h >= height;
+        let within_budget = current_bytes
+            .is_some_and(|b| b <= max_bytes && b <= needed.saturating_mul(PAINT_SHRINK_SLACK));
+        if covers && within_budget {
+            return PaintBufferPlan::Reuse;
+        }
+    }
+    let grown_w = width.saturating_mul(PAINT_GROW_FACTOR);
+    let grown_h = height.saturating_mul(PAINT_GROW_FACTOR);
+    let grown_bytes = (grown_w as usize)
+        .checked_mul(grown_h as usize)
+        .and_then(|n| n.checked_mul(4));
+    if grown_bytes.is_some_and(|b| b <= max_bytes) {
+        return PaintBufferPlan::Allocate {
+            width: grown_w,
+            height: grown_h,
+        };
+    }
+    PaintBufferPlan::Allocate { width, height }
+}
+
 /// Offscreen paint target reused across `WM_PAINT`s.
 ///
 /// A paint composes the whole dirty region here and blits it to the window in
 /// one operation. Painting straight to the window DC lets DWM compose
 /// intermediate GDI steps (dimmed frame without the selection, border without
-/// the label), which is the flicker seen while the mouse moves. The buffer only
-/// ever grows to the largest dirty region, not necessarily the full desktop.
+/// the label), which is the flicker seen while the mouse moves. The buffer is
+/// sized to the dirty region with slack (see [`plan_paint_buffer`]), shrinks
+/// when the region gets much smaller, is capped by the aggregate budget, and
+/// can be released between phases (`release`) instead of retaining a full frame
+/// for the whole modal loop.
 pub(crate) struct PaintBuffer {
     dc: HDC,
     bitmap: HBITMAP,
@@ -237,12 +312,26 @@ impl PaintBuffer {
         }
     }
 
-    /// Returns a DC with a bitmap of at least `width × height`, growing (never
-    /// shrinking) the buffer. `None` means "fall back to direct painting".
-    pub(crate) unsafe fn ensure(&mut self, width: i32, height: i32) -> Option<HDC> {
-        if width <= 0 || height <= 0 {
-            return None;
-        }
+    /// Returns a DC with a bitmap covering `width × height` within
+    /// `max_bytes`, growing with slack and shrinking when the region is much
+    /// smaller than the retained bitmap. `None` means "fall back to direct
+    /// painting" (region over budget or GDI failure); pixels are identical.
+    pub(crate) unsafe fn ensure(
+        &mut self,
+        width: i32,
+        height: i32,
+        max_bytes: usize,
+    ) -> Option<HDC> {
+        let current = if self.bitmap.is_null() {
+            None
+        } else {
+            Some((self.width, self.height))
+        };
+        let (width, height) = match plan_paint_buffer(current, width, height, max_bytes) {
+            PaintBufferPlan::Reuse => return Some(self.dc),
+            PaintBufferPlan::TooLarge => return None,
+            PaintBufferPlan::Allocate { width, height } => (width, height),
+        };
         // SAFETY: `dc` is either null or our own memory DC; no aliasing.
         unsafe {
             if self.dc.is_null() {
@@ -251,9 +340,6 @@ impl PaintBuffer {
                     return None;
                 }
                 self.dc = dc;
-            }
-            if !self.bitmap.is_null() && self.width >= width && self.height >= height {
-                return Some(self.dc);
             }
 
             let info = bitmap_info(width, -height); // negative = top-down
@@ -284,23 +370,43 @@ impl PaintBuffer {
             Some(self.dc)
         }
     }
+
+    /// Frees the bitmap bytes while keeping the memory DC for later reuse.
+    ///
+    /// The overlay calls this once the first full-frame paints are done: the
+    /// modal loop only repaints small dirty regions, so retaining a full frame
+    /// for the whole selection would be pure waste.
+    pub(crate) fn release(&mut self) {
+        // SAFETY: handles came from `ensure`; restore the original object
+        // before deleting ours; nulls are skipped.
+        unsafe {
+            if !self.dc.is_null() && !self.previous.is_null() {
+                SelectObject(self.dc, self.previous);
+            }
+            if !self.bitmap.is_null() {
+                DeleteObject(self.bitmap);
+            }
+        }
+        self.previous = null_mut();
+        self.bitmap = null_mut();
+        self.width = 0;
+        self.height = 0;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn size(&self) -> (i32, i32) {
+        (self.width, self.height)
+    }
 }
 
 impl Drop for PaintBuffer {
     fn drop(&mut self) {
-        // SAFETY: handles came from successful creation in `ensure`; restore the
-        // original bitmap before deleting ours, then the DC. Nulls are skipped.
+        self.release();
+        // SAFETY: `dc` came from `CreateCompatibleDC` in `ensure`; after
+        // `release` no bitmap of ours is selected; null is skipped.
         unsafe {
             if !self.dc.is_null() {
-                if !self.previous.is_null() {
-                    SelectObject(self.dc, self.previous);
-                }
-                if !self.bitmap.is_null() {
-                    DeleteObject(self.bitmap);
-                }
                 DeleteDC(self.dc);
-            } else if !self.bitmap.is_null() {
-                DeleteObject(self.bitmap);
             }
         }
     }
@@ -388,6 +494,79 @@ mod tests {
         );
     }
 
+    #[test]
+    fn paint_buffer_plan_grows_with_slack_shrinks_and_respects_budget() {
+        use PaintBufferPlan::{Allocate, Reuse, TooLarge};
+        let big = usize::MAX;
+        // Empty: allocate with 2x slack per dimension (4x area).
+        assert_eq!(
+            plan_paint_buffer(None, 100, 50, big),
+            Allocate {
+                width: 200,
+                height: 100
+            }
+        );
+        // Covers and retains exactly 4x the request: reuse (slack boundary).
+        assert_eq!(plan_paint_buffer(Some((200, 100)), 100, 50, big), Reuse);
+        // Much smaller request: shrink instead of retaining the old bitmap.
+        assert_eq!(
+            plan_paint_buffer(Some((200, 100)), 50, 25, big),
+            Allocate {
+                width: 100,
+                height: 50
+            }
+        );
+        // Does not cover: grow.
+        assert_eq!(
+            plan_paint_buffer(Some((200, 100)), 300, 10, big),
+            Allocate {
+                width: 600,
+                height: 20
+            }
+        );
+        // A covering bitmap over the aggregate budget is never reused.
+        assert_eq!(
+            plan_paint_buffer(Some((200, 100)), 100, 50, 60_000),
+            Allocate {
+                width: 100,
+                height: 50
+            }
+        );
+        // Region over budget: direct painting.
+        assert_eq!(plan_paint_buffer(None, 100, 151, 60_000), TooLarge);
+        // Invalid or absurd extents never allocate with a real budget.
+        assert_eq!(plan_paint_buffer(None, 0, 10, big), TooLarge);
+        assert_eq!(plan_paint_buffer(None, -1, 10, big), TooLarge);
+        let real = 128 * 1024 * 1024;
+        assert_eq!(plan_paint_buffer(None, i32::MAX, i32::MAX, real), TooLarge);
+        assert_eq!(plan_paint_buffer(None, 100_000, 100_000, real), TooLarge);
+    }
+
+    #[test]
+    fn paint_buffer_release_and_shrink_keep_gdi_handles_balanced() {
+        let mut buffer = PaintBuffer::empty();
+        // SAFETY: fresh buffer with no aliases; positive extents; no budget.
+        assert!(unsafe { buffer.ensure(8, 8, usize::MAX) }.is_some());
+        assert_eq!(buffer.size(), (16, 16)); // 2x slack per dimension
+        // SAFETY: same buffer; a much smaller region must shrink the bitmap.
+        assert!(unsafe { buffer.ensure(2, 2, usize::MAX) }.is_some());
+        assert_eq!(buffer.size(), (4, 4));
+        // Covers and within 4x: reused, size unchanged.
+        // SAFETY: same buffer; 3x3 fits in the 4x4 bitmap.
+        assert!(unsafe { buffer.ensure(3, 3, usize::MAX) }.is_some());
+        assert_eq!(buffer.size(), (4, 4));
+        // Over budget: direct painting, existing bitmap untouched.
+        // SAFETY: same buffer; 100x100 does not fit in the tiny budget.
+        assert!(unsafe { buffer.ensure(100, 100, 1_000) }.is_none());
+        assert_eq!(buffer.size(), (4, 4));
+        buffer.release();
+        assert_eq!(buffer.size(), (0, 0));
+        // The retained memory DC is reusable after release.
+        // SAFETY: same buffer; positive extents; no budget.
+        assert!(unsafe { buffer.ensure(5, 5, usize::MAX) }.is_some());
+        assert_eq!(buffer.size(), (10, 10));
+    }
+
     fn measure_gdi_owners() {
         // Warm-up: the first GDI use of the process may create one-time
         // bookkeeping objects. Measure the delta after that.
@@ -398,7 +577,7 @@ mod tests {
             let brush = GdiObject::new(unsafe { CreateSolidBrush(0) });
             let mut buffer = PaintBuffer::empty();
             // SAFETY: fresh buffer with no aliases; positive extents.
-            assert!(unsafe { buffer.ensure(8, 8) }.is_some());
+            assert!(unsafe { buffer.ensure(8, 8, usize::MAX) }.is_some());
             drop((dib, brush, buffer));
         }
         let baseline = gdi_objects();
@@ -410,7 +589,7 @@ mod tests {
             drop(brush);
             let mut buffer = PaintBuffer::empty();
             // SAFETY: fresh buffer with no aliases; positive extents.
-            assert!(unsafe { buffer.ensure(8, 8) }.is_some());
+            assert!(unsafe { buffer.ensure(8, 8, usize::MAX) }.is_some());
             drop(buffer);
         }
         let after = gdi_objects();

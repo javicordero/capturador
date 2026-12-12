@@ -146,16 +146,17 @@
 //! Physical px; no DIPs. No i16. Caller restores. `origin + rect`. Caller
 //! recovery / focus; `SetForegroundWindow` may be denied; no tricks.
 //! Exactly two full-frame BGRX DIBs (`original` + `dimmed`), each `w*h*4`;
-//! dim and holes are in place; the only other buffers we own are the reusable
-//! paint back buffer (at most one full frame, see “Incremental painting”) and
-//! the cropped RGBA output (at most `w*h*4`, selection only). `MAX_SNAPSHOT_BYTES`
-//! (128 MiB) caps *each* snapshot / DIB, **not** the aggregate. Real aggregate
-//! peak, worst case (full-screen selection with both DIBs at the cap):
-//! original DIB <=128 MiB + dimmed DIB <=128 MiB + paint buffer <=128 MiB +
-//! output RGBA <=128 MiB + the DWM redirection surface the compositor keeps for
-//! this topmost popup (~`w*h*4`, <=128 MiB, outside our accounting) =
-//! ~640 MiB = ~`5*w*h*4`, not the `2*w*h*4` the two DIBs alone suggest. No
-//! full-frame RGBA/BGRA `Vec`.
+//! dim and holes are in place. `MAX_SNAPSHOT_BYTES` (128 MiB) caps *each*
+//! snapshot / DIB and `MAX_OVERLAY_BYTES` (384 MiB) caps the aggregate of what
+//! we own at once: the two DIBs plus either the paint back buffer or the
+//! cropped RGBA output (at most `w*h*4`, selection only). The back buffer only
+//! gets the remaining budget, is capped to one frame, grows/shrinks with the
+//! dirty region and is freed after the first full-frame paints; over budget
+//! the overlay paints directly (same pixels, no double buffer). The DWM
+//! redirection surface the compositor keeps for this topmost popup (~`w*h*4`,
+//! outside our accounting) is the only piece not capped: worst case
+//! `MAX_OVERLAY_BYTES` + ~128 MiB at 8K, not the unbounded `5*w*h*4` the
+//! buffers alone suggest. No full-frame RGBA/BGRA `Vec`.
 //! `GDI`, `BitBlt`, `i32::MAX`, `usize`, `u32`, memory checked; output `u32`.
 //!
 //! ## Estructura del subsistema
@@ -211,7 +212,7 @@ mod mock;
 pub use mock::{capture, diag_mark_external, select_region};
 
 pub(crate) use geometry::*;
-pub(crate) use limits::check_snapshot_size;
+pub(crate) use limits::{check_snapshot_size, overlay_paint_budget};
 pub(crate) use pixels::*;
 
 // La parte Win32 que aún vive en esta fachada se compila solo en Windows; en

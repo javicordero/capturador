@@ -38,7 +38,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use super::super::{
     Outcome, PointI, RectI, Region, capture_virtual_desktop, check_snapshot_size, cursor_pos,
     darken_dib_bits, dimension_label, drag_outcome, ensure_per_monitor_v2, monitor_rects,
-    mousemove_invalidation, os_error, region_from_outcome, rgb, selection_rect_client, wide,
+    mousemove_invalidation, os_error, overlay_paint_budget, region_from_outcome, rgb,
+    selection_rect_client, wide,
 };
 use super::gdi::{BorrowedGdiObj, BorrowedHdc, Dib, GDI_ERROR_SENTINEL, GdiObject, PaintBuffer};
 
@@ -718,9 +719,13 @@ unsafe fn paint(hdc: HDC, ctx_ptr: *mut OverlayState, dirty: RectI) -> bool {
     }
     let width = dirty.width();
     let height = dirty.height();
-    // SAFETY: `ctx_ptr` valid for the whole paint; `ensure` only touches our
-    // own GDI handles and holds no borrow across a callback.
-    let back_dc = unsafe { (*ctx_ptr).buffer.ensure(width, height) };
+    // Aggregate budget: the two full-frame DIBs are already alive, so the back
+    // buffer only gets what is left (never more than one frame).
+    // SAFETY: `ctx_ptr` valid for the whole paint; reading the frame size is a
+    // plain read and `ensure` only touches our own GDI handles, holding no
+    // borrow across a callback.
+    let budget = unsafe { overlay_paint_budget((*ctx_ptr).width, (*ctx_ptr).height) };
+    let back_dc = unsafe { (*ctx_ptr).buffer.ensure(width, height, budget) };
     let Some(back_dc) = back_dc else {
         return unsafe { paint_dirty(hdc, ctx_ptr, dirty) };
     };
@@ -1511,6 +1516,14 @@ fn run_overlay(
 
     unsafe { InvalidateRect(hwnd, null(), 0) };
     unsafe { UpdateWindow(hwnd) }; // may reenter; no ctx refs held
+    // The first full-frame paints are done. The modal loop only repaints the
+    // small dirty regions of the selection, so keeping a full-frame back buffer
+    // for the whole selection would be pure retention: free it now and let
+    // `ensure` recreate a small one (with slack) on the next paint.
+    // SAFETY: `ctx_ptr` is valid, no paint is in progress after the
+    // synchronous `UpdateWindow` returned, and `release` only touches our own
+    // GDI handles.
+    unsafe { (*ctx_ptr).buffer.release() };
     if let Some(d) = diag.as_mut() {
         d.mark("t_update");
         d.mark("t_loop");
@@ -1610,6 +1623,11 @@ fn run_overlay(
     if let Some(e) = hard_error {
         return Err(e);
     }
+
+    // Painting is over: free the frozen dimmed frame before cropping so the
+    // output RGBA does not coexist with it (peak at crop drops from 3 to 2
+    // frames). `region_from_outcome` only reads the original DIB.
+    drop(dimmed_dib);
 
     let result = region_from_outcome(outcome, &original_dib);
     if let Some(d) = diag.as_mut() {
