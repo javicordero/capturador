@@ -46,6 +46,65 @@ fn panel_renders_primary_action_and_window_icons_in_both_themes() {
     }
 }
 
+/// Firma visual del panel: ruta y relleno de cada elemento, en orden.
+/// Sin fuentes ni medidas: dos renders del mismo árbol solo difieren por la
+/// paleta.
+fn fills_of(theme: crate::preferences::Theme, system_dark: bool) -> Vec<(String, rune::Color)> {
+    // Sin lote: los ids de captura cambian en cada ejecución y ensuciarían la
+    // comparación con diferencias que no son de tema.
+    let mut state = State::default();
+    state.preferences.theme = theme;
+    let mut runtime = Runtime::new(
+        state,
+        view,
+        (PANEL_SIZE.0, PANEL_SIZE.1),
+        Env {
+            system_dark,
+            scale: 2.0,
+        },
+    );
+    runtime.frame(0.0);
+    runtime
+        .elements()
+        .into_iter()
+        .map(|element| (element.path, element.fill))
+        .collect()
+}
+
+/// Claro y oscuro no pueden volver a colapsar en el mismo dibujo: si la
+/// paleta deja de depender del tema, las capturas de ambos salen idénticas
+/// (el defecto que dejó el set de capturas sin tema claro real).
+#[test]
+fn light_and_dark_panel_paint_differently() {
+    use crate::preferences::Theme;
+    for system_dark in [false, true] {
+        assert_ne!(
+            fills_of(Theme::Dark, system_dark),
+            fills_of(Theme::Light, system_dark),
+            "claro y oscuro pintan igual con system_dark={system_dark}"
+        );
+    }
+}
+
+/// Sistema sigue al valor que ya resolvió Rune (incluido `--theme`) para el
+/// contenido del panel, igual que el tema explícito correspondiente.
+#[test]
+fn system_theme_paints_like_the_matching_explicit_theme() {
+    use crate::preferences::Theme;
+    for system_dark in [false, true] {
+        let explicit = if system_dark {
+            Theme::Dark
+        } else {
+            Theme::Light
+        };
+        assert_eq!(
+            fills_of(Theme::System, system_dark),
+            fills_of(explicit, system_dark),
+            "Sistema no usa la paleta de {explicit:?} con system_dark={system_dark}"
+        );
+    }
+}
+
 #[test]
 fn populated_panel_lists_each_capture_thumbnail_and_selection() {
     let mut state = populated();

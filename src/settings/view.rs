@@ -71,13 +71,14 @@ pub fn resolve_theme(theme: Theme, system_dark: bool) -> ThemeDecision {
     }
 }
 
-/// [`resolve_theme`] con la lectura real del SO en Windows.
+/// [`resolve_theme`] con el valor del sistema que ya resolvió Rune.
 ///
-/// `rune_system_dark` es `Cx::system_dark()` y queda como respaldo: en
-/// pruebas no se lee el registro y `platform::system_theme_dark` devuelve ese
-/// mismo valor, así que las pruebas siguen siendo inyectables.
+/// `rune_system_dark` es `Cx::system_dark()`: incluye el tema del SO y el
+/// override `--theme` de la línea de órdenes, así que es la única fuente de
+/// verdad. Releer el registro por nuestra cuenta descartaría ese override (la
+/// captura headless saldría siempre con el tema del escritorio anfitrión).
 pub fn resolve_theme_for(theme: Theme, rune_system_dark: bool) -> ThemeDecision {
-    resolve_theme(theme, crate::platform::system_theme_dark(rune_system_dark))
+    resolve_theme(theme, rune_system_dark)
 }
 
 // ---------------------------------------------------------------------------
@@ -256,10 +257,10 @@ mod tests {
         }
     }
 
-    /// En pruebas el valor del SO es el inyectado: `system_theme_dark` no
-    /// consulta el registro real.
+    /// `resolve_theme_for` no añade una segunda lectura del SO: el valor de
+    /// Rune (que ya incluye `--theme`) es la única fuente para Sistema.
     #[test]
-    fn resolve_theme_for_stays_injectable_in_tests() {
+    fn resolve_theme_for_uses_rune_value_as_the_only_system_source() {
         for system_dark in [false, true] {
             for theme in Theme::ALL {
                 assert_eq!(

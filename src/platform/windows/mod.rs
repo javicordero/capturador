@@ -42,5 +42,10 @@ pub use panel::*;
 pub use registry::*;
 pub use shell::*;
 pub use sound::*;
+// El tema del SO lo resuelve Rune para el contenido (`Cx::system_dark`, que
+// incluye el override `--theme`); esta lectura directa se conserva como
+// superficie del backend y la referencia la prueba de contrato. No debe usarse
+// para decidir la paleta del contenido: descartaría el override de Rune.
+#[allow(unused_imports)]
 pub use theme::*;
 pub use window::*;
