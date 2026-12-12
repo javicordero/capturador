@@ -146,8 +146,8 @@ VM y capturas visuales de las tarjetas.
 
 ### Panel
 
-- `PANEL_SIZE` es **628×198** y `PANEL_SIZE_EXPANDED` **628×248**; con la banda de
-  Impr Pant la altura es **241** (**291** expandido), es decir +43 pt.
+- `PANEL_SIZE` es **572×176** y `PANEL_SIZE_EXPANDED` **572×208**; con la banda de
+  Impr Pant la altura es **213** (**245** expandido), es decir +37 pt.
 - El aire muerto bajo la línea de estado era el sobrante de una base inflada
   (31 pt). Hoy la ventana deja 1 pt de holgura; las pruebas de `panel_view` y
   `panel_click_diag` están alineadas y una prueba demuestra que sin
@@ -162,7 +162,7 @@ VM y capturas visuales de las tarjetas.
   real y se convierte en no-op si Rune se corrige por su cuenta.
 - **Medición antigua (histórica):** la pasada a 175 % se hizo con el panel de
   660×273 y dio **1155×478 px = 660×273,14 pt** (cliente exacto, 15,1 pt de
-  vacío tras el estado). Con los tamaños actuales (628×198; 241 con banda) no se
+  vacío tras el estado). Con los tamaños actuales (572×176; 213 con banda) no se
   ha repetido la medición en vivo: **sin medir**.
 - Ajustes con marco sigue en 800×640 exacto (medido).
 - HUD (**334×68**) y pin (**440×310**, `pin_runtime::PIN_SIZE`) usan el mismo
@@ -172,19 +172,14 @@ VM y capturas visuales de las tarjetas.
 
 ### Capturas
 
-- Reales en [`docs/capturas/real/`](capturas/README.md): panel
-  vacío/una/lote/selección/modos/claro y Ajustes oscuro/claro, a la escala real
-  del equipo (**175 %**, no 200 %). Tomadas con `CAPTURADOR_DEMO` + `PrintWindow`,
-  sin inyección de entrada, `LOCALAPPDATA` aislado y `preferences.json` real
-  ausente antes y después. **Son de un build anterior** (panel de 660×230,
-  1155×478 px): no reflejan los 628×198/241 actuales y están pendientes de
-  regenerar. Muestran la banda de Recortes porque es el estado real de este
-  Windows.
-- Headless en [`docs/capturas/headless/`](capturas/README.md): también de
-  tamaños anteriores (panel 1320×460/560, Ajustes 1600×1280, HUD 1050×252);
-  pendientes de regenerar con panel 628×198 y HUD 334×68.
-- HUD y pin reales no son capturables con el gancho actual: solo hay evidencia
-  headless.
+- Set vigente en [`docs/capturas/actual/`](capturas/README.md): dos renders
+  deterministas del panel en modo demo, tema oscuro y 2×: `lote` (572×176 pt)
+  y `modos` (572×208 pt). Regenerables con `--snap` y la feature
+  `rune/tooling`; el README de capturas documenta el comando exacto.
+- El set histórico (5 carpetas, 79 PNG de ventanas nativas y headless, con
+  tamaños y estilos anteriores) se retiró el 2026-12-12. Los informes de
+  `docs/swarm/reports/` que las citan son históricos.
+- HUD (334×68), galería, aviso y pin no tienen captura en el set vigente.
 
 ### Pendiente de validación manual (no marcar como hecho)
 
@@ -206,7 +201,7 @@ VM y capturas visuales de las tarjetas.
 8. Auto-ocultado: si el panel nunca recibió foco (`WS_EX_NOACTIVATE`), ¿llega
     la pérdida de foco? Hipótesis sin verificar.
 9. Repetir en vivo las mediciones de tamaño (175 %, DPI mixto, multi-monitor):
-    panel 628×198 (241 con banda) y 628×248 (291 con banda), HUD 334×68,
+    panel 572×176 (213 con banda) y 572×208 (245 con banda), HUD 334×68,
     galería 560×266 y aviso 364 de ancho. Hoy son constantes de
     código y pruebas headless, no medidas de pantalla.
 10. **Pendiente futuro, sin código: botón «Buscar actualización».**
@@ -244,8 +239,8 @@ pantalla.
 | Panel | contraste WCAG corregido; los pares que no pueden llegar a 4.5 se resuelven por contrato | `THEME-CONTRAST-01` | cerrado; medición en pantalla pendiente |
 | Ajustes | interruptores con estado accesible (`checked`) y botones deshabilitados con rol/etiqueta | `SET-TEMPLATE-01` | cerrado + pruebas |
 
-Tamaños vigentes (constantes del árbol): panel **628×198**, expandido
-**628×248**, banda Impr Pant +43 → **241/291**; HUD **334×68**; galería
+Tamaños vigentes (constantes del árbol): panel **572×176**, expandido
+**572×208**, banda Impr Pant +37 → **213/245**; HUD **334×68**; galería
 **560×266**; aviso **364** de ancho.
 
 ## Estado de ejecución (2026-12-08, tras el enjambre W2; cifras históricas)
