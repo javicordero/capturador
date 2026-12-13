@@ -223,7 +223,7 @@ no acabar en una ubicación protegida o compartida.
 
 ### Qué escribe exactamente y qué no
 
-El instalador no tiene sección `[UninstallDelete]`. Escribe estos valores:
+La sección `[UninstallDelete]` solo limpia archivos del actualizador. Escribe estos valores:
 
 | Ubicación | Contenido | Al desinstalar |
 |---|---|---|
@@ -418,7 +418,7 @@ compilación:
   `PrintScreenKeyForSnippingEnabled=0` y del respaldo está en `[Code]`, para
   que la decisión (tarea, directiva, respaldo y cambio activo) se evalúe en un
   único sitio. Inno crea su entrada ARP documentada.
-- **`[UninstallDelete]`**: **ausente**. No se borran archivos ajenos ni datos de
+- **`[UninstallDelete]`**: solo los nombres conocidos de `.capturador-updates` y el directorio si queda vacío. No se borran archivos ajenos ni datos de
   usuario.
 - **`[Code]`**: `ShouldSkipPage` oculta la explicación si se desmarca la
   tarea. `TakePrintScreen` (en `ssInstall`) migra la clave antigua
@@ -508,7 +508,7 @@ necesita red al firmar; la instalación sigue siendo offline.
 - **Impr Pant:** depende del interruptor de Windows, de que no haya otra app
   reteniendo la tecla y de que una directiva de equipo no lo impida. El
   instalador no puede verificarlo ni anunciar éxito.
-- **Sin autoactualización** ni comprobación de red.
+- El instalador no usa la red. La aplicación distribuida con canal firmado sí puede [buscar y preparar versiones](actualizaciones.md).
 - **Inno Setup 6.3+** es necesario para `x64compatible`; con 6.2 el script no
   compila.
 - **Policy/AV:** si `%LOCALAPPDATA%\Programs` está bloqueado por política o el

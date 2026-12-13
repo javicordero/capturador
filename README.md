@@ -149,6 +149,8 @@ If Windows keeps `Print Screen` for Snipping Tool, Capturador can take the key o
 
 ## Privacy and documentation
 
+Signed desktop builds can check GitHub for updates and download them in the background. Use **Settings → General** to disable automatic checks or install on quit. The published RC1 and ordinary source builds do not check for updates.
+
 Capturador works offline, without accounts or telemetry. History and preferences stay on your computer. Temporary clipboard PNGs are not removed automatically.
 
 [Settings](docs/ajustes.md) · [Demo screenshots](docs/capturas/README.md) · [Testing](docs/pruebas.md) · [Windows installer](docs/instalador.md) · [Linux packages](packaging/linux/README.md) · [Architecture](docs/fase-1.md) · [MIT license](LICENSE) · [Third-party licenses](packaging/TERCEROS.txt)

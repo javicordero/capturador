@@ -332,7 +332,7 @@ Limitaciones conocidas:
   actualización **no** reescribe el interruptor ni sobrescribe el respaldo; si
   no hay respaldo activo, lo crea antes de escribir. No se borran los datos de
   `%LOCALAPPDATA%\Capturador`.
-- No hay autoactualización ni comprobación de red.
+- El instalador es offline. Las compilaciones con [canal firmado](../docs/actualizaciones.md) pueden actualizar el ejecutable.
 
 ## Firma Authenticode (pendiente, opcional)
 
@@ -396,7 +396,7 @@ Pendiente antes de una distribución pública:
 - **Directivas de equipo**: si `MakePrintScreenKeyYieldable` está deshabilitada
   por administración, Capturador no recibe la tecla. No se cambia esa
   directiva.
-- **Sin autoactualización** ni comprobación de versión.
+- El instalador no consulta versiones en red.
 
 ## Verificación manual y aceptación
 

@@ -149,6 +149,8 @@ Si Windows retiene `Impr Pant` para Recortes, Capturador puede tomar la tecla co
 
 ## Privacidad y documentación
 
+Las compilaciones con canal firmado pueden consultar GitHub y descargar versiones en segundo plano. En **Ajustes → General** puedes desactivar las comprobaciones o instalar al salir. La RC1 publicada y las compilaciones locales normales no buscan actualizaciones.
+
 Capturador funciona sin conexión, sin cuentas ni telemetría. El historial y las preferencias se guardan en tu equipo. Los PNG temporales del portapapeles no se eliminan automáticamente.
 
 [Ajustes](docs/ajustes.md) · [Capturas de demostración](docs/capturas/README.md) · [Pruebas](docs/pruebas.md) · [Instalador de Windows](docs/instalador.md) · [Paquetes Linux](packaging/linux/README.md) · [Arquitectura](docs/fase-1.md) · [Licencia MIT](LICENSE) · [Licencias de terceros](packaging/TERCEROS.txt)
