@@ -139,6 +139,9 @@ fn run_scroll_capture() {
 
 #[cfg(any(windows, target_os = "linux"))]
 fn main() {
+    if rune_updater::entry("capturador", env!("CARGO_PKG_VERSION")) {
+        return;
+    }
     if std::env::args_os().any(|arg| arg == "--setup-printscreen") {
         run_printscreen_setup();
         return;

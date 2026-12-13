@@ -2,14 +2,6 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
-use super::*;
-use crate::panel_theme;
-use crate::settings::Section;
-use crate::settings_texts;
-use rune::{
-    Color, Key, KeyEvent, ScrollSpec, Transition, Tx, col, icon, row, rule, text,
-    tok::{self, motion},
-};
 use super::control::notice_bar;
 use super::keys::{nav_key, pane_key};
 use super::look::{
@@ -18,6 +10,14 @@ use super::look::{
 };
 use super::rows::row_element;
 use super::texts::{section_icon, section_key};
+use super::*;
+use crate::panel_theme;
+use crate::settings::Section;
+use crate::settings_texts;
+use rune::{
+    Color, Key, KeyEvent, ScrollSpec, Transition, Tx, col, icon, row, rule, text,
+    tok::{self, motion},
+};
 
 pub(super) fn sidebar(model: &Model, state: &SettingsViewState, look: &Look) -> El {
     let palette = look.palette;
@@ -224,6 +224,77 @@ pub(super) fn content(model: &Model, state: &SettingsViewState, look: &Look) -> 
     for card in &model.cards {
         body = body.child(card_element(card, model, &flat, &mut index, state, look));
     }
+    if model.section == Section::General
+        && let Some(updates) = rune_updater::status()
+    {
+        use rune_updater::{Action, Phase};
+        let es = state.lang == settings_texts::Lang::Es;
+        let tr = |es_text, en_text| if es { es_text } else { en_text };
+        let status = match updates.phase {
+            Phase::Idle => tr("Actualizaciones", "Updates"),
+            Phase::Checking => tr("Buscando…", "Checking…"),
+            Phase::Current => tr("Al día", "Up to date"),
+            Phase::Ready => tr("Lista en el panel", "Ready in the panel"),
+            Phase::Error => tr("Error al actualizar", "Update failed"),
+        };
+        let button = |key: &'static str, label: &'static str, action: Action| {
+            let enabled = updates.phase != Phase::Checking;
+            rune::el()
+                .key(key)
+                .role("button")
+                .label(label)
+                .focusable(enabled)
+                .disabled(!enabled)
+                .h(metrics.px(32.0))
+                .px(metrics.px(10.0))
+                .radius(metrics.px(7.0))
+                .fill(palette.accent.alpha(0.10))
+                .hover_fill(palette.accent.alpha(0.18))
+                .focus_fill(palette.accent.alpha(0.25))
+                .child(text(label).font(TYPE_ROW).color(palette.text))
+                .center()
+                .on_press_tx(move |_: &mut Settings, _| {
+                    if enabled {
+                        rune_updater::request(action);
+                    }
+                })
+        };
+        let auto = if updates.automatic {
+            tr("Descarga automática: sí", "Auto-download: on")
+        } else {
+            tr("Descarga automática: no", "Auto-download: off")
+        };
+        let quit = if updates.on_quit {
+            tr("Instalar al salir: sí", "Install on quit: on")
+        } else {
+            tr("Instalar al salir: no", "Install on quit: off")
+        };
+        body = body.child(
+            col()
+                .w_full()
+                .gap(metrics.px(8.0))
+                .child(
+                    text(format!("{} · {}", status, env!("CARGO_PKG_VERSION")))
+                        .font(TYPE_CARD)
+                        .color(palette.text),
+                )
+                .child(button(
+                    "update-check",
+                    tr("Buscar actualizaciones", "Check for updates"),
+                    Action::Check,
+                ))
+                .child(button(
+                    "update-auto",
+                    auto,
+                    Action::Automatic(!updates.automatic),
+                ))
+                .child(button(
+                    "update-quit",
+                    quit,
+                    Action::OnQuit(!updates.on_quit),
+                )),
+        );
+    }
     for row_spec in &model.footer {
         body = body.child(row_element(model, &flat, index, row_spec, state, look));
         index += 1;
@@ -304,13 +375,13 @@ pub(super) fn card_element(
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
+    use super::super::rows::row_is_interactive;
     use super::*;
     use crate::preferences::Theme;
     use crate::settings::{HotkeyField, Section};
     use crate::settings_texts::Lang;
+    use crate::settings_view::test_support::*;
     use rune::{Env, Runtime};
-    use super::super::rows::row_is_interactive;
 
     #[test]
     fn rows_and_nav_items_keep_their_fill_under_the_pointer() {

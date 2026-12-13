@@ -186,78 +186,90 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
                 ))
                 .window_drag(),
         )
-        .child(el().grow(1.0))
-        .child(icon_button(
-            controls,
-            i18n::tr(
+        .child(el().grow(1.0));
+    let header = rune_updater::pill!(
+        on_press_tx,
+        header,
+        lang == crate::preferences::Language::Es,
+        palette.accent,
+        idle && !s.batch.in_session() && count == 0,
+        |s: &mut State, _| {
+            if !s.busy && !s.batch.in_session() && s.batch.count() == 0 && rune_updater::restart() {
+                s.quit();
+            }
+        }
+    )
+    .child(icon_button(
+        controls,
+        i18n::tr(
+            lang,
+            if s.batch.in_session() {
+                "action.finish_session"
+            } else {
+                "panel.session"
+            },
+        ),
+        s.batch.in_session(),
+        if s.batch.in_session() {
+            &icons::STOP
+        } else {
+            &icons::SESSION
+        },
+        if s.batch.in_session() {
+            tr_or(
                 lang,
-                if s.batch.in_session() {
-                    "action.finish_session"
-                } else {
-                    "panel.session"
-                },
-            ),
-            s.batch.in_session(),
-            if s.batch.in_session() {
-                &icons::STOP
-            } else {
-                &icons::SESSION
-            },
-            if s.batch.in_session() {
-                tr_or(
-                    lang,
-                    KEY_SESSION_FINISH_HELP,
-                    "Finalizar sesión: conserva el lote.",
-                )
-            } else {
-                tr_or(
-                    lang,
-                    KEY_SESSION_START_HELP,
-                    "Iniciar sesión: agrupa capturas; los avisos se apilan y caducan solos.",
-                )
-            },
-            idle,
-            |s, _| s.toggle_session(),
-        ))
-        .child(
-            el().size(metrics.px(1.0), metrics.px(16.0))
-                .fill(palette.border),
-        )
-        .child(icon_button(
-            controls,
-            "",
-            false,
-            &icons::HISTORY,
-            i18n::tr(lang, "history.title"),
-            idle,
-            |s, _| {
-                s.refresh_history();
-                s.open_settings();
-            },
-        ))
-        .child(icon_button(
-            controls,
-            "",
-            false,
-            &icons::SETTINGS,
-            i18n::tr(lang, "action.open_settings"),
-            true,
-            |s, _| s.open_settings(),
-        ))
-        .child(
-            icon_button(
-                controls,
-                "",
-                false,
-                &icons::CLOSE,
-                i18n::tr(lang, "panel.close"),
-                true,
-                |s, _| s.hide_panel(),
+                KEY_SESSION_FINISH_HELP,
+                "Finalizar sesión: conserva el lote.",
             )
-            // H3: la X actúa en el *down*, no al soltar. Si la ventana se mueve o el
-            // puntero sale entre down y up, el cierre ya ocurrió. Solo este botón.
-            .press_on_down(),
-        );
+        } else {
+            tr_or(
+                lang,
+                KEY_SESSION_START_HELP,
+                "Iniciar sesión: agrupa capturas; los avisos se apilan y caducan solos.",
+            )
+        },
+        idle,
+        |s, _| s.toggle_session(),
+    ))
+    .child(
+        el().size(metrics.px(1.0), metrics.px(16.0))
+            .fill(palette.border),
+    )
+    .child(icon_button(
+        controls,
+        "",
+        false,
+        &icons::HISTORY,
+        i18n::tr(lang, "history.title"),
+        idle,
+        |s, _| {
+            s.refresh_history();
+            s.open_settings();
+        },
+    ))
+    .child(icon_button(
+        controls,
+        "",
+        false,
+        &icons::SETTINGS,
+        i18n::tr(lang, "action.open_settings"),
+        true,
+        |s, _| s.open_settings(),
+    ))
+    .child(
+        icon_button(
+            controls,
+            "",
+            false,
+            &icons::CLOSE,
+            i18n::tr(lang, "panel.close"),
+            true,
+            |s, _| s.hide_panel(),
+        )
+        // H3: la X actúa en el *down*, no al soltar. Si la ventana se mueve o el
+        // puntero sale entre down y up, el cierre ya ocurrió. Solo este botón.
+        .press_on_down(),
+    );
 
     // Tarjeta: mismo relleno opaco que la raíz (sin costura). El borde dibuja
     // el único redondeo visible; no hay sombra exterior.

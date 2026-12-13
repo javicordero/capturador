@@ -161,36 +161,46 @@ pub fn run() {
         let ready_main = main.clone();
         let tray_panel = main.clone();
         let tray_settings = settings_handle.clone();
-        let panel = panel.on_ready(move |_window| {
-            startup_diag_mark("on_ready", startup_started);
-            startup_mark("capturador.on_ready");
-            // El frame real ya se presentó antes de `on_ready` en Windows: se
-            // publica aquí (y no en el update) para que el arnés externo lo
-            // tenga aunque cierre el proceso al ver la marca legada.
-            report_first_frame();
-            dump_marks("on_ready");
-            // Alias legado que el arnés antiguo espera, al final a propósito:
-            // NO es el primer frame; ese es `frame.first.presented`.
-            startup_diag_mark("primer_frame", startup_started);
-            let tray_panel = tray_panel.clone();
-            let tray_settings = tray_settings.clone();
-            ready_main.update(move |s, _| {
-                if s.tray.is_none() {
-                    s.tray = start_tray(tray_panel, tray_settings);
-                }
-                // sync_hud se hace aquí y no en on_created: HUD, galería, aviso
-                // y estado de bandeja no hacen falta para el primer frame.
-                s.sync_hud();
-                s.refresh_printscreen();
-                s.reconcile_printscreen_startup();
-                s.retry_shortcuts();
-                s.sync_settings_status();
-                if let Some(path) = s.prefs_path.clone() {
-                    preferences::spawn_orphan_cleanup(path);
-                }
-                startup_mark("capturador.on_ready.work");
+        let update_panel = main.clone();
+        let update_settings = settings_handle.clone();
+        let panel = rune_updater::watch_boot!(panel)
+            .on_quit(|_, _| rune_updater::on_quit())
+            .on_ready(move |_window| {
+                let panel = update_panel.clone();
+                let settings = update_settings.clone();
+                rune_updater::start(move || {
+                    panel.update(|_, _| {});
+                    settings.update(|_, _| {});
+                });
+                startup_diag_mark("on_ready", startup_started);
+                startup_mark("capturador.on_ready");
+                // El frame real ya se presentó antes de `on_ready` en Windows: se
+                // publica aquí (y no en el update) para que el arnés externo lo
+                // tenga aunque cierre el proceso al ver la marca legada.
+                report_first_frame();
+                dump_marks("on_ready");
+                // Alias legado que el arnés antiguo espera, al final a propósito:
+                // NO es el primer frame; ese es `frame.first.presented`.
+                startup_diag_mark("primer_frame", startup_started);
+                let tray_panel = tray_panel.clone();
+                let tray_settings = tray_settings.clone();
+                ready_main.update(move |s, _| {
+                    if s.tray.is_none() {
+                        s.tray = start_tray(tray_panel, tray_settings);
+                    }
+                    // sync_hud se hace aquí y no en on_created: HUD, galería, aviso
+                    // y estado de bandeja no hacen falta para el primer frame.
+                    s.sync_hud();
+                    s.refresh_printscreen();
+                    s.reconcile_printscreen_startup();
+                    s.retry_shortcuts();
+                    s.sync_settings_status();
+                    if let Some(path) = s.prefs_path.clone() {
+                        preferences::spawn_orphan_cleanup(path);
+                    }
+                    startup_mark("capturador.on_ready.work");
+                });
             });
-        });
         let panel = panel.init(move || {
             let mut state = State {
                 handle: Some(init_main.clone()),

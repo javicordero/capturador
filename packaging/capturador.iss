@@ -24,7 +24,7 @@
 ; silenciosa se aplican las tareas por defecto, salvo /TASKS="!printscreen").
 ; Migra la antigua clave HKCU\Software\Capturador\Installer. NO desinstala
 ; Recortes, NO toca Win+Mayús+S, NO crea servicios ni tareas programadas y NO
-; pide elevación. No tiene [UninstallDelete] y no borra datos de usuario. Al
+; pide elevación. Solo limpia archivos propios del actualizador. Al
 ; desinstalar, y solo si HKCU\...\Run\Capturador apunta exactamente a este
 ; ejecutable, borra ese valor de inicio automático creado por la app bajo
 ; consentimiento.
@@ -127,6 +127,23 @@ Source: "TERCEROS.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "impr-pant-guia.txt"; DestDir: "{app}"; DestName: "Guia-ImprPant.txt"; Flags: ignoreversion; Check: IsSpanishLanguage
 Source: "impr-pant-guia-en.txt"; DestDir: "{app}"; DestName: "PrintScreen-Guide.txt"; Flags: ignoreversion; Check: IsEnglishLanguage
+
+[UninstallDelete]
+Type: files; Name: "{app}\.capturador-updates\apply.exe"
+Type: files; Name: "{app}\.capturador-updates\booted"
+Type: files; Name: "{app}\.capturador-updates\download"
+Type: files; Name: "{app}\.capturador-updates\error"
+Type: files; Name: "{app}\.capturador-updates\host.tmp"
+Type: files; Name: "{app}\.capturador-updates\instances"
+Type: files; Name: "{app}\.capturador-updates\manifest"
+Type: files; Name: "{app}\.capturador-updates\manifest.tmp"
+Type: files; Name: "{app}\.capturador-updates\manual"
+Type: files; Name: "{app}\.capturador-updates\next"
+Type: files; Name: "{app}\.capturador-updates\on-quit"
+Type: files; Name: "{app}\.capturador-updates\payload"
+Type: files; Name: "{app}\.capturador-updates\previous"
+Type: files; Name: "{app}\.capturador-updates\worker"
+Type: dirifempty; Name: "{app}\.capturador-updates"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Comment: "{#AppName}"

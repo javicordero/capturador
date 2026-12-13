@@ -31,6 +31,14 @@ windows-sys 0.61.2
   Textos: licenses\windows-sys-license-mit.txt,
   licenses\windows-sys-license-apache-2.0.txt
 
+Actualizaciones de escritorio
+-----------------------------
+aws-lc-rs 1.20.0 y aws-lc-sys 0.48.0: licencias y avisos de AWS-LC en
+  licenses\aws-lc-rs-LICENSE.txt y licenses\aws-lc-sys-LICENSE.txt.
+ureq 3.6.0 y rustls 0.23.49: licencia MIT en
+  licenses\ureq-LICENSE-MIT.txt y licenses\rustls-LICENSE-MIT.txt.
+webpki-roots 1.0.12: CDLA-Permissive-2.0 en licenses\webpki-roots-LICENSE.txt.
+
 Herramienta de compilación
 --------------------------
 Inno Setup 6 se usa para generar el instalador. No es una dependencia de
