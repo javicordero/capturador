@@ -7,32 +7,26 @@ incorporan el canal, en las rutas por usuario predeterminadas. No se actualizan
 paquetes de sistema. Solo cambia el ejecutable: si hacen falta recursos o
 cambios de instalación, distribuir un instalador completo por separado.
 
-## Preparar el canal estable una vez
+## Firma configurada
 
-Generar una clave Ed25519 propia en un directorio privado, fuera del repositorio,
-y conservar copia de recuperación. Con OpenSSL 3 y GitHub CLI:
+El repositorio ya tiene una pareja Ed25519 propia. La variable de repositorio
+`RUNE_UPDATE_KEY` contiene la pública en hexadecimal y el secreto de entorno
+`RUNE_UPDATE_SIGNING_KEY` contiene la privada en formato PEM. El entorno
+`release` solo permite etiquetas `v*.*.*`. La compilación no recibe la privada.
+No regenerar claves al publicar: los binarios instalados confían en la original.
 
-```sh
-umask 077
-test ! -e capturador.pem || exit 1
-openssl genpkey -algorithm ED25519 -out capturador.pem
-public=$(openssl pkey -in capturador.pem -pubout -outform DER | tail -c32 | od -An -v -tx1 | tr -d ' \n')
-gh variable set RUNE_UPDATE_KEY --repo javicordero/capturador --body "$public"
-gh secret set RUNE_UPDATE_SIGNING_KEY --repo javicordero/capturador --env release < capturador.pem
-```
-
-Crear antes el entorno `release` en GitHub con acceso restringido a etiquetas
-de publicación. La clave pública va en **Variables del repositorio**, la privada
-solo en **Secrets del entorno** de firma. La privada nunca se usa para compilar.
-Cambiar la pública impide actualizar los binarios que confían en la anterior;
-no rotarla sin una release de transición.
+Para verificar la firma sin publicar, autorizar temporalmente la rama `main`
+en las reglas de despliegue de `release` y lanzar `release.yml` en `main` con
+`verify_only=true`. Comprobar que solo se ejecutó `verify`. Retirar la regla
+temporal incluso si la verificación falla. La prueba firma un mensaje de uso
+único y verifica que la clave pública derivada sea la del repositorio.
 
 ## Cada versión
 
 1. Subir la versión estable en `Cargo.toml`, `Cargo.lock` y `AppVersion` en
    `packaging/capturador.iss`. Probar `cargo test --workspace --locked`.
 2. Lanzar manualmente [Signed desktop release](../.github/workflows/release.yml)
-   sobre la rama para obtener artefactos de prueba sin publicar. Comprobar
+   sobre la rama con `verify_only=false` para obtener artefactos de prueba sin publicar. Comprobar
    instalación inicial, ajustes, cierre, reinicio y conservación de datos en
    Linux y Windows nativos. No usar la etiqueta de una RC.
 3. Una etiqueta `vX.Y.Z` coincidente inicia el mismo flujo: prueba y compila
