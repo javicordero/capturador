@@ -7,9 +7,10 @@
 <p align="center">Batch screenshot tool for Windows · Linux in testing · Project #001 in <em>My PC, My Software</em></p>
 
 <p align="center">
-  <a href="https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1"><img alt="Windows x64 · RC1" src="https://img.shields.io/badge/Windows_x64-RC1-BE2035?style=flat-square&amp;labelColor=1E222C"></a>
-  <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-BE2035?style=flat-square&amp;logo=rust&amp;labelColor=1E222C"></a>
-  <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/X-@javicordero__dev-000000?style=flat-square&amp;logo=x&amp;logoColor=white"></a>
+  <a href="docs/linux-validacion.md"><img alt="Linux · in testing" src="https://img.shields.io/badge/Linux-in_testing-73353B?style=flat-square&amp;logo=linux&amp;logoColor=FF6868&amp;labelColor=1E222C"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1"><img alt="Windows x64 · RC1" src="https://img.shields.io/badge/Windows_x64-RC1-73353B?style=flat-square&amp;logo=windows&amp;logoColor=FF6868&amp;labelColor=1E222C"></a>
+  <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-73353B?style=flat-square&amp;logo=rust&amp;logoColor=FF6868&amp;labelColor=1E222C"></a>
+  <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/X-@javicordero__dev-73353B?style=flat-square&amp;logo=x&amp;logoColor=white&amp;labelColor=1E222C"></a>
 </p>
 
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
