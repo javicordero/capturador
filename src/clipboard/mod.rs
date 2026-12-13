@@ -7,7 +7,7 @@
 //!   `CF_DIB`/`CF_DIBV5`, `CF_UNICODETEXT` y los formatos registrados).
 //! - Linux (`linux`): publica MIME (`text/uri-list`, `image/png`,
 //!   `text/plain;charset=utf-8`); los formatos DIB de Windows no se envían.
-//! - Otros hosts (`unsupported`, macOS hasta F5): devuelve un error explícito;
+//! - Otros hosts (`unsupported`): devuelve un error explícito;
 //!   nunca finge que copió.
 //!
 //! La propiedad del bloque y el dueño nativo viven en `platform`; este módulo

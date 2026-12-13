@@ -210,7 +210,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{capture, diag_mark_external, live_capture, select_region};
 
-// Doble de pruebas y backend de los hosts sin backend propio (macOS hasta F5).
+// Doble de pruebas y backend de los hosts sin backend propio.
 #[cfg(any(test, all(not(windows), not(target_os = "linux"))))]
 mod mock;
 #[cfg(all(not(windows), not(target_os = "linux")))]

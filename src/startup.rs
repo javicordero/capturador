@@ -9,7 +9,6 @@
 //!   sesión. El archivo declara `Exec=<ruta absoluta>` y
 //!   `X-GNOME-Autostart-enabled=true`. Desactivarlo borra solo ese archivo y es
 //!   idempotente; un escritorio que ignore XDG puede no arrancarlo.
-//! - **macOS:** stub honesto hasta F5 (sin inicio automático).
 //! - [`set_enabled`] crea la entrada con la ruta del ejecutable actual;
 //!   desactivarlo borra únicamente esa entrada. Es idempotente en ambos
 //!   sentidos y verifica la escritura antes de declararla buena.
@@ -187,7 +186,7 @@ fn expected_command() -> Result<String, String> {
     desktop_exec(&current_executable()?)
 }
 
-/// Sin backend de inicio (macOS hasta F5) no se promete nada.
+/// Sin backend de inicio no se promete nada.
 #[cfg(not(any(windows, target_os = "linux")))]
 fn expected_command() -> Result<String, String> {
     Err(NOT_SUPPORTED.into())

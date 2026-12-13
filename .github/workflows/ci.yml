@@ -44,19 +44,14 @@ jobs:
         run: cargo check --locked
 
   cross-check:
-    name: Cross-check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Cross-check (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
         # Compile-time libraries needed by Rune/winit on Linux
         # (see docs/swarm/reports/XPLAT-00-rune.md):
         # - pkg-config: lets -sys build scripts locate wayland/xkbcommon.
@@ -82,7 +77,6 @@ jobs:
         run: cargo check --locked
 
       - name: Test Wayland capture without a desktop
-        if: runner.os == 'Linux'
         run: cargo test --locked wayland
 
   linux-package:

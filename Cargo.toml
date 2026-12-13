@@ -50,7 +50,6 @@ parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf78
 accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
 
 [profile.rune-hot]
 inherits = "dev"

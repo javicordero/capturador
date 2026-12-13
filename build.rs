@@ -3,7 +3,7 @@
 //! Solo actúa cuando el objetivo es Windows con MSVC: busca `rc.exe` (variable
 //! `RC`, `PATH` o Windows SDK), compila `packaging/windows/capturador.rc` y
 //! pasa el `.res` al enlazador. Si no hay SDK se emite un aviso y el build
-//! continúa sin icono; Linux y macOS no dependen de este recurso.
+//! continúa sin icono; Linux no depende de este recurso.
 
 use std::env;
 use std::path::{Path, PathBuf};

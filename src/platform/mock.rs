@@ -23,7 +23,7 @@ pub struct Instance;
 /// Arranque del proceso fuera de Windows.
 ///
 /// Todavía no hay instancia única nativa en el mock: siempre se obtiene una
-/// instancia no-op válida. El bloqueo real llegará con el backend Linux/macOS.
+/// instancia no-op válida. El bloqueo real depende del backend.
 pub fn initialize() -> Result<Instance, String> {
     Ok(Instance)
 }

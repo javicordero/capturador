@@ -62,7 +62,7 @@ mod pin_runtime;
 #[cfg(any(windows, target_os = "linux", test))]
 mod png;
 // La fachada se compila en todos los SO (etapa 0 de F2). En Linux el binario
-// ya consume el backend real; macOS sigue con `mock` hasta F5.
+// ya consume el backend real.
 #[allow(dead_code)]
 #[allow(unsafe_code)]
 mod platform;
@@ -179,7 +179,6 @@ fn main() {
     ui::run();
 }
 
-/// macOS sigue con el backend `mock` (F5): el paso 7 del diseño no está hecho.
 #[cfg(not(any(windows, target_os = "linux")))]
 fn main() {
     if std::env::args_os().any(|arg| arg == "--scroll-capture") {

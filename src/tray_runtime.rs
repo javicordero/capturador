@@ -71,8 +71,7 @@
 //! cambiar nada; ver el informe `docs/swarm/reports/W2-startup-tray.md` para el mapeo exacto.
 //!
 //! Windows es la única plataforma de la Fase 1: `Tray::new` lanza su propio hilo y no necesita
-//! el bucle de eventos de la app. (En macOS, `Tray::new` debe llamarse en el hilo principal; el
-//! resto de métodos admiten cualquier hilo.)
+//! el bucle de eventos de la app.
 
 #![cfg_attr(
     not(test),

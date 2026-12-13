@@ -39,7 +39,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 
-// El mock sigue siendo el backend de macOS (hasta F5) y el doble de las
+// El mock es el backend de reserva y el doble de las
 // pruebas; en Linux no se reexporta porque el backend real ocupa su lugar.
 #[cfg(any(test, all(not(windows), not(target_os = "linux"))))]
 mod mock;

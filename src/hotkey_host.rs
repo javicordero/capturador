@@ -131,8 +131,7 @@ impl Chord {
     ///
     /// Es el único caso medido en que Windows no retiene el registro ligado a
     /// ventana (RC-02), así que debe ir a un hotkey de hilo. Fuera de Windows
-    /// Rune gestiona los atajos globales en el hilo de UI (Carbon en macOS,
-    /// grabs X11 o el portal en Linux) y el host de hilo Win32 no existe:
+    /// Rune gestiona los atajos globales en el hilo de UI (grabs X11 o el portal en Linux) y el host de hilo Win32 no existe:
     /// `ThreadHotkey::spawn` devuelve `Unsupported`. La decisión no depende de
     /// ninguna ventana ni de su visibilidad: esta función no recibe ni
     /// consulta ese estado a propósito.

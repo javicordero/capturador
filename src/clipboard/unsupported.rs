@@ -1,4 +1,4 @@
-//! Portapapeles en hosts sin backend propio (macOS hasta F5).
+//! Portapapeles en hosts sin backend propio.
 //!
 //! La API portable existe para que la UI compile, pero no hay serialización
 //! nativa: cada publicación devuelve el error explícito del backend mock en
