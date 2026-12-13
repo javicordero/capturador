@@ -12,10 +12,10 @@ tema del escritorio.
 
 | Archivo | Escena | Tema | Tamaño lógico | PNG | Bytes | SHA-256 (16) |
 |---|---|---|---|---|---|---|
-| `actual/panel-lote-oscuro.png` | `lote` | oscuro | 572×176 pt | 1144×352 | 50296 | `BA6F0461F08015A7` |
-| `actual/panel-lote-claro.png` | `lote` | claro | 572×176 pt | 1144×352 | 49534 | `1B0E239ED4E0F9DB` |
-| `actual/panel-modos-oscuro.png` | `modos` | oscuro | 572×208 pt | 1144×416 | 61347 | `C422BC50F51C4FB1` |
-| `actual/panel-modos-claro.png` | `modos` | claro | 572×208 pt | 1144×416 | 60352 | `760C57682367307B` |
+| `actual/panel-lote-oscuro.png` | `lote` | oscuro | 572×176 pt | 1144×352 | 83447 | `BFFFCD9D36749707` |
+| `actual/panel-lote-claro.png` | `lote` | claro | 572×176 pt | 1144×352 | 83108 | `EC1DF50E32A0268B` |
+| `actual/panel-modos-oscuro.png` | `modos` | oscuro | 572×208 pt | 1144×416 | 94375 | `BB248F5CCB7A41B3` |
+| `actual/panel-modos-claro.png` | `modos` | claro | 572×208 pt | 1144×416 | 93769 | `9BFB055CED746CE1` |
 
 Todas con `--scale 2` (2×, texto nítido) y `--settle`. `PANEL_SIZE` es 572×176
 y `PANEL_SIZE_EXPANDED` 572×208 (`src/ui/window.rs`); `modos` usa la base
@@ -25,7 +25,8 @@ en estos renders: sumaría `NOTICE_EXTRA_HEIGHT` = 37 pt (213/245).
 **Por qué estas dos escenas en dos temas:** `lote` muestra el estado compacto y
 el flujo principal (cabecera, barra de acciones, galería con tres miniaturas
 y estado); `modos` muestra la fila secundaria desplegada, que es la parte que más
-ha cambiado. Las miniaturas salen de `screenshots::sample_batch`, sin nombres
+ha cambiado. Las miniaturas salen de `screenshots::sample_batch` con tres ilustraciones
+originales de `src/assets/demo/` (atardecer, velero y noche), sin nombres
 de archivo reales, rutas ni historial del usuario. El par claro/oscuro enseña
 las dos paletas propias del panel; la clara no es una inversión de la oscura.
 

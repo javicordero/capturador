@@ -160,6 +160,18 @@ fn try_sample_batch(count: u32) -> Result<Vec<Capture>, String> {
 pub fn sample_png(directory: &Path, index: u32) -> Result<PathBuf, String> {
     std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let path = directory.join(format!("muestra-{index}.png"));
+    // Las tres primeras miniaturas ilustran las escenas del README y de la web.
+    // Los lotes de prueba más largos conservan los patrones numerados.
+    let illustration: Option<&[u8]> = match index {
+        1 => Some(include_bytes!("assets/demo/sunset.png")),
+        2 => Some(include_bytes!("assets/demo/sail.png")),
+        3 => Some(include_bytes!("assets/demo/moon.png")),
+        _ => None,
+    };
+    if let Some(png) = illustration {
+        std::fs::write(&path, png).map_err(|error| error.to_string())?;
+        return Ok(path);
+    }
     let image = image::RgbaImage::from_raw(640, 400, sample_rgba(640, 400, index))
         .ok_or_else(|| "búfer RGBA inválido".to_string())?;
     image.save(&path).map_err(|error| error.to_string())?;
