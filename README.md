@@ -95,7 +95,7 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 ~/.local/bin/capturador
 ```
 
-**X11** supports direct region, window, monitor and desktop capture. **Wayland** uses the desktop’s Screenshot portal. Choose Region to open its picker. Available options depend on the desktop, which may ask for permission or keep a copy. Direct window selection is unavailable. The desktop manages `Print Screen`. macOS is unsupported.
+**X11** supports direct region, window, monitor and desktop capture. **Wayland** uses the desktop’s Screenshot portal. Choose Region to open its picker. Available options depend on the desktop, which may ask for permission or keep a copy. Direct window selection is unavailable. The desktop manages `Print Screen`.
 
 ## Highlights
 

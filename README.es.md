@@ -95,7 +95,7 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 ~/.local/bin/capturador
 ```
 
-**X11** permite capturar directamente una región, ventana, monitor o escritorio. **Wayland** usa el portal Screenshot del escritorio. Elige Región para abrir su selector. Las opciones dependen del escritorio, que puede pedir permiso o conservar una copia. No hay selección directa de ventana. El escritorio gestiona `Impr Pant`. macOS no está soportado.
+**X11** permite capturar directamente una región, ventana, monitor o escritorio. **Wayland** usa el portal Screenshot del escritorio. Elige Región para abrir su selector. Las opciones dependen del escritorio, que puede pedir permiso o conservar una copia. No hay selección directa de ventana. El escritorio gestiona `Impr Pant`.
 
 ## Funciones destacadas
 

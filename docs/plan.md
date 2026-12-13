@@ -4,18 +4,18 @@ El usuario autorizó avanzar de Fase 2 a Fase 5 sin pedir confirmación entre fa
 
 ## Port multiplataforma (2026-12-11)
 
-Port a Linux y macOS sin cambiar el comportamiento en Windows. La fachada
+Port a Linux sin cambiar el comportamiento en Windows. La fachada
 `platform` tiene backend real en Windows y Linux, y `mock` en el resto:
-`src/main.rs` arranca el shell de Rune en Linux y conserva el stub en macOS.
+`src/main.rs` arranca el shell de Rune en Linux.
 **Windows sigue siendo la única plataforma soportada**: Linux está implementado
 y ya verificado en WSL2 real (build, suite, `.deb` y arranque X11), pendiente
-de validación en el escritorio Linux del usuario, y macOS no está soportado.
+de validación en el escritorio Linux del usuario.
 
 | Fase | Estado | Detalle |
 |---|---|---|
 | F0 · Fachada `platform` | **Completada** | `src/platform.rs` pasó a `src/platform/` (`mod.rs`, `api.rs`, `geometry.rs`, `mock.rs`, `windows/*`, `capture/`). Grep verificado: **ningún uso de `windows_sys` fuera de `src/platform/`**. |
-| F1 · Toolchain y CI | **Completada; workflow ejecutado y en verde** | `rust-toolchain.toml` con el canal `stable` documentado y `.github/workflows/ci.yml`: job Windows (suite + checks) y cross-check Ubuntu/macOS con `cargo check`. **Ejecutado en GitHub y en verde para 0831bfa.** |
-| F2 · Backends Linux/macOS | **En curso (Linux integrado; macOS pendiente)** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Backend Linux (L0–L6) integrado desde `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11`: fachada `src/platform/linux/*` (ciclo de vida, ventana, DPI, marco, panel, tema, sonido, shell, locale, hora local, unidades, input, registro XDG/Unsupported, atajos Rune, portapapeles arboard, diagnóstico), rutas XDG en preferencias/lote/historial/selector, autostart XDG, captura X11 completa (región con overlay propio, ventana EWMH, monitor RandR, principal, escritorio) y Wayland por el portal Screenshot; `main.rs` compila y arranca el shell en Linux. Type-check Linux OK (`cargo check` y `--tests`, 0 avisos). macOS sigue en stub. La suite y el `.deb` ya se verificaron en WSL2 real (Arch, WSLg), incluido el arranque X11; la validación en el escritorio del usuario sigue pendiente. |
+| F1 · Toolchain y CI | **Completada; workflow ejecutado y en verde** | `rust-toolchain.toml` con el canal `stable` documentado y `.github/workflows/ci.yml`: job Windows (suite + checks) y cross-check Ubuntu con `cargo check`. **Ejecutado en GitHub y en verde para 0831bfa.** |
+| F2 · Backend Linux | **En curso (Linux integrado)** | Diseño en `docs/swarm/reports/XPLAT-03-linux-macos-design.md` y plan de captura en `XPLAT-02-capture-plan.md`, tras el reconocimiento `XPLAT-00`. Integrado en `main`: contrato completo del backend `mock` y prueba de paridad `platform_contract_parity`; `PlatformCapabilities` + `capabilities()` por backend; `HotkeyError` unificado en `api.rs`; `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real + host falso en pruebas); pruebas puras de geometría en cualquier host; `Chord::needs_thread_hotkey()` es `false` fuera de Windows. Backend Linux (L0–L6) integrado desde `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11`: fachada `src/platform/linux/*` (ciclo de vida, ventana, DPI, marco, panel, tema, sonido, shell, locale, hora local, unidades, input, registro XDG/Unsupported, atajos Rune, portapapeles arboard, diagnóstico), rutas XDG en preferencias/lote/historial/selector, autostart XDG, captura X11 completa (región con overlay propio, ventana EWMH, monitor RandR, principal, escritorio) y Wayland por el portal Screenshot; `main.rs` compila y arranca el shell en Linux. Type-check Linux OK (`cargo check` y `--tests`, 0 avisos). La suite y el `.deb` ya se verificaron en WSL2 real (Arch, WSLg), incluido el arranque X11; la validación en el escritorio del usuario sigue pendiente. |
 | Empaquetado Linux | **Integrado; `.deb` verificado en WSL2** | `packaging/linux/`: `.deb` (`build-deb.sh`; `build-deb.ps1` prueba la estructura en Windows), AppImage (`build-appimage.sh`), tarball (`build-tarball.sh`), metadata `.desktop`/AppStream e iconos con id `com.capturador.Capturador`. Flatpak no es razonable aún, Snap está descartado y RPM aplazado. Job `linux-package` en CI. El `.deb` real sí se generó, instaló y desinstaló en WSL2 (Arch), y el binario arrancó en X11 bajo WSLg; el job `linux-package` de CI existe y se ejecuta en GitHub. La validación del escritorio real sigue pendiente. |
 
 **Cifra vigente de la suite** (sustituye a las históricas de este documento):
@@ -50,7 +50,7 @@ no son comparables con las de esta ronda (distinto estado del arnés).
 - `PlatformCapabilities` + `capabilities()` por backend.
 - `HotkeyError` unificado en `api.rs`.
 - `platform` compila en todos los SO: backend real en Windows y Linux, `mock`
-  en macOS (`main.rs` arranca el shell en Linux y conserva el stub en macOS).
+  para pruebas y sistemas sin backend.
 - `CaptureVisibility` portable sobre el trait `CaptureHost` (Windows real +
   host falso en pruebas).
 - Pruebas puras de geometría que corren en cualquier host.
@@ -65,7 +65,7 @@ no son comparables con las de esta ronda (distinto estado del arnés).
 **Pendiente (no marcar como hecho):** validación en el escritorio Linux del
 usuario (captura X11 interactiva, atajos, bandeja, portapapeles, DPI mixto y
 hardware), aunque compilar, `cargo test`, el `.deb` y el arranque X11 ya se
-verificaron en WSL2; backend macOS; retirada del gate maestro (etapas 1–2);
+verificaron en WSL2; retirada del gate maestro (etapas 1–2);
 y validación manual de la captura en Windows (overlay, picker y GDI) fuera de
 la suite.
 

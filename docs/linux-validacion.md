@@ -401,7 +401,7 @@ Marca cada punto como **pasa**, **falla** o **pendiente**.
 - [ ] El selector de carpeta lista `/`, `$HOME` y las unidades montadas
       existentes (`/mnt`, `/media`, `/run/media`).
 - [ ] No trates `add_to_recent`, `allow_directories` o `filter_label` como
-      fallos de Linux: el portal no implementa lo mismo que Windows/macOS.
+      fallos de Linux: el portal no implementa lo mismo que Windows.
 
 ### 5.7 Bandeja
 

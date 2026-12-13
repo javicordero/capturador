@@ -173,11 +173,11 @@ y `history_runtime.rs`; sus informes están en el registro de tareas.
 | DOC-M01 | Guía M-01/M-06 alineada con el contrato | entregado; nada ejecutado | `reports/DOC-M01.md` |
 | DOC-AJUSTES | Guía de Ajustes alineada con el contrato | entregado | `reports/DOC-AJUSTES.md` |
 | DOC-FINAL | Cierre documental y corrección de restos | entregado | `reports/DOC-FINAL.md` |
-| XPLAT-00 | Reconocimiento multiplataforma: línea base, inventario de Win32 y qué ofrece Rune en Linux/macOS | entregado; línea base **887 passed, 0 failed, 3 ignored** en su pasada | `reports/XPLAT-00-baseline.md`, `reports/XPLAT-00-inventory.md`, `reports/XPLAT-00-rune.md` |
-| XPLAT-01 | Toolchain fijada (`rust-toolchain.toml`) y CI de GitHub Actions (Windows + cross-check Ubuntu/macOS) | entregado; workflow ejecutado y en verde | `reports/XPLAT-01-ci.md` |
+| XPLAT-00 | Reconocimiento multiplataforma: línea base, inventario de Win32 y qué ofrece Rune en Linux | entregado; línea base **887 passed, 0 failed, 3 ignored** en su pasada | `reports/XPLAT-00-baseline.md`, `reports/XPLAT-00-inventory.md`, `reports/XPLAT-00-rune.md` |
+| XPLAT-01 | Toolchain fijada (`rust-toolchain.toml`) y CI de GitHub Actions (Windows + cross-check Ubuntu) | entregado; workflow ejecutado y en verde | `reports/XPLAT-01-ci.md` |
 | XPLAT-02 | Captura dentro de `platform::capture` (fachada portable, backend Win32 y mock) y fusión de `xplat/diagnostics` | entregado en código; overlay/picker reales pendientes de validación manual; suite **896 passed, 0 failed, 3 ignored** | `reports/XPLAT-02-capture-plan.md` |
-| XPLAT-03 | Diseño de backends Linux (X11 primero, Wayland después) y macOS | entregado (diseño); sin implementación | `reports/XPLAT-03-linux-macos-design.md` |
-| XPLAT-F2 | Continuación de F2: contrato `mock` completo y paridad, `PlatformCapabilities`, `HotkeyError` unificado, fachada en todos los SO con `mock`, visibilidad portable, geometría pura y atajo de hilo solo Windows | integrado en `main`; suite **912 passed, 0 failed, 3 ignored** en su pasada; pendiente backend macOS, retirada del gate maestro (etapas 1–2) y validación manual por SO (el workflow de CI ya se ejecuta en GitHub) | commits de F2 en `main` (sin informe propio) |
+| XPLAT-03 | Diseño de backends Linux (X11 primero, Wayland después) | entregado (diseño); sin implementación | `reports/XPLAT-03-linux-macos-design.md` |
+| XPLAT-F2 | Continuación de F2: contrato `mock` completo y paridad, `PlatformCapabilities`, `HotkeyError` unificado, fachada en todos los SO con `mock`, visibilidad portable, geometría pura y atajo de hilo solo Windows | integrado en `main`; suite **912 passed, 0 failed, 3 ignored** en su pasada; pendiente retirada del gate maestro (etapas 1–2) y validación manual por SO (el workflow de CI ya se ejecuta en GitHub) | commits de F2 en `main` (sin informe propio) |
 | XPLAT-L0…L6 | Backend Linux completo en tres ramas: rutas XDG (preferencias, lote, historial, selector de carpeta, arranque), servicios de escritorio y portapapeles por SO, y captura X11 con límites de Wayland declarados | integrado en `main` con merge commits; type-check Linux OK (`cargo check` y `--tests`, 0 avisos); suite Windows **970 passed, 0 failed, 3 ignored** en su pasada; **validado en WSL2 real (2026-12-11)** | ramas `xplat/linux-paths`, `xplat/linux-services` y `xplat/capture-x11` (sin informe propio) |
 | XPLAT-06 | Investigación del empaquetado Linux: formatos (`.deb`, AppImage, tarball), metadata `.desktop`/AppStream/iconos, id de aplicación y bloqueos (licencia, icono, CI) | entregado (investigación); **sin paquete real** | `reports/XPLAT-06-linux-packaging-research.md` |
 | PKG | Empaquetado Linux: `build-deb.sh`/`build-deb.ps1`, `build-appimage.sh`, `build-tarball.sh`, metadata e iconos, `packaging/linux/README.md` | integrado en `main`; validación estructural en Windows; **build real en Linux verificado en WSL2** | commits `1fa829f`, `70de6cc`, `d905646`; `packaging/linux/README.md` |
@@ -365,7 +365,6 @@ benchmarks de rendimiento.
   no se equipara.
 - **Capturas X11 reales:** pendientes en el escritorio Linux del usuario;
   WSL2 ya cubrió build, suite, `.deb` y arranque X11.
-- **macOS:** sigue sin backend real (stub `mock` sobre Rune).
 - **Validaciones manuales:** matriz M-01…M-07 de `docs/pruebas.md`, entrega
   física de Impr Pant, interacción real de panel/Ajustes/pin y DPI
   mixto/multi-monitor.
