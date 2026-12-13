@@ -105,7 +105,8 @@ const SUBCLASS_ID: usize = 0x4341_5058;
 // privadas en `panel_view.rs`, por eso no se pueden importar; si allí cambian, hay que
 // ajustarlas aquí (las pruebas de layout de este módulo lo detectan).
 const CARD_PAD: f32 = 12.0; // relleno de la tarjeta
-const ICON_BUTTON: f32 = 26.0; // tamaño de un `icon_button`
+const ICON_BUTTON_W: f32 = 15.0 + 2.0 * 6.0; // glifo y relleno lateral sin texto
+const ICON_BUTTON_H: f32 = 26.0;
 const HEADER_H: f32 = 26.0; // alto de la fila de cabecera
 const MARK: f32 = 16.0; // pastilla de marca antes del título
 const TITLE_GAP: f32 = 7.0; // hueco de la fila entre marca y título
@@ -257,8 +258,8 @@ fn inside(rect: [f32; 4], x: f32, y: f32) -> bool {
 /// fijo de ventana.
 pub fn predicted_x_rect(width_pt: f32) -> [f32; 4] {
     let right = width_pt - CARD_PAD;
-    let top = header_start_y() + (HEADER_H - ICON_BUTTON) * 0.5;
-    [right - ICON_BUTTON, top, right, top + ICON_BUTTON]
+    let top = header_start_y() + (HEADER_H - ICON_BUTTON_H) * 0.5;
+    [right - ICON_BUTTON_W, top, right, top + ICON_BUTTON_H]
 }
 
 /// Origen vertical del contenido de la tarjeta respecto al cliente: la raíz no tiene padding
@@ -743,7 +744,7 @@ mod tests {
         assert_eq!(drag[0], CARD_PAD + MARK + TITLE_GAP);
         assert_eq!(x[2], w - CARD_PAD);
         // El borde superior es solo el relleno de la tarjeta, no un inset exterior.
-        assert_eq!(x[1], CARD_PAD + (HEADER_H - ICON_BUTTON) * 0.5);
+        assert_eq!(x[1], CARD_PAD + (HEADER_H - ICON_BUTTON_H) * 0.5);
         assert_eq!(drag[1], CARD_PAD + (HEADER_H - TITLE_HEIGHT) * 0.5);
         // Un cambio de anchura mueve ambos rectángulos 1:1: no hay offset escondido.
         let (x_wider, drag_wider) = predicted_targets(w + 32.0);
