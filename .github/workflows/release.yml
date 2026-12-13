@@ -3,6 +3,11 @@ on:
   push:
     tags: ["v*.*.*"]
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Test the signing key without building or publishing"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -12,7 +17,31 @@ env:
   RUNE_UPDATE_FEED: https://github.com/${{ github.repository }}/releases/latest/download
 
 jobs:
+  verify:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_only && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions: {}
+    steps:
+      - name: Verify Ed25519 signing and the embedded public key
+        env:
+          SIGNING_KEY: ${{ secrets.RUNE_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$dir/key"
+          unset SIGNING_KEY
+          openssl pkey -in "$dir/key" -pubout -outform DER -out "$dir/pub"
+          actual=$(tail -c32 "$dir/pub" | od -An -v -tx1 | tr -d ' \n')
+          test "$actual" = "$RUNE_UPDATE_KEY"
+          printf 'verification only: %s %s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$dir/message"
+          openssl pkeyutl -sign -rawin -inkey "$dir/key" -in "$dir/message" -out "$dir/sig"
+          openssl pkeyutl -verify -rawin -pubin -inkey "$dir/pub" -keyform DER -in "$dir/message" -sigfile "$dir/sig"
+
   build:
+    if: github.event_name == 'push' || !inputs.verify_only
     strategy:
       matrix:
         include:
@@ -62,7 +91,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     environment: release
     permissions:
