@@ -29,7 +29,7 @@ Instalé Arch Linux y KDE Plasma en un viejo HP Pavilion y paré justo antes de 
 
 Ya había empezado Capturador. Se convirtió en el proyecto **#001** porque hasta para enseñarte el escritorio vacío necesitaba una captura.
 
-![My PC, My Software: los tres paisajes del lote sobre los seis proyectos, con el #001 Capturador destacado](docs/assets/desktop-es.png)
+![My PC, My Software: un faro al atardecer sobre los seis proyectos, con el #001 Capturador destacado](docs/assets/desktop-es.png)
 
 ### ¿Cómo contaría en el diario por qué tarda tanto una compilación?
 
