@@ -29,7 +29,7 @@ I put Arch Linux and KDE Plasma on an old HP Pavilion and stopped just before in
 
 I’d already started Capturador. It became project **#001** because even to show you an empty desktop, I needed a screenshot.
 
-![My PC, My Software: a lighthouse at sunset above the six projects, with #001 Capturador highlighted](docs/assets/desktop-en.png)
+![My PC, My Software: the project laptop and six project cards, with #001 Capturador highlighted in red](docs/assets/desktop-en.png)
 
 ### How would I document a slow build?
 
