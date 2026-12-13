@@ -1,5 +1,8 @@
 # PERF-AFTER-3 · A/B de rendimiento de la ronda 3: headless, arranque, idle y memoria
 
+Catálogo común: [capturador-windows](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows.json) (primer fotograma, §4.3) y
+[capturador-windows-idle](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-idle.json) (memoria en reposo, §5.2).
+
 - **Fecha:** 2026-12-12
 - **Alcance:** solo medición. No se modificó el árbol principal ni su historial; no hubo commits ni push. El único archivo escrito en el repositorio es este informe. Los worktrees y los perfiles temporales no se borran.
 - **Convención:** 1 ms = 1 milisegundo; en memoria, 1 MB = 1 MiB = 1 048 576 bytes. Los decimales van con coma en la prosa y con punto dentro de las tablas. Δ = mediana new − mediana old, en las unidades de la métrica; Δ % sobre la mediana old; negativo = mejora. Se da el rango mín–máx de cada lado.

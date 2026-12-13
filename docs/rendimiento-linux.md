@@ -1,5 +1,14 @@
 # Rendimiento en Linux: historial y combinación
 
+Catálogo común: [capturador-linux](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux.json). Muestras en ms en orden de ejecución,
+sin la pasada de calentamiento:
+
+| Operación | 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|
+| Historial · importar un PNG 4K | 4,1 | 4,1 | 4,4 | 5,3 | 4,5 |
+| Historial · revisar 50 capturas 1080p con caché | 1,6 | 0,8 | 1,4 | 1,0 | 0,7 |
+| Combinar ocho capturas 1080p y codificar el PNG | 268,2 | 261,6 | 261,2 | 265,5 | 267,0 |
+
 Pruebas de `src/perf_bench.rs` en `a9e9206` (2026-12-13). Arch Linux,
 kernel 7.3.8-arch1-1, Intel Core i7-1255U, almacenamiento NVMe ext4,
 Rust 1.100.1, perfil release. Sesión Wayland; las pruebas no abren ventanas

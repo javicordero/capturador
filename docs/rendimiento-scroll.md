@@ -1,5 +1,7 @@
 # Captura con desplazamiento: alcance y mediciones
 
+Catálogo común (unión de cinco imágenes): [capturador-windows](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows.json).
+
 ## Uso y contrato
 
 En Windows, escoger **Modos → Scroll**. Pulsar el botón izquierdo sobre el

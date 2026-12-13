@@ -12,6 +12,28 @@ Consulta `../rune-desktop-guidelines/README.md` y
 Mantén la ficha `../rune-desktop-guidelines/paletas/capturador.md`
 al cambiar la identidad visual o los datos del repositorio.
 
+## Rendimiento para la web
+
+- Sigue `../rune-desktop-guidelines/rendimiento/README.md`. El identificador de
+  `../rune-desktop-guidelines/paletas/capturador.md` es `capturador`: registra
+  cada serie en `../rune-desktop-guidelines/rendimiento/capturador/<serie>.json`.
+- Conserva aquí el código, el método reproducible y las muestras originales.
+  Enlaza la serie desde el informe. En el catálogo incluye resultados,
+  revisión, fecha, unidad, condiciones y referencia al método. Separa métodos,
+  plataformas y unidades incompatibles.
+- Usa `"machine": "pavilion-15-v1"` solo si se verificó el portátil de referencia.
+  En `environment` indica el sistema, kernel y sesión reales (y sistema de
+  archivos si se mide disco), sin repetir hardware. No atribuyas el perfil a
+  mediciones históricas de otros equipos.
+- Etiquetas y contexto en español e inglés. Registra `samples` en orden de
+  ejecución, sin calentamiento ni redondeo adicional. La web calcula la mediana.
+  Nunca inventes muestras: si solo queda un agregado histórico, usa `value`
+  y especifica el estadístico.
+- En el repositorio común, ejecuta `git pull --ff-only` antes de hacer un
+  commit separado con las series de Capturador. No edites otras aplicaciones.
+  Comunica las series creadas o actualizadas y el commit del catálogo al agente
+  web para que sincronice.
+
 ## Commits
 
 - Commits pequeños y frecuentes.
