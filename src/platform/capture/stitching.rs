@@ -332,7 +332,7 @@ impl FrameStitcher {
         };
         let new_hashes: Vec<u32> = new_bytes
             .chunks_exact(stride)
-            .map(|row| crate::png::crc32(&row[..compared]))
+            .map(|row| crc32fast::hash(&row[..compared]))
             .collect();
 
         if self.width.is_none() {
