@@ -30,13 +30,13 @@ I put Arch Linux and KDE Plasma on an old HP Pavilion and stopped just before in
 
 I’d already started Capturador. It became project **#001** because even to show you an empty desktop, I needed a screenshot.
 
-![My PC, My Software: the project laptop and six project cards, with #001 Capturador highlighted in red](docs/assets/desktop-en.png)
+![My PC, My Software: the project laptop and seven project cards, with #001 Capturador highlighted in red](docs/assets/desktop-en.png)
 
 ### How would I document a slow build?
 
 | Project | One journal entry, step by step |
 | :--- | :--- |
-| `#002` Mandao | Run the build in the terminal. |
+| `#002` Cacharrito | Run the build in the terminal. |
 | `#004` Chivato | Check which processes are using the CPU. |
 | `#001` **[Capturador](#highlights)** | **Capture both windows and combine them into one image.** |
 | `#003` Cajonera | Move the PNG into the journal folder. |

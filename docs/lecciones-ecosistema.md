@@ -11,7 +11,7 @@ ronda; los números y su detalle están en
 [PERF-AFTER-2](swarm/reports/PERF-AFTER-2.md),
 [PERF-AFTER-3](swarm/reports/PERF-AFTER-3.md),
 [PERF-I1](swarm/reports/PERF-I1.md) y
-[PERF-I2](swarm/reports/PERF-I2.md). Aplica a Capturador, Mandao, Cajonera,
+[PERF-I2](swarm/reports/PERF-I2.md). Aplica a Capturador, Cacharrito, Cajonera,
 Chivato, Papelillo, Insta Scouting y futuras apps Rune.
 
 Guía de aplicación a otros repositorios: [Arquitectura Rune](arquitectura-rune.md).
@@ -212,7 +212,7 @@ medición A/B en esta ronda, **H** = estimación sin medir.
 
 ## 8. Propuestas reutilizables para las hermanas
 
-Para Mandao, Cajonera, Chivato, Papelillo, Insta Scouting (y futuras apps Rune),
+Para Cacharrito, Cajonera, Chivato, Papelillo, Insta Scouting (y futuras apps Rune),
 por coste/beneficio. Cada propuesta cita la evidencia de Capturador; las
 constantes y los picos hay que remedirlos en cada app.
 

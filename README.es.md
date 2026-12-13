@@ -30,13 +30,13 @@ Instalé Arch Linux y KDE Plasma en un viejo HP Pavilion y paré justo antes de 
 
 Ya había empezado Capturador. Se convirtió en el proyecto **#001** porque hasta para enseñarte el escritorio vacío necesitaba una captura.
 
-![My PC, My Software: el portátil y las fichas de los seis proyectos, con el #001 Capturador destacado en rojo](docs/assets/desktop-es.png)
+![My PC, My Software: el portátil y las fichas de los siete proyectos, con el #001 Capturador destacado en rojo](docs/assets/desktop-es.png)
 
 ### ¿Cómo contaría en el diario por qué tarda tanto una compilación?
 
 | Proyecto | Una entrada del diario, paso a paso |
 | :--- | :--- |
-| `#002` Mandao | Lanzo la compilación en la terminal. |
+| `#002` Cacharrito | Lanzo la compilación en la terminal. |
 | `#004` Chivato | Miro qué procesos consumen CPU. |
 | `#001` **[Capturador](#funciones-destacadas)** | **Capturo las dos ventanas y las combino en una imagen.** |
 | `#003` Cajonera | Muevo el PNG a la carpeta del diario. |

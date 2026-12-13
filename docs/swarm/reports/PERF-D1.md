@@ -62,7 +62,7 @@
   lectura y derivación, top-k sin ordenar, memo por revisión, tickets «última
   gana» + guard RAII, liberar antes de materializar y números diminutos.
   Cada lección va marcada C (código/prueba), M (medida) o H (estimación).
-- Sección nueva **8. Propuestas reutilizables para las hermanas** (Mandao,
+- Sección nueva **8. Propuestas reutilizables para las hermanas** (Cacharrito,
   Cajonera, Chivato, Papelillo, Insta Scouting): 11 propuestas priorizadas, cada
   una con la evidencia de Capturador y la advertencia de remedir constantes.
 
