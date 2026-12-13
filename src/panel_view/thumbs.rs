@@ -20,11 +20,13 @@ pub(super) fn thumbnail(
     metrics: &Metrics,
     lang: crate::preferences::Language,
     image: Option<rune::Image>,
-    id: u64,
+    entry: &crate::batch::Capture,
     selected: bool,
-    name: &str,
+    width: f32,
 ) -> El {
-    let width = metrics.px(96.0);
+    let id = entry.id;
+    let name: &str = &entry.path.file_name().unwrap_or_default().to_string_lossy();
+    let width = metrics.px(width);
     let height = metrics.px(60.0);
     let mut card = el()
         .key(format!("panel-thumb-{id}"))
@@ -87,7 +89,11 @@ pub(super) fn thumbnail(
     card
 }
 
-pub(super) fn empty_strip(palette: &Palette, metrics: &Metrics, lang: crate::preferences::Language) -> El {
+pub(super) fn empty_strip(
+    palette: &Palette,
+    metrics: &Metrics,
+    lang: crate::preferences::Language,
+) -> El {
     el().w_full()
         .h(metrics.px(60.0))
         .radius(metrics.radius_md())

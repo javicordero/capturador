@@ -1,7 +1,7 @@
 //! Widgets y estilos compartidos de la vista del panel.
 //!
 //! Constructores de controles pequeños (botón de icono, botón primario,
-//! chips, insignias) y helpers de tipografía/claves. Todos son
+//! chips) y helpers de tipografía/claves. Todos son
 //! `pub(super)`: solo los usa el resto de `panel_view`.
 
 use crate::{
@@ -15,42 +15,56 @@ pub(super) fn label(size: f32, weight: f32) -> TextStyle {
 }
 
 pub(super) fn icon_button(
-    palette: &Palette,
-    metrics: &Metrics,
+    (palette, metrics): (&Palette, &Metrics),
+    caption: &str,
+    active: bool,
     glyph: &'static Icon,
     tooltip: &str,
     enabled: bool,
     action: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
-    let mut button = el()
+    let mut button = rune::row()
         .key(format!("panel-{}", glyph.name))
         .role("button")
         .label(tooltip)
         .help(tooltip)
-        .size(metrics.px(26.0), metrics.px(26.0))
+        .h(metrics.px(26.0))
+        .px(metrics.px(if caption.is_empty() { 6.0 } else { 8.0 }))
+        .gap(metrics.px(5.0))
         .center()
         .radius(metrics.radius_sm())
-        .fill(if enabled {
+        .fill(if active {
+            palette.surface_active
+        } else if caption.is_empty() {
+            palette.window_opaque
+        } else {
             palette.surface
-        } else {
-            palette.surface.alpha(0.35)
-        })
-        .border(metrics.px(1.0), palette.border)
-        .hover_fill(if enabled {
-            palette.surface_hover
-        } else {
-            palette.surface.alpha(0.35)
         })
         .disabled(!enabled)
         .focusable(enabled);
     if enabled {
-        button = button.on_press_tx(move |s: &mut State, tx| action(s, tx));
+        button = button
+            .hover_fill(palette.surface_hover)
+            .on_press_tx(move |s: &mut State, tx| action(s, tx));
     }
-    button.child(icon(glyph, metrics.px(14.0)).color(if enabled {
-        palette.text_secondary
+    let ink = if !enabled {
+        palette.text_tertiary
+    } else if active {
+        palette.accent
     } else {
-        palette.text_tertiary.alpha(0.47)
-    }))
+        palette.text_secondary
+    };
+    button = button.child(icon(glyph, metrics.px(15.0)).color(ink));
+    if !caption.is_empty() {
+        button = button.child(text(caption).font(label(11.5, 550.0)).color(
+            if enabled && !active {
+                palette.text
+            } else {
+                ink
+            },
+        ));
+    }
+    button
 }
 
 pub(super) fn primary_button(
@@ -107,7 +121,9 @@ pub(super) fn chip(
     active: bool,
     action: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
-    el().key(format!("panel-chip-{}", chip_slug(label_text)))
+    el().grow(1.0)
+        .center()
+        .key(format!("panel-chip-{}", chip_slug(label_text)))
         .role("button")
         // El texto visible es corto; la etiqueta accesible y el tooltip llevan
         // la explicación completa (no solo el hover).
@@ -133,23 +149,6 @@ pub(super) fn chip(
         }))
         .child(text(label_text).font(label(11.0, 500.0)).color(if active {
             palette.text
-        } else {
-            palette.text_secondary
-        }))
-}
-
-pub(super) fn badge(palette: &Palette, metrics: &Metrics, value: &str, accent: bool) -> El {
-    el().h(metrics.px(18.0))
-        .px(metrics.px(7.0))
-        .center()
-        .radius(metrics.px(9.0))
-        .fill(if accent {
-            palette.accent.alpha(0.14)
-        } else {
-            palette.surface
-        })
-        .child(text(value).font(label(10.0, 600.0)).color(if accent {
-            palette.accent
         } else {
             palette.text_secondary
         }))

@@ -1,10 +1,5 @@
-//! Panel principal rediseñado: tarjeta flotante compacta tipo CleanShot X.
-//!
-//! Estructura: cabecera (marca oficial sin placa, contador, acciones), fila
-//! secundaria plegable (modos de captura o variantes de combinación), tira de
-//! miniaturas reales con
-//! selección/hover, botón primario de captura y barra de acciones por iconos con
-//! tooltip, más una línea de estado.
+//! Panel flotante: cabecera de sesión y ventana, barra de captura y acciones,
+//! opciones desplegables, galería con miniaturas y línea de estado.
 //!
 //! Todo el color sale de [`crate::panel_theme`]; los iconos de
 //! [`crate::icons`]; la marca oficial de `brand`; las miniaturas de
@@ -19,7 +14,7 @@
 //! # Aviso de Impr Pant
 //!
 //! Cuando Windows entrega Impr Pant a Recortes, el panel inserta una banda
-//! compacta **entre la cabecera y la fila secundaria** (clave
+//! compacta **entre la cabecera y la barra de acciones** (clave
 //! `panel-printscreen-notice`) con dos controles: `panel-printscreen-fix`
 //! («Arreglar Impr Pant», un clic) y `panel-printscreen-why` («Por qué», abre
 //! Ajustes). La banda **solo** existe si [`State::printscreen_needs_fix`] es
@@ -74,7 +69,7 @@ use texts::{
     KEY_SAVE_HELP, KEY_SESSION_FINISH_HELP, KEY_SESSION_START_HELP, tr_or, trf_or,
 };
 use thumbs::{empty_strip, thumbnail};
-use widgets::{badge, chip, icon_button, label, primary_button};
+use widgets::{chip, icon_button, label, primary_button};
 
 /// Geometría vertical compartida por la vista y el filtro de armado del teclado.
 ///
@@ -149,6 +144,7 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
     let lang = s.preferences.language;
     let idle = !s.busy;
     let count = s.batch.count();
+    let controls = (&palette, &metrics);
     let selected = s.panel_selected_count();
 
     let gallery_button = |button: El, description: &str| {
@@ -168,8 +164,8 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         }
     };
 
-    // Cabecera: marca + contadores + acciones de ventana.
-    let mut header = row()
+    // Cabecera: marca + sesión e historial + acciones de ventana.
+    let header = row()
         .key("panel-header")
         .w_full()
         .h(metrics.px(HEADER_HEIGHT))
@@ -190,52 +186,59 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
                 ))
                 .window_drag(),
         )
-        .child({
-            let count_text = i18n::capture_count(lang, count as u32);
-            let counter = badge(&palette, &metrics, &count_text, idle && count > 0);
-            if count > 0 {
-                gallery_button(counter.key("panel-gallery"), &count_text)
-            } else {
-                counter
-            }
-        });
-    if s.batch.in_session() {
-        header = header.child(badge(
-            &palette,
-            &metrics,
-            i18n::tr(lang, "panel.session"),
-            true,
-        ));
-    }
-    header = header
         .child(el().grow(1.0))
         .child(icon_button(
-            &palette,
-            &metrics,
-            &icons::MONITOR,
-            tr_or(
+            controls,
+            i18n::tr(
                 lang,
-                KEY_MODES_HELP,
-                "Modos de captura: elige qué recuadro capturar.",
+                if s.batch.in_session() {
+                    "action.finish_session"
+                } else {
+                    "panel.session"
+                },
             ),
+            s.batch.in_session(),
+            if s.batch.in_session() {
+                &icons::STOP
+            } else {
+                &icons::SESSION
+            },
+            if s.batch.in_session() {
+                tr_or(
+                    lang,
+                    KEY_SESSION_FINISH_HELP,
+                    "Finalizar sesión: conserva el lote.",
+                )
+            } else {
+                tr_or(
+                    lang,
+                    KEY_SESSION_START_HELP,
+                    "Iniciar sesión: agrupa capturas; los avisos se apilan y caducan solos.",
+                )
+            },
             idle,
-            |s, tx| s.toggle_panel_secondary(crate::ui::PanelSecondary::Modes, tx),
+            |s, _| s.toggle_session(),
+        ))
+        .child(
+            el().size(metrics.px(1.0), metrics.px(16.0))
+                .fill(palette.border),
+        )
+        .child(icon_button(
+            controls,
+            "",
+            false,
+            &icons::HISTORY,
+            i18n::tr(lang, "history.title"),
+            idle,
+            |s, _| {
+                s.refresh_history();
+                s.open_settings();
+            },
         ))
         .child(icon_button(
-            &palette,
-            &metrics,
-            &icons::COMBINE,
-            tr_or(
-                lang,
-                KEY_COMBINE_HELP,
-                "Combinar: elige la disposición del lote en una imagen.",
-            ),
-            count >= 2 && idle,
-            |s, tx| s.toggle_panel_secondary(crate::ui::PanelSecondary::Combine, tx),
-        ))
-        .child(icon_button(
-            &palette,
-            &metrics,
+            controls,
+            "",
+            false,
             &icons::SETTINGS,
             i18n::tr(lang, "action.open_settings"),
             true,
@@ -243,8 +246,9 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         ))
         .child(
             icon_button(
-                &palette,
-                &metrics,
+                controls,
+                "",
+                false,
                 &icons::CLOSE,
                 i18n::tr(lang, "panel.close"),
                 true,
@@ -269,12 +273,110 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         .child(header);
 
     // Aviso de Impr Pant: solo cuando el estado lo pide. Fila propia, entre la
-    // cabecera (zona de arrastre y X) y la fila secundaria; nunca las solapa.
+    // cabecera (zona de arrastre y X) y la barra de acciones; nunca las solapa.
     if let Some(notice) = notice.as_ref() {
         card = card.child(printscreen_band(&palette, &metrics, lang, notice));
     }
 
-    // Fila secundaria: modos o combinación, nunca dominante.
+    // Los modos se abren junto a Capturar; la papelera se separa del lote.
+    let actions = row()
+        .w_full()
+        .gap(metrics.px(5.0))
+        .center_y()
+        .child(primary_button(
+            &palette,
+            &metrics,
+            &icons::CAMERA,
+            i18n::tr(lang, "panel.capture"),
+            idle,
+            |s, _| s.capture_mode(CaptureMode::Region),
+        ))
+        .child(
+            icon_button(
+                controls,
+                "",
+                s.panel_secondary() == Some(crate::ui::PanelSecondary::Modes),
+                &icons::CHEVRON_DOWN,
+                tr_or(
+                    lang,
+                    KEY_MODES_HELP,
+                    "Modos de captura: elige qué recuadro capturar.",
+                ),
+                idle,
+                |s, tx| s.toggle_panel_secondary(crate::ui::PanelSecondary::Modes, tx),
+            )
+            // Conservar la clave original del selector al cambiar el glifo.
+            .key(format!("panel-{}", icons::MONITOR.name))
+            .fill(
+                if s.panel_secondary() == Some(crate::ui::PanelSecondary::Modes) {
+                    palette.surface_active
+                } else {
+                    palette.surface
+                },
+            )
+            .size(metrics.px(30.0), metrics.px(30.0))
+            .radius(metrics.radius_md()),
+        )
+        .child(el().grow(1.0))
+        .child(icon_button(
+            controls,
+            i18n::tr(lang, "action.recopy"),
+            false,
+            &icons::COPY,
+            i18n::tr(lang, "action.recopy"),
+            count > 0 && idle,
+            |s, _| s.copy(),
+        ))
+        .child(icon_button(
+            controls,
+            i18n::tr(lang, "action.save"),
+            false,
+            &icons::SAVE,
+            tr_or(lang, KEY_SAVE_HELP, "Guardar todo el lote en archivos."),
+            count > 0 && idle,
+            |s, tx| s.save(tx),
+        ))
+        .child(icon_button(
+            controls,
+            i18n::tr(lang, "panel.combine"),
+            s.panel_secondary() == Some(crate::ui::PanelSecondary::Combine),
+            &icons::COMBINE,
+            tr_or(
+                lang,
+                KEY_COMBINE_HELP,
+                "Combinar: elige la disposición del lote en una imagen.",
+            ),
+            count >= 2 && idle,
+            |s, tx| s.toggle_panel_secondary(crate::ui::PanelSecondary::Combine, tx),
+        ))
+        .child(icon_button(
+            controls,
+            "",
+            false,
+            &icons::PIN,
+            tr_or(
+                lang,
+                KEY_PIN_HELP,
+                "Fijar la última captura en una ventana aparte.",
+            ),
+            count > 0 && idle,
+            |s, _| s.pin_last(),
+        ))
+        .child(
+            el().size(metrics.px(1.0), metrics.px(16.0))
+                .fill(palette.border),
+        )
+        .child(icon_button(
+            controls,
+            "",
+            false,
+            &icons::TRASH,
+            i18n::tr(lang, "action.clear_batch"),
+            count > 0 && idle,
+            |s, _| s.clear(),
+        ));
+    card = card.child(actions);
+
     match s.panel_secondary() {
         Some(crate::ui::PanelSecondary::Modes) => {
             let modes = row()
@@ -411,129 +513,80 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
     if count == 0 {
         strip = strip.child(empty_strip(&palette, &metrics, lang));
     } else {
+        let count_text = i18n::capture_count(lang, count as u32);
+        let gallery = col()
+            .key("panel-gallery")
+            .size(metrics.px(94.0), metrics.px(60.0))
+            .radius(metrics.radius_md())
+            .fill(palette.surface)
+            .center()
+            .gap(metrics.px(3.0))
+            .child(
+                row()
+                    .center_y()
+                    .gap(metrics.px(4.0))
+                    .child(rune::icon(&icons::GRID, metrics.px(14.0)).color(palette.accent))
+                    .child(
+                        text(i18n::tr(lang, "action.gallery"))
+                            .font(label(12.0, 600.0))
+                            .color(palette.text),
+                    ),
+            )
+            .child(
+                text(if selected > 0 {
+                    format!("{selected} / {count}")
+                } else {
+                    count_text.clone()
+                })
+                .font(label(10.5, 500.0))
+                .color(palette.text_secondary),
+            );
+        strip = strip.child(gallery_button(gallery, &count_text));
+        // Reservar el acceso +N solo al desbordar la tira.
+        let thumb_width = match count {
+            1..=4 => 96.0,
+            5 => 85.0,
+            _ => 76.0,
+        };
         for entry in s.batch.entries().take(5) {
             strip = strip.child(thumbnail(
                 &palette,
                 &metrics,
                 lang,
                 s.thumb_image(entry.id),
-                entry.id,
+                entry,
                 s.panel_is_selected(entry.id),
-                &entry.path.file_name().unwrap_or_default().to_string_lossy(),
+                thumb_width,
             ));
         }
         if count > 5 {
             let extra = count - 5;
-            let description = trf_or(
-                lang,
-                KEY_MORE,
-                "{n} capturas más",
-                "n",
-                &extra.to_string(),
-            );
-            let more = el().key("panel-more")
+            let description = trf_or(lang, KEY_MORE, "{n} capturas más", "n", &extra.to_string());
+            let more = el()
+                .key("panel-more")
                 .size(metrics.px(42.0), metrics.px(60.0))
                 .center()
                 .radius(metrics.radius_md())
-                .fill(if idle { palette.accent.alpha(0.14) } else { palette.surface })
+                .fill(if idle {
+                    palette.accent.alpha(0.14)
+                } else {
+                    palette.surface
+                })
                 .child(
                     text(format!("+{extra}"))
                         .font(label(11.5, 600.0))
-                        .color(if idle { palette.accent } else { palette.text_secondary }),
+                        .color(if idle {
+                            palette.accent
+                        } else {
+                            palette.text_secondary
+                        }),
                 );
             strip = strip.child(gallery_button(more, &description));
         }
     }
     card = card.child(strip);
 
-    // Barra inferior: acción primaria + iconos + estado.
-    let mut actions = row()
-        .w_full()
-        .gap(metrics.px(5.0))
-        .center_y()
-        .child(primary_button(
-            &palette,
-            &metrics,
-            &icons::CAMERA,
-            i18n::tr(lang, "panel.capture"),
-            idle,
-            |s, _| s.capture_mode(CaptureMode::Region),
-        ))
-        .child(el().grow(1.0))
-        .child(icon_button(
-            &palette,
-            &metrics,
-            &icons::COPY,
-            i18n::tr(lang, "action.recopy"),
-            count > 0 && idle,
-            |s, _| s.copy(),
-        ))
-        .child(icon_button(
-            &palette,
-            &metrics,
-            &icons::SAVE,
-            tr_or(lang, KEY_SAVE_HELP, "Guardar todo el lote en archivos."),
-            count > 0 && idle,
-            |s, tx| s.save(tx),
-        ))
-        .child(icon_button(
-            &palette,
-            &metrics,
-            &icons::PIN,
-            tr_or(
-                lang,
-                KEY_PIN_HELP,
-                "Fijar la última captura en una ventana aparte.",
-            ),
-            count > 0 && idle,
-            |s, _| s.pin_last(),
-        ));
-    actions = actions
-        .child(icon_button(
-            &palette,
-            &metrics,
-            &icons::HISTORY,
-            i18n::tr(lang, "history.title"),
-            idle,
-            |s, _| {
-                s.refresh_history();
-                s.open_settings();
-            },
-        ))
-        .child(icon_button(
-            &palette,
-            &metrics,
-            if s.batch.in_session() {
-                &icons::STOP
-            } else {
-                &icons::SESSION
-            },
-            if s.batch.in_session() {
-                tr_or(
-                    lang,
-                    KEY_SESSION_FINISH_HELP,
-                    "Finalizar sesión: conserva el lote.",
-                )
-            } else {
-                tr_or(
-                    lang,
-                    KEY_SESSION_START_HELP,
-                    "Iniciar sesión: agrupa capturas; los avisos se apilan y caducan solos.",
-                )
-            },
-            idle,
-            |s, _| s.toggle_session(),
-        ))
-        .child(icon_button(
-            &palette,
-            &metrics,
-            &icons::TRASH,
-            i18n::tr(lang, "action.clear_batch"),
-            count > 0 && idle,
-            |s, _| s.clear(),
-        ));
-    card = card.child(actions);
-
+    // Estado del panel.
     let status = if s.busy {
         i18n::tr(lang, "panel.busy").to_string()
     } else if s.message.is_empty() {
@@ -566,12 +619,6 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
                     .truncate(),
             ),
     );
-
-    if selected > 0 {
-        // Selection is already visible on the cards; the status line keeps the
-        // panel height compact instead of adding a second line.
-        let _ = selected;
-    }
 
     // Raíz: toda la ventana es superficie. Sin margen exterior (el cliente mide
     // lo mismo que la tarjeta) y con el mismo relleno opaco para que no haya
@@ -606,7 +653,6 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         })
         .child(card)
 }
-
 
 #[cfg(test)]
 mod tests;
