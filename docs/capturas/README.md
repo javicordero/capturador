@@ -1,22 +1,21 @@
 # Capturas de la interfaz
 
-Fecha: 2026-12-12. Binario: `target/debug/capturador.exe`, compilado desde
-`e22f02e` con `cargo build --locked --features rune/tooling` (Rune
-`a32440d`).
+Fecha: 2026-12-13. Binario Linux: `target/debug/capturador`, compilado con
+`cargo build --locked --features rune/tooling` (Rune `a32440d`).
 
 El set vigente vive en [`actual/`](actual/) y son **renders deterministas** del
 panel en modo demo (Rune headless con `--snap`), no ventanas nativas. Los datos
 son sintéticos y cada captura fija su tema con `--theme`, para no depender del
-tema de Windows del equipo.
+tema del escritorio.
 
 ## Set actual
 
 | Archivo | Escena | Tema | Tamaño lógico | PNG | Bytes | SHA-256 (16) |
 |---|---|---|---|---|---|---|
-| `actual/panel-lote-oscuro.png` | `lote` | oscuro | 572×176 pt | 1144×352 | 38660 | `6FEFA97FE7434485` |
-| `actual/panel-lote-claro.png` | `lote` | claro | 572×176 pt | 1144×352 | 38681 | `C8151576450A58E0` |
-| `actual/panel-modos-oscuro.png` | `modos` | oscuro | 572×208 pt | 1144×416 | 50552 | `3F6B0B2F44342F34` |
-| `actual/panel-modos-claro.png` | `modos` | claro | 572×208 pt | 1144×416 | 50342 | `A62A8C88AF022B6F` |
+| `actual/panel-lote-oscuro.png` | `lote` | oscuro | 572×176 pt | 1144×352 | 50296 | `BA6F0461F08015A7` |
+| `actual/panel-lote-claro.png` | `lote` | claro | 572×176 pt | 1144×352 | 49534 | `1B0E239ED4E0F9DB` |
+| `actual/panel-modos-oscuro.png` | `modos` | oscuro | 572×208 pt | 1144×416 | 61347 | `C422BC50F51C4FB1` |
+| `actual/panel-modos-claro.png` | `modos` | claro | 572×208 pt | 1144×416 | 60352 | `760C57682367307B` |
 
 Todas con `--scale 2` (2×, texto nítido) y `--settle`. `PANEL_SIZE` es 572×176
 y `PANEL_SIZE_EXPANDED` 572×208 (`src/ui/window.rs`); `modos` usa la base
@@ -24,13 +23,31 @@ expandida porque despliega la fila secundaria. La banda de Impr Pant no aparece
 en estos renders: sumaría `NOTICE_EXTRA_HEIGHT` = 37 pt (213/245).
 
 **Por qué estas dos escenas en dos temas:** `lote` muestra el estado compacto y
-el flujo principal (cabecera, tira de tres miniaturas, acciones por icono y
-estado); `modos` muestra la fila secundaria desplegada, que es la parte que más
+el flujo principal (cabecera, barra de acciones, galería con tres miniaturas
+y estado); `modos` muestra la fila secundaria desplegada, que es la parte que más
 ha cambiado. Las miniaturas salen de `screenshots::sample_batch`, sin nombres
 de archivo reales, rutas ni historial del usuario. El par claro/oscuro enseña
 las dos paletas propias del panel; la clara no es una inversión de la oscura.
 
 ## Cómo regenerarlas
+
+En Linux, con el binario indicado arriba, se usó un perfil XDG temporal.
+La fila de modos incluye «Scroll» solo en Windows.
+
+```sh
+out=$(mktemp -d)
+export CAPTURADOR_SHOT=panel XDG_CONFIG_HOME="$out" XDG_DATA_HOME="$out"
+for scene in lote modos; do
+  size=176
+  if [ "$scene" = modos ]; then size=208; fi
+  for theme in light dark; do
+    target/debug/capturador --snap "$out/$scene-$theme.png" --theme "$theme" \
+      --scene "$scene" --size "572x$size" --scale 2 --settle
+  done
+done
+```
+
+En Windows:
 
 1. Compilar con la feature de tooling. **El binario release empaquetado no la
    incluye y `--snap` no hace nada**:
@@ -72,7 +89,7 @@ Windows), `--size` se da en puntos y `--scale` multiplica a píxeles.
 > (Windows en claro) el set llamado «oscuro» era en realidad el claro. Las
 > capturas actuales fijan el tema explícito.
 
-## Aislamiento de datos y riesgo
+## Aislamiento de datos y riesgo en Windows
 
 - `LOCALAPPDATA` redirigido a un perfil temporal vacío: al terminar, el
   directorio `Capturador` sigue vacío, sin `preferences.json`. Las
@@ -102,8 +119,10 @@ de esas carpetas que ya no existen; no se reescriben.
   +37 pt con la banda de Impr Pant: 213/245), sin barra de título clásica,
   esquinas redondeadas y fondo opaco del propio tema.
 - HUD de sesión: 334×68 lógicos (`src/ui/window.rs`).
-- Miniaturas reales en fila con selección/hover; contador en la cabecera.
-- Acciones por icono con tooltip; «Capturar» es la acción primaria.
+- Miniaturas reales en fila con selección/hover; el acceso a Galería indica el
+  total o la relación entre selección y total.
+- Sesión e historial en la cabecera. «Capturar» y su desplegable comparten
+  barra con las acciones del lote. La papelera tiene un separador propio.
 - Modos y combinación en filas secundarias plegables.
 - Paletas oscura y clara propias (`src/panel_theme.rs`), no invertidas.
 - Ventana sin activación (`WS_EX_NOACTIVATE`), fuera de Alt+Tab/taskbar, con
