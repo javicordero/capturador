@@ -1,0 +1,18 @@
+# Scroll manual y portapapeles en Linux
+
+El panel abre una ventana Rune compartida; la CLI `--scroll-capture` usa la misma vista con el panel oculto. El portal autoriza una fuente sin persistencia. El primer fotograma, anterior al selector, sirve de referencia. El selector usa las coordenadas físicas de la imagen, con dimensiones pares. GStreamer entrega la muestra más reciente; el acumulador descarta duplicados y desplazamientos no verificables. El programa no inyecta eventos.
+
+## Reproducción
+
+- Arch: GStreamer, `gst-plugins-base`, `gst-plugin-pipewire`, `pipewire`, el portal y un backend ScreenCast. Comprobar `pkg-config --modversion gstreamer-1.0`, `gst-inspect-1.0 pipewiresrc` y `gst-inspect-1.0 videoconvert`.
+- Debian/Ubuntu: añadir `libgstreamer1.0-dev` para compilar; `gstreamer1.0-plugins-base` y `gstreamer1.0-pipewire` para scroll. El portal GTK por sí solo no proporciona ScreenCast.
+- `cargo test --locked ui::scroll` ejercita la vista y el recorte con solape conocido. `bash packaging/linux/test-clipboard.sh` usa KWin virtual y `wl-paste` en una sesión desechable.
+- En **Modos → Scroll**, cancelar el portal: la interfaz debe volver y conservarse el lote. Repetir, compartir una ventana de texto con líneas numeradas, seleccionar solo el texto, empezar, bajar despacio y terminar. Comprobar continuidad, altura y PNG. En monitor completo mover el control fuera del recorte. Con foco en el control, `Esc` cancela.
+- Repetir con escala fraccionaria, desplazamiento rápido, una página con elementos animados y cambio de tamaño de la fuente. Confirmar que al perder solape se avisa y al cambiar dimensiones se interrumpe. Verificar que se cierra el indicador de compartir. En CLI, éxito imprime una ruta y no copia.
+- Probar el mismo lote con Dolphin y un editor de imágenes; un PNG de más de 32 MiB supera el límite por formato de Rune, por lo que se conservan archivos y rutas. Comprobar por separado el comportamiento tras cerrar la aplicación.
+
+## Límites
+
+El avance es vertical hacia abajo y con coincidencia de filas. Si no hay solape, retrocede hasta recuperarlo; terminar guarda solo lo verificado. El límite de imagen acumulada es de 256 MiB. El selector expira a los tres minutos; la captura sin progreso, a los cinco. Un error aborta la captura. La sesión de escritorio puede restringir las fuentes o rechazar el cursor oculto. No se presupone que todo X11 disponga de portal.
+
+Referencias de diseño: [WayScrollShot](https://github.com/jswysnemc/wayscrollshot/blob/ab15b8a44326b1c20252447ab6b656333d116649/src/capture.rs) separa región y proveedor; [Shotori](https://github.com/shotori-screenshot/shotori/blob/aa1fc73a547570cfe7404d2aff9172d70b9a6d60/src/platform/scroll_capture/session.rs) distingue inactividad y adquisición. Aquí se reutilizan el portal y el selector de Grabador, además del acumulador de Capturador.

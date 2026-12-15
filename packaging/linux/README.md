@@ -45,7 +45,8 @@ packaging/linux/
 ## Requirements
 
 - A Linux host with Rust (the pinned toolchain in `rust-toolchain.toml`),
-  `pkg-config`, `libxkbcommon-dev` and `libwayland-dev` to compile.
+  `pkg-config`, `libxkbcommon-dev`, `libgstreamer1.0-dev` and `libwayland-dev` to compile.
+  Scroll requires a ScreenCast portal backend, PipeWire, `gstreamer1.0-pipewire` and `gstreamer1.0-plugins-base`.
 - Optional: `dpkg-deb` (Debian/Ubuntu), `desktop-file-utils` and
   `appstream` to validate the metadata, `linuxdeploy` and `appimagetool`
   for the AppImage.

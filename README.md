@@ -51,7 +51,7 @@ I’d already started Capturador. It became project **#001** because even to sho
 Install Capturador for my Linux user from the public repository
 https://github.com/javicordero/capturador (main).
 Check the requirements in docs/linux-validacion.md, including the
-Screenshot portal on Wayland. Use a clean checkout and no sudo.
+Screenshot portal on Wayland and GStreamer 1.0 development headers (docs/scroll-manual.md). Use a clean checkout and no sudo.
 From the repository root, stop if any step fails:
 bash packaging/linux/build-tarball.sh
 tar -xzf packaging/linux/out/Capturador-*.tar.gz
@@ -84,7 +84,7 @@ cargo build --release --locked
 
 ### Linux
 
-Linux support is in testing. You’ll need Git, Bash, [rustup](https://rustup.rs/), a C/C++ toolchain, Vulkan drivers and the [desktop dependencies](docs/linux-validacion.md). From a fresh checkout:
+Linux support is in testing. You’ll need Git, Bash, [rustup](https://rustup.rs/), a C/C++ toolchain, Vulkan drivers, [GStreamer development headers](docs/scroll-manual.md) and the [desktop dependencies](docs/linux-validacion.md). From a fresh checkout:
 
 ```bash
 git clone https://github.com/javicordero/capturador.git
@@ -102,10 +102,11 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 ![Light panel with the capture mode picker expanded](docs/capturas/actual/panel-modos-claro.png)
 
 - **Keep a menu open.** Start a session and capture each step as you go. A floating counter shows how many you have.
-- **Paste the batch.** On Windows, paste all the files into a folder or the latest image into an editor. Linux publishes one clipboard format at a time.
+- **Paste the batch.** On Windows, paste all the files into a folder or the latest image into an editor. On Linux, Rune offers files, paths and the last PNG (up to 32 MiB) together. Support depends on the backend and destination.
 - **Make one illustration.** Open the gallery from the counter, reorder the steps and combine them into one PNG.
 - **Keep a reference in sight.** Pin a screenshot above other windows while you work.
 - **Revisit earlier captures.** Preview your local history, set a retention period or clear it in Settings.
+- **Capture a long page (Linux, experimental).** Choose **Modes → Scroll**, share a window if possible, drag over the content and press **Start**. Keep the controls outside the selection. Scroll down slowly and check that the height grows before pressing **Finish**. Press `Esc` with the controls focused to cancel. Only verified overlaps are kept. Requires the ScreenCast portal, PipeWire and GStreamer (`pipewiresrc`, `videoconvert`).
 - **Capture a long page (Windows).** Choose **Modes → Scroll**, hold the left mouse button over the window and scroll slowly so each view overlaps the previous one. Hold the pointer at the bottom edge for automatic scrolling. Release to finish or press `Esc` to cancel. Large jumps and lazy loading can leave gaps.
 
 ## Performance

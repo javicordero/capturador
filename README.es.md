@@ -51,7 +51,7 @@ Ya había empezado Capturador. Se convirtió en el proyecto **#001** porque hast
 Instala Capturador para mi usuario de Linux desde el repositorio público
 https://github.com/javicordero/capturador (main).
 Comprueba los requisitos de docs/linux-validacion.md, incluido el
-portal Screenshot en Wayland. Usa una copia limpia y no uses sudo.
+portal Screenshot en Wayland y las cabeceras de GStreamer 1.0 (docs/scroll-manual.md). Usa una copia limpia y no uses sudo.
 Desde la raíz, detente si falla algún paso:
 bash packaging/linux/build-tarball.sh
 tar -xzf packaging/linux/out/Capturador-*.tar.gz
@@ -84,7 +84,7 @@ cargo build --release --locked
 
 ### Linux
 
-Linux está en pruebas. Necesitas Git, Bash, [rustup](https://rustup.rs/), herramientas de compilación de C/C++, controladores Vulkan y las [dependencias del escritorio](docs/linux-validacion.md). Desde una copia nueva:
+Linux está en pruebas. Necesitas Git, Bash, [rustup](https://rustup.rs/), herramientas de compilación de C/C++, controladores Vulkan, [cabeceras de GStreamer](docs/scroll-manual.md) y las [dependencias del escritorio](docs/linux-validacion.md). Desde una copia nueva:
 
 ```bash
 git clone https://github.com/javicordero/capturador.git
@@ -102,10 +102,11 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 ![Panel claro con la fila de modos de captura desplegada](docs/capturas/actual/panel-modos-claro.png)
 
 - **Captura un menú paso a paso.** Inicia una sesión y avanza sin parar a guardar. Un contador flotante te dice cuántas capturas llevas.
-- **Pega el lote.** En Windows, pega todos los archivos en una carpeta o la última imagen en un editor. Linux publica un solo formato cada vez en el portapapeles.
+- **Pega el lote.** En Windows, pega todos los archivos en una carpeta o la última imagen en un editor. En Linux, Rune ofrece los archivos, las rutas y el último PNG (hasta 32 MiB) en una misma operación. Depende del backend y del destino.
 - **Crea una sola ilustración.** Abre la galería desde el contador, ordena los pasos y combínalos en un PNG.
 - **Ten una referencia a la vista.** Fija una captura sobre las demás ventanas mientras trabajas.
 - **Recupera capturas.** Consulta el historial local, elige cuánto tiempo conservarlo o límpialo desde Ajustes.
+- **Captura una página larga (Linux, experimental).** En **Modos → Scroll**, comparte preferentemente una ventana, arrastra para delimitar el contenido y pulsa **Empezar**. Mantén el control fuera del recuadro. Baja despacio y comprueba que aumenta la altura antes de pulsar **Terminar**. `Esc` con el control enfocado cancela. Solo se conserva el tramo con solape verificado. Requiere el portal ScreenCast, PipeWire y GStreamer (`pipewiresrc`, `videoconvert`).
 - **Captura una página larga (Windows).** Elige **Modos → Scroll**, mantén pulsado el botón izquierdo sobre la ventana y baja despacio para que las vistas se solapen. Deja el puntero en el borde inferior para avanzar automáticamente. Suelta para terminar o pulsa `Esc` para cancelar. Los saltos grandes y la carga diferida pueden dejar huecos.
 
 ## Rendimiento
