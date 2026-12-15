@@ -106,7 +106,7 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 - **Make one illustration.** Open the gallery from the counter, reorder the steps and combine them into one PNG.
 - **Keep a reference in sight.** Pin a screenshot above other windows while you work.
 - **Revisit earlier captures.** Preview your local history, set a retention period or clear it in Settings.
-- **Capture (Linux).** Share a window if possible and drag to select. On release, press **Finish** for a still or scroll down slowly in the original window: the image extends automatically on verified overlaps. Keep the controls outside the selection. **Finish** confirms; `Esc` with the controls focused cancels. Extension is experimental and needs ScreenCast, PipeWire and GStreamer (`pipewiresrc`, `videoconvert`). If unavailable, the app tries a still capture.
+- **Capture (Linux).** Share a window if possible and drag to select. On X11, keep the pointer held at the bottom edge of the selection and the target window scrolls automatically while the image extends on verified overlaps; release to finish. On Wayland, after releasing, scroll down slowly in the original window and press **Finish**: keep the controls outside the selection, and `Esc` with the controls focused cancels. Extension is experimental and on Wayland needs ScreenCast, PipeWire and GStreamer (`pipewiresrc`, `videoconvert`). If unavailable, the app tries a still capture.
 - **Capture a long page (Windows).** Choose **Modes → Scroll**, hold the left mouse button over the window and scroll slowly so each view overlaps the previous one. Hold the pointer at the bottom edge for automatic scrolling. Release to finish or press `Esc` to cancel. Large jumps and lazy loading can leave gaps.
 
 ## Performance
