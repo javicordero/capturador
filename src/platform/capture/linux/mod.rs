@@ -59,6 +59,18 @@ pub fn select_region() -> Result<Option<Region>, String> {
 pub fn live_capture() -> Result<Option<Region>, String> {
     crate::ui::scroll::standalone()
 }
+/// Captura con scroll por borde inferior en X11 nativo: overlay real sobre
+/// la pantalla y rueda sintética (XTEST) mientras el arrastre se mantiene
+/// en el borde inferior. Devuelve None cuando no aplica (sesión Wayland
+/// u otro entorno, o sin la extensión XTEST) para degradar al flujo
+/// ScreenCast manual, que no inyecta nada.
+#[cfg(target_os = "linux")]
+pub fn try_x11_scroll() -> Option<Result<Option<Region>, String>> {
+    if crate::platform::session::current().is_wayland() || !x11::scroll_supported() {
+        return None;
+    }
+    Some(x11::scroll_capture())
+}
 
 /// Marca de diagnóstico: no-op en Linux (la sonda QPC es de Windows).
 #[cfg(target_os = "linux")]
@@ -190,6 +202,38 @@ pub(crate) fn primary_monitor(monitors: &[MonitorGeometry]) -> Option<RectI> {
 
 /// Recorta un rectángulo (posiblemente negativo, p. ej. un marco de ventana) al
 /// root `[0,width)×[0,height)`. Reutiliza [`clamp_rect`].
+/// Zona inferior (px desde el borde inferior) que dispara el auto-scroll
+/// al arrastrar en X11: puntero mantenido en el borde o más allá de él.
+pub(crate) const EDGE_SCROLL_ZONE: i32 = 24;
+
+/// Ticks de rueda sin filas nuevas antes de entregar el parcial cosido.
+pub(crate) const EDGE_SCROLL_MAX_STALL_TICKS: u32 = 12;
+
+/// Puro: ¿el arrastre hacia abajo mantiene el puntero en la zona inferior
+/// de la selección? anchor es la esquina inicial; arrastrar hacia abajo
+/// exige point.y mayor o igual que anchor.y. Vale también más allá del
+/// borde inferior.
+pub(crate) fn bottom_edge_active(selection: RectI, anchor: PointI, point: PointI) -> bool {
+    !selection.is_empty()
+        && point.y >= anchor.y
+        && point.y >= selection.bottom.saturating_sub(EDGE_SCROLL_ZONE)
+}
+
+/// Puro: ¿debe seguir el auto-scroll por borde en el siguiente tick?
+/// Exige botón primario pulsado, puntero en la zona inferior y que los
+/// ticks no lleven EDGE_SCROLL_MAX_STALL_TICKS seguidos sin avanzar.
+pub(crate) fn keep_edge_scrolling(
+    selection: RectI,
+    anchor: PointI,
+    point: PointI,
+    button_down: bool,
+    stalled_ticks: u32,
+) -> bool {
+    button_down
+        && stalled_ticks < EDGE_SCROLL_MAX_STALL_TICKS
+        && bottom_edge_active(selection, anchor, point)
+}
+
 pub(crate) fn clamp_to_root(rect: RectI, root_width: u16, root_height: u16) -> RectI {
     clamp_rect(rect, i32::from(root_width), i32::from(root_height))
 }
@@ -688,6 +732,48 @@ mod tests {
         ];
         assert_eq!(primary_monitor(&unflagged), Some(r(10, 20, 40, 60)));
         assert_eq!(primary_monitor(&[]), None);
+    }
+
+    #[test]
+    fn bottom_edge_triggers_only_on_downward_drag_at_the_lower_zone() {
+        let selection = r(100, 100, 500, 400);
+        let anchor = p(200, 150);
+        assert!(bottom_edge_active(selection, anchor, p(300, 376)));
+        assert!(bottom_edge_active(selection, anchor, p(300, 399)));
+        assert!(bottom_edge_active(selection, anchor, p(300, 450)));
+        assert!(!bottom_edge_active(selection, anchor, p(300, 375)));
+        assert!(!bottom_edge_active(selection, anchor, p(300, 120)));
+        assert!(!bottom_edge_active(r(0, 0, 0, 0), anchor, p(300, 390)));
+    }
+
+    #[test]
+    fn keep_edge_scrolling_requires_button_zone_and_progress_budget() {
+        let selection = r(100, 100, 500, 400);
+        let anchor = p(200, 150);
+        let edge = p(300, 390);
+        assert!(keep_edge_scrolling(selection, anchor, edge, true, 0));
+        assert!(keep_edge_scrolling(
+            selection,
+            anchor,
+            edge,
+            true,
+            EDGE_SCROLL_MAX_STALL_TICKS - 1
+        ));
+        assert!(!keep_edge_scrolling(selection, anchor, edge, false, 0));
+        assert!(!keep_edge_scrolling(
+            selection,
+            anchor,
+            p(300, 200),
+            true,
+            0
+        ));
+        assert!(!keep_edge_scrolling(
+            selection,
+            anchor,
+            edge,
+            true,
+            EDGE_SCROLL_MAX_STALL_TICKS
+        ));
     }
 
     #[test]

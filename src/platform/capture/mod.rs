@@ -208,7 +208,7 @@ pub use windows::{capture, diag_mark_external, live_capture, select_region};
 #[cfg(any(test, target_os = "linux"))]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{capture, diag_mark_external, live_capture, select_region};
+pub use linux::{capture, diag_mark_external, live_capture, select_region, try_x11_scroll};
 
 // Doble de pruebas y backend de los hosts sin backend propio.
 #[cfg(any(test, all(not(windows), not(target_os = "linux"))))]

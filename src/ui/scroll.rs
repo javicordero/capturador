@@ -316,6 +316,12 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
 }
 
 pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String> {
+    // X11 nativo: overlay real con auto-scroll por el borde inferior (sin portal).
+    // Wayland (o X11 sin XTEST) degrada al flujo ScreenCast manual de abajo.
+    #[cfg(target_os = "linux")]
+    if let Some(result) = crate::platform::capture::try_x11_scroll() {
+        return result;
+    }
     match capture(handle) {
         Err(err) if err.is::<desktop_capture::Unavailable>() => {
             crate::platform::capture::select_region()
