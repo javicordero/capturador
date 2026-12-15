@@ -54,6 +54,9 @@ pub fn select_pixels<S: 'static>(
 ) -> rune::El {
     use rune::el;
     let (fw, fh) = (crop.frame.0 as f32, crop.frame.1 as f32);
+    if fw <= 0. || fh <= 0. {
+        return el().key("preview");
+    }
     let scale = (bounds.0 / fw).min(bounds.1 / fh).max(0.);
     el().key("preview")
         .size(fw * scale, fh * scale)
@@ -78,6 +81,39 @@ pub fn select_pixels<S: 'static>(
             el().absolute(crop.left as f32 * scale, crop.top as f32 * scale)
                 .size(crop.width as f32 * scale, crop.height as f32 * scale)
                 .border(2., accent)
+                .child(
+                    el().absolute(2., 2.)
+                        .size(
+                            (crop.width as f32 * scale - 4.).max(0.),
+                            (crop.height as f32 * scale - 4.).max(0.),
+                        )
+                        .border(
+                            1.,
+                            if accent.luminance() > 0.179 {
+                                rune::Color::BLACK
+                            } else {
+                                rune::Color::WHITE
+                            },
+                        ),
+                )
                 .fill(accent.alpha(0.18)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reverse_drag_clips_to_source_and_preserves_odd_pixels_for_stills() {
+        let frame = (101, 75);
+        let start = (1.2, 1.);
+        let end = (-0.1, 0.);
+        let still = Crop::exact(frame, start, end);
+        let video = Crop::from_drag(frame, start, end);
+        assert_eq!(
+            (still.left, still.top, still.width, still.height),
+            (0, 0, 101, 75)
+        );
+        assert_eq!((video.width, video.height), (100, 74));
+    }
 }

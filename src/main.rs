@@ -139,6 +139,12 @@ fn run_scroll_capture() {
 
 #[cfg(any(windows, target_os = "linux"))]
 fn main() {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--desktop-capabilities"))
+    {
+        println!("{}", desktop_capture::diagnostics(&[]));
+        return;
+    }
     if rune_updater::entry("capturador", env!("CARGO_PKG_VERSION")) {
         return;
     }

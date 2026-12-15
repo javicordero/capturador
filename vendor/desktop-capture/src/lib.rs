@@ -44,6 +44,99 @@ impl std::fmt::Display for Unavailable {
     }
 }
 
+use ashpd::enumflags2::BitFlags;
+
+/// Advertised features, not consent or proof that a stream will start.
+#[derive(Debug, Clone, Copy)]
+pub struct Capabilities {
+    pub sources: BitFlags<SourceType>,
+    pub cursors: BitFlags<CursorMode>,
+}
+
+impl Capabilities {
+    fn select(
+        self,
+        source: Source,
+        hide_cursor: bool,
+    ) -> Result<(BitFlags<SourceType>, CursorMode)> {
+        let sources = match source {
+            Source::Window => SourceType::Window.into(),
+            Source::Monitor | Source::Monitors => SourceType::Monitor.into(),
+            Source::WindowOrMonitor => (SourceType::Window | SourceType::Monitor) & self.sources,
+        };
+        ensure!(
+            !sources.is_empty() && self.sources.contains(sources),
+            "Unsupported ScreenCast source"
+        );
+        let cursor = if hide_cursor {
+            CursorMode::Hidden
+        } else {
+            CursorMode::Embedded
+        };
+        ensure!(self.cursors.contains(cursor), "Unsupported cursor mode");
+        Ok((sources, cursor))
+    }
+
+    pub fn supports(self, source: Source, hide_cursor: bool) -> bool {
+        self.select(source, hide_cursor).is_ok()
+    }
+}
+
+/// Read properties without creating a session or requesting permission.
+fn portal() -> Result<(Screencast<'static>, Capabilities)> {
+    async_io::block_on(futures_lite::future::race(
+        async {
+            let proxy = Screencast::new().await?;
+            let sources = proxy.available_source_types().await?;
+            let cursors = proxy.available_cursor_modes().await?;
+            Ok((proxy, Capabilities { sources, cursors }))
+        },
+        async {
+            async_io::Timer::after(Duration::from_secs(5)).await;
+            bail!("ScreenCast capability query timed out")
+        },
+    ))
+}
+
+pub fn capabilities() -> Result<Capabilities> {
+    portal().map(|(_, caps)| caps)
+}
+
+pub fn require_plugins(names: &[&str]) -> Result<()> {
+    gst::init()?;
+    let missing: Vec<_> = names
+        .iter()
+        .copied()
+        .filter(|name| gst::ElementFactory::find(name).is_none())
+        .collect();
+    ensure!(
+        missing.is_empty(),
+        "GStreamer: falta / missing {}",
+        missing.join(", ")
+    );
+    Ok(())
+}
+
+const BASE: &[&str] = &["pipewiresrc", "videoconvert"];
+
+/// Independent checks: a missing encoder must not hide a portal failure or vice versa.
+pub fn diagnostics(extra: &[&str]) -> String {
+    let portal = match capabilities() {
+        Ok(c) => format!(
+            "window={} monitor={} hidden_cursor={} embedded_cursor={}",
+            c.sources.contains(SourceType::Window),
+            c.sources.contains(SourceType::Monitor),
+            c.cursors.contains(CursorMode::Hidden),
+            c.cursors.contains(CursorMode::Embedded)
+        ),
+        Err(e) => format!("{e:#}"),
+    };
+    let plugins = require_plugins(&[BASE, extra].concat())
+        .err()
+        .map_or_else(|| "GStreamer: OK".to_owned(), |e| format!("{e:#}"));
+    format!("ScreenCast: {portal}\n{plugins}")
+}
+
 /// Keep one authorized session open through preview and recording. None = cancelled.
 pub fn with_sources<T>(
     source: Source,
@@ -51,37 +144,14 @@ pub fn with_sources<T>(
     cancelled: impl Fn() -> bool,
     run: impl FnOnce(&[u32], &dyn Fn(u32) -> Result<Input>) -> Result<T>,
 ) -> Result<Option<T>> {
-    gst::init().context(Unavailable)?;
-    for name in ["pipewiresrc", "videoconvert"] {
-        gst::ElementFactory::find(name)
-            .with_context(|| format!("GStreamer: missing {name}"))
-            .context(Unavailable)?;
+    require_plugins(BASE).context(Unavailable)?;
+    let (proxy, caps) = portal().context(Unavailable)?;
+    let (sources, cursor) = caps.select(source, hide_cursor).context(Unavailable)?;
+    if cancelled() {
+        return Ok(None);
     }
-    let proxy = async_io::block_on(Screencast::new()).context(Unavailable)?;
     let session = async_io::block_on(proxy.create_session()).context(Unavailable)?;
     let authorize = async {
-        let available = proxy.available_source_types().await.context(Unavailable)?;
-        let sources = match source {
-            Source::Window => SourceType::Window.into(),
-            Source::Monitor | Source::Monitors => SourceType::Monitor.into(),
-            Source::WindowOrMonitor => (SourceType::Window | SourceType::Monitor) & available,
-        };
-        if sources.is_empty() || !available.contains(sources) {
-            return Err(anyhow::anyhow!("Unsupported ScreenCast source").context(Unavailable));
-        }
-        let cursor = if hide_cursor {
-            CursorMode::Hidden
-        } else {
-            CursorMode::Embedded
-        };
-        if !proxy
-            .available_cursor_modes()
-            .await
-            .context(Unavailable)?
-            .contains(cursor)
-        {
-            return Err(anyhow::anyhow!("Unsupported cursor mode").context(Unavailable));
-        }
         let multi = matches!(source, Source::Monitors);
         proxy
             .select_sources(&session, cursor, sources, multi, None, PersistMode::DoNot)
@@ -228,6 +298,25 @@ impl Frames {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_requests_advertised_sources_and_cursor() {
+        let caps = Capabilities {
+            sources: SourceType::Window.into(),
+            cursors: CursorMode::Hidden.into(),
+        };
+        assert_eq!(
+            caps.select(Source::WindowOrMonitor, true).unwrap().0,
+            BitFlags::from(SourceType::Window)
+        );
+        assert!(!caps.supports(Source::Monitors, true));
+        assert!(!caps.supports(Source::Window, false));
+        let virtual_only = Capabilities {
+            sources: SourceType::Virtual.into(),
+            ..caps
+        };
+        assert!(!virtual_only.supports(Source::WindowOrMonitor, true));
+    }
+
     #[test]
     fn reads_real_rgba_and_can_cancel() -> Result<()> {
         let mut frames = Frames::start(
