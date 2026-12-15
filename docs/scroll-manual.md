@@ -2,11 +2,18 @@
 
 El panel abre una ventana Rune compartida; la CLI `--scroll-capture` usa la misma vista con el panel oculto. El portal autoriza una fuente sin persistencia. El primer fotograma, anterior al selector, sirve de referencia. El selector conserva los píxeles exactos, incluso dimensiones impares. Al soltar una selección válida queda activa sin elegir un modo ni pulsar Empezar. Si falta el soporte antes de solicitar la fuente, se intenta la captura fija. Cancelar no abre otro selector. GStreamer entrega la muestra más reciente; el acumulador descarta duplicados y desplazamientos no verificables. El programa no inyecta eventos.
 
+## Procesamiento de la región
+
+El selector y el trabajador comparten el primer fotograma mediante `Pixels::from_rgba` y `with_rgba` (Rune a32440d). El trabajador reutiliza el recorte y los hashes. Si la región opaca no cambia, conserva también el aviso previo sin buscar otro solape. El periodo objetivo incluye el procesamiento: 30 Hz al avanzar, 60 Hz al añadir al menos 1/8 de la altura seleccionada y 50 ms entre consultas tras 300 ms sin avance. La frecuencia entregada depende de la fuente y del coste de cada fotograma.
+
+Si falla el solape exacto, se buscan filas únicas en la última pantalla. Debe haber un desplazamiento dominante con al menos dos filas verificadas por tercio, un solape de al menos 24 filas y un tercio del contenido, y como máximo un 10 % de filas distintas. En el solape se conservan los píxeles anteriores. Los repintados grandes o ambiguos pueden requerir retroceder.
+
 ## Reproducción
 
 - Arch: GStreamer, `gst-plugins-base`, `gst-plugin-pipewire`, `pipewire`, el portal y un backend ScreenCast. Comprobar `pkg-config --modversion gstreamer-1.0`, `gst-inspect-1.0 pipewiresrc` y `gst-inspect-1.0 videoconvert`.
 - Debian/Ubuntu: añadir `libgstreamer1.0-dev` para compilar; `gstreamer1.0-plugins-base` y `gstreamer1.0-pipewire` para scroll. El portal GTK por sí solo no proporciona ScreenCast.
 - `cargo test --locked ui::scroll` ejercita la vista y el recorte con solape conocido. `bash packaging/linux/test-clipboard.sh` usa KWin virtual y `wl-paste` en una sesión desechable.
+- Sonda sintética: `cargo test --release --locked linux_scroll_probe -- --ignored --nocapture --test-threads=1`. Cuatro recortes de 1800 × 1000 sobre 1920 × 1080 tras preparar la primera imagen, en reposo y con avance de 120 filas por muestra. Descartar la primera pasada de cada caso. No mide el portal, la interfaz ni el PNG.
 - En **Capturar** o con el atajo de región, cancelar el portal: la interfaz debe volver y conservarse el lote. Repetir, compartir una ventana de texto con líneas numeradas, seleccionar solo el texto y terminar sin desplazar. Comprobar el recorte original. Repetir y, al soltar, bajar despacio en la ventana original y terminar. Comprobar continuidad, altura y PNG. En monitor completo mover el control fuera del recorte. Con foco en el control, `Esc` cancela.
 - Repetir con escala fraccionaria, desplazamiento rápido, una página con elementos animados y cambio de tamaño de la fuente. Confirmar que al perder solape se avisa y al cambiar dimensiones se interrumpe. Verificar que se cierra el indicador de compartir. En CLI, éxito imprime una ruta y no copia.
 - Probar el mismo lote con Dolphin y un editor de imágenes; un PNG de más de 32 MiB supera el límite por formato de Rune, por lo que se conservan archivos y rutas. Comprobar por separado el comportamiento tras cerrar la aplicación.

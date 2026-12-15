@@ -2,6 +2,21 @@
 
 Catálogo común (unión de cinco imágenes): [capturador-windows](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows.json).
 
+## Linux, A/B de recorte y unión (2026-12-15)
+
+[Serie y muestras del catálogo](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux-scroll.json). Referencia A: `11cf866`. Variante B: `88db53b`. Equipo pavilion-15-v1, Arch Linux 7.3.8-arch1-1, KDE Wayland, conectado a la red eléctrica, gobernador powersave. Sin captura de escritorio, interfaz, espera de GStreamer, PNG ni disco.
+
+Medianas de diez muestras por caso, en ms por cuatro fotogramas. Región quieta: 3,39 → 1,57. Desplazamiento: 6,70 → 6,57; la diferencia es pequeña frente a la dispersión (6,27–7,87 y 5,69–7,61). El ensayo no mide FPS reales.
+
+Para probar la aplicación actual, usar la [sonda de Linux](scroll-manual.md#reproducción). Para reproducir la comparación aislada, compilar dos arneses con Rust 1.100.1, `rustc --edition=2024 --test -O`, con `anyhow` de debug y `crc32fast` de release del proyecto. Incluir `stitching.rs` como módulo, la estructura `Crop` de cinco campos y el bloque de `src/ui/scroll.rs` desde `fn fold` (A) o `struct ScrollCapture` (B) hasta antes de `fn session`. Usar en ambos la prueba `linux_scroll_probe` de B; en A crear `FrameStitcher::live()`, llamar a `fold(&mut stitch, crop, ...)` y leer `stitch.height()`. Ejecutar `linux_scroll_probe --ignored --nocapture` en orden A/B/B/A. Cada proceso mide primero reposo y después avance; descartar el primer tiempo de cada grupo de seis. Preparar los fotogramas y procesar el inicial fuera del cronómetro. Muestras originales en orden, sin calentamiento:
+
+```text
+A-reposo: 4.022326 3.926288 3.681596 3.224986 3.403882 3.336506 3.45866 3.366356 3.265232 3.213287
+A-avance: 6.298127 6.457066 6.305085 6.470049 6.266548 6.929218 7.755743 7.839166 7.8679 7.300113
+B-reposo: 1.574969 1.589792 1.518219 1.559606 1.925999 1.601617 1.558041 1.572086 1.516383 1.428128
+B-avance: 5.692467 5.709952 5.945142 5.826201 5.879664 7.192244 7.603444 7.611269 7.360864 7.512684
+```
+
 ## Uso y contrato
 
 En Windows, escoger **Modos → Scroll**. Pulsar el botón izquierdo sobre el
