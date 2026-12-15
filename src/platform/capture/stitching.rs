@@ -20,7 +20,8 @@
 //! del frame. Se comparan primero hashes CRC-32 por fila (barato)
 //! y solo cuando la secuencia de hashes coincide se comparan los bytes
 //! exactos: una colisión de hash nunca decide sola. Las filas ya presentes no
-//! se anexan.
+//! se anexan. En Linux, el modo en vivo también puede recuperar un solape
+//! con repintados locales si tres zonas confirman el desplazamiento.
 //!
 //! ## Filas sticky (cabecera y pie)
 //!
@@ -244,6 +245,7 @@ pub(crate) struct FrameStitcher {
     /// Disposición final: cabecera, filas únicas y último pie.
     rgba: Vec<u8>,
     content_hashes: Vec<u32>,
+    scratch_hashes: Vec<u32>,
     content_rows: u32,
     /// Filas de la salida: cabecera + contenido + pie.
     total_rows: u32,
@@ -260,6 +262,7 @@ impl FrameStitcher {
             stride: 0,
             rgba: Vec::new(),
             content_hashes: Vec::new(),
+            scratch_hashes: Vec::new(),
             content_rows: 0,
             total_rows: 0,
             gaps: Vec::new(),
@@ -330,17 +333,20 @@ impl FrameStitcher {
         } else {
             stride
         };
-        let new_hashes: Vec<u32> = new_bytes
-            .chunks_exact(stride)
-            .map(|row| crc32fast::hash(&row[..compared]))
-            .collect();
+        let new_hashes = &mut self.scratch_hashes;
+        new_hashes.clear();
+        new_hashes.extend(
+            new_bytes
+                .chunks_exact(stride)
+                .map(|row| crc32fast::hash(&row[..compared])),
+        );
 
         if self.width.is_none() {
             // Primer frame: fija ancho y bandas, sin detección de solape.
             self.width = Some(frame.width);
             self.stride = stride;
             self.rgba.extend_from_slice(pixels);
-            self.content_hashes = new_hashes;
+            std::mem::swap(&mut self.content_hashes, new_hashes);
             self.content_rows = content_rows;
             self.total_rows = frame.height;
             return Ok(PushOutcome::Appended { overlap_rows: 0 });
@@ -350,7 +356,7 @@ impl FrameStitcher {
         // Una barra de scroll cambia al moverse: ignoramos hasta 24 px a
         // la derecha al comparar, pero conservamos el ancho original al guardar.
         let (skip_top, skip_bottom) = if self.live && self.total_rows == frame.height {
-            let pairs = self.content_hashes.iter().zip(&new_hashes);
+            let pairs = self.content_hashes.iter().zip(new_hashes.iter());
             let above = pairs.clone().take_while(|(a, b)| a == b).count();
             if above == new_hashes.len() {
                 return Ok(PushOutcome::Duplicate);
@@ -364,14 +370,15 @@ impl FrameStitcher {
         let end = self.rgba.len() - (bottom as usize + skip_bottom) * stride;
         let current = &new_hashes[skip_top..new_hashes.len() - skip_bottom];
         let previous = &self.content_hashes[skip_top..self.content_hashes.len() - skip_bottom];
-        let overlap = find_overlap(
-            &self.rgba[start..end],
-            previous,
-            &pixels[start..content_end - skip_bottom * stride],
-            current,
-            stride,
-            compared,
-        );
+        let old_pixels = &self.rgba[start..end];
+        let new_pixels = &pixels[start..content_end - skip_bottom * stride];
+        let overlap = find_overlap(old_pixels, previous, new_pixels, current, stride, compared);
+        #[cfg(target_os = "linux")]
+        let overlap = if self.live && overlap == 0 {
+            dynamic_overlap(old_pixels, previous, new_pixels, current, stride, compared)
+        } else {
+            overlap
+        };
         if self.live
             && overlap < current.len()
             && (overlap < 4 || current[..overlap].iter().all(|h| *h == current[0]))
@@ -404,10 +411,14 @@ impl FrameStitcher {
         };
 
         // Sustituye el pie anterior. Si el crecimiento geométrico rebasaría
-        // el presupuesto, reserva solo el espacio que falta.
+        // el presupuesto, limita la reserva al tope del raster.
         let needed = total_rows as usize * stride;
         if needed > self.rgba.capacity() && self.rgba.capacity() > self.config.max_bytes / 2 {
-            self.rgba.reserve_exact(needed - self.rgba.len());
+            // Cerca del límite, crecer por bloques en vez de realojar por cada avance.
+            let target = needed
+                .next_multiple_of(4 * 1024 * 1024)
+                .min(self.config.max_bytes);
+            self.rgba.reserve_exact(target - self.rgba.len());
         }
         self.rgba.truncate(end);
         self.rgba
@@ -495,6 +506,74 @@ fn find_overlap(
         }
     }
     0
+}
+
+/// Recuperar pequeños repintados solo si filas inequívocas de tres zonas
+/// independientes prueban el mismo avance. Nunca inferirlo de fondos repetidos.
+#[cfg(target_os = "linux")]
+fn dynamic_overlap(
+    old: &[u8],
+    previous: &[u32],
+    new: &[u8],
+    current: &[u32],
+    stride: usize,
+    compared: usize,
+) -> usize {
+    let n = current.len();
+    if n < 24 || previous.len() < n {
+        return 0;
+    }
+    let previous = &previous[previous.len() - n..];
+    let old = &old[old.len() - n * stride..];
+    let mut positions = std::collections::HashMap::with_capacity(n);
+    for (i, &hash) in previous.iter().enumerate() {
+        positions
+            .entry(hash)
+            .and_modify(|pos| *pos = None)
+            .or_insert(Some(i));
+    }
+    // Dos coincidencias aisladas o una animación estática no justifican una unión.
+    let mut votes = vec![0usize; n];
+    for (i, hash) in current.iter().enumerate() {
+        if let Some(&Some(j)) = positions.get(hash)
+            && j >= i
+        {
+            votes[j - i] += 1;
+        }
+    }
+    let Some((shift, &count)) = votes.iter().enumerate().max_by_key(|&(_, v)| v) else {
+        return 0;
+    };
+    let overlap = n - shift;
+    if count < 6
+        || overlap < 24.max(n / 3)
+        || votes
+            .iter()
+            .enumerate()
+            .any(|(i, v)| i != shift && *v * 2 >= count)
+    {
+        return 0;
+    }
+    let mut anchors = [0; 3];
+    let mut changed = 0;
+    for (i, hash) in current[..overlap].iter().enumerate() {
+        let j = i + shift;
+        if previous[j] != *hash
+            || old[j * stride..j * stride + compared] != new[i * stride..i * stride + compared]
+        {
+            changed += 1;
+            if changed > overlap / 10 {
+                return 0;
+            }
+        } else if positions[hash].is_some() {
+            anchors[i * 3 / overlap] += 1;
+        }
+    }
+    if anchors.iter().all(|&count| count >= 2) {
+        overlap
+    } else {
+        0
+    }
 }
 
 /// Comprueba el tope agregado para `rows` filas de `stride` bytes.
@@ -617,6 +696,33 @@ mod tests {
             .map(|v: u8| v.wrapping_mul(37))
             .collect();
         assert_eq!(tags, expected);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn live_recovers_local_repaint_but_rejects_ambiguous_motion() {
+        let mut stitch = FrameStitcher::live();
+        stitch.push(&frame(&tags(0..90))).unwrap();
+        let mut moved = tags(20..110);
+        moved[30..35].fill(200);
+        assert_eq!(
+            stitch.push(&frame(&moved)),
+            Ok(PushOutcome::Appended { overlap_rows: 70 })
+        );
+        assert_eq!(stitch.push(&frame(&moved)), Ok(PushOutcome::Duplicate));
+        let mut damaged = tags(40..130);
+        damaged[10..30].fill(201);
+        assert_eq!(stitch.push(&frame(&damaged)), Ok(PushOutcome::Unmatched));
+        stitch.push(&frame(&tags(40..130))).unwrap();
+        assert_rows(&stitch.finish(), &tags(0..130));
+
+        let mut repeated = FrameStitcher::live();
+        let pattern: Vec<_> = (0..90).map(|i| i % 3).collect();
+        repeated.push(&frame(&pattern)).unwrap();
+        let mut shifted = pattern;
+        shifted.rotate_left(1);
+        shifted[2] = 100;
+        assert_eq!(repeated.push(&frame(&shifted)), Ok(PushOutcome::Unmatched));
     }
 
     #[test]
