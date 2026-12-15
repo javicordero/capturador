@@ -40,7 +40,27 @@ jobs:
           openssl pkeyutl -sign -rawin -inkey "$dir/key" -in "$dir/message" -out "$dir/sig"
           openssl pkeyutl -verify -rawin -pubin -inkey "$dir/pub" -keyform DER -in "$dir/message" -sigfile "$dir/sig"
 
+  desktop-platform:
+    if: github.event_name == 'push' || !inputs.verify_only
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: capturador
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: javicordero/desktop-platform
+          ref: main
+          path: desktop-platform
+          persist-credentials: false
+      - name: Require current committed desktop packages and lockfile
+        run: desktop-platform/check-release.sh capturador
+
   build:
+    needs: desktop-platform
     if: github.event_name == 'push' || !inputs.verify_only
     strategy:
       matrix:
