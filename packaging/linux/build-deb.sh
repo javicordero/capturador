@@ -125,7 +125,7 @@ mkdir -p "$STAGE/DEBIAN"
     printf 'Maintainer: %s\n' "$MAINTAINER"
     printf 'Installed-Size: %s\n' "$SIZE"
     printf 'Depends: %s\n' "$DEPENDS"
-    printf 'Recommends: mesa-vulkan-drivers, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-kde, zenity | kdialog, libfontconfig1, hicolor-icon-theme, dbus-user-session\n'
+    printf 'Recommends: mesa-vulkan-drivers, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, xdg-desktop-portal, xdg-desktop-portal-kde | xdg-desktop-portal-gnome | xdg-desktop-portal-gtk, zenity | kdialog, libfontconfig1, hicolor-icon-theme, dbus-user-session\n'
     printf 'Section: graphics\n'
     printf 'Priority: optional\n'
     if [ -n "$HOME_URL" ]; then printf 'Homepage: %s\n' "$HOME_URL"; fi

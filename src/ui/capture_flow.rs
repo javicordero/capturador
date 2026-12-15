@@ -259,6 +259,13 @@ impl State {
                     // `hide_windows` ya ocultó todas las ventanas propias y
                     // confirmó una sola composición antes de llegar aquí: la
                     // captura no puede verlas y no hace falta otra espera.
+                    #[cfg(target_os = "linux")]
+                    let result = if mode == CaptureMode::Scroll {
+                        super::scroll::capture(&handle)
+                    } else {
+                        capture(mode)
+                    };
+                    #[cfg(not(target_os = "linux"))]
                     let result = capture(mode);
                     // Restore surfaces before PNG/clipboard work; the snapshot no longer needs them hidden.
                     handle.update(move |s, _| {

@@ -767,6 +767,13 @@ pub const LABELS: &[Label] = &[
         es: "Región: recuadro libre sobre el escritorio.",
         en: "Region: free selection over the desktop.",
     },
+    #[cfg(target_os = "linux")]
+    Label {
+        key: "panel.mode.scroll_help",
+        es: "Comparte una ventana, delimita la zona y baja despacio. Terminar guarda; Esc en el control cancela.",
+        en: "Share a window, select an area and scroll slowly. Finish to save; Esc in the control cancels.",
+    },
+    #[cfg(not(target_os = "linux"))]
     Label {
         key: "panel.mode.scroll_help",
         es: "Mantén pulsado el botón izquierdo sobre la ventana, baja con la rueda o lleva el puntero al borde inferior y suelta para capturar. Esc cancela.",

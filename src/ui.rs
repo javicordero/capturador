@@ -35,6 +35,8 @@ mod panel;
 mod printscreen_setting;
 mod run;
 mod save;
+#[cfg(target_os = "linux")]
+pub(crate) mod scroll;
 mod session;
 mod settings_bridge;
 mod shortcuts;
@@ -82,6 +84,8 @@ use settings_bridge::apply_settings_action;
 
 #[derive(Default)]
 pub struct State {
+    #[cfg(target_os = "linux")]
+    scroll: Option<scroll::Controls>,
     pub batch: Batch,
     pub busy: bool,
     /// La exclusión admite un único propietario. Un token tardío no puede

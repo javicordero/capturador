@@ -1,0 +1,8 @@
+[package]
+name = "desktop-region"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac", features = ["native-file-dialog"] }

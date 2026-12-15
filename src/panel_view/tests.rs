@@ -883,9 +883,17 @@ fn gallery_controls_explain_the_action_and_leave_tab_order_while_busy() {
         runtime.frame(0.0);
         let elements = runtime.elements();
         for key in ["panel-gallery", "panel-more"] {
-            let item = elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+            let item = elements
+                .iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap();
             assert!(!item.focusable);
-            assert!(item.label.as_deref().unwrap().contains(i18n::tr(lang, "gallery.open")));
+            assert!(
+                item.label
+                    .as_deref()
+                    .unwrap()
+                    .contains(i18n::tr(lang, "gallery.open"))
+            );
         }
     }
 }
@@ -1020,12 +1028,19 @@ fn non_obvious_controls_expose_translated_tooltips() {
         // accesible y el tooltip explican el modo (no solo el hover).
         let region_key = format!("panel-chip-{}", chip_slug(i18n::tr(lang, "mode.region")));
         let region = by_key(&region_key);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             let scroll = by_key("panel-chip-scroll");
-            assert_eq!(scroll.help.as_deref(), Some(i18n::tr(lang, "panel.mode.scroll_help")));
+            assert_eq!(
+                scroll.help.as_deref(),
+                Some(i18n::tr(lang, "panel.mode.scroll_help"))
+            );
             assert!(scroll.focusable);
-            assert!(scroll.rect[0] + scroll.rect[2] <= PANEL_SIZE.0, "{:?}", scroll.rect);
+            assert!(
+                scroll.rect[0] + scroll.rect[2] <= PANEL_SIZE.0,
+                "{:?}",
+                scroll.rect
+            );
         }
         let region_help = i18n::tr(lang, KEY_MODE_REGION_HELP);
         assert_eq!(region.label.as_deref(), Some(region_help));

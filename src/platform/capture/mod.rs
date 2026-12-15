@@ -194,7 +194,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod geometry;
 mod limits;
 mod pixels;
-mod stitching;
+pub(crate) mod stitching;
 
 #[cfg(windows)]
 mod windows;

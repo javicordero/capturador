@@ -175,7 +175,7 @@ runtime_depends() {
     fi
     # Loaded at run time (dlopen), so readelf cannot see them:
     # xkbcommon (keyboard), wayland-client, libxcb (X11) and Vulkan (rendering).
-    packages="$packages,libc6,libxkbcommon0,libwayland-client0,libxcb1,libvulkan1"
+    packages="$packages,libc6,libxkbcommon0,libwayland-client0,libxcb1,libvulkan1,libgstreamer1.0-0"
     printf '%s\n' "$packages" |
         tr ',' '\n' |
         sed 's/^[[:space:]]*//;s/[[:space:]]*$//' |

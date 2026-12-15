@@ -111,6 +111,7 @@ chmod 755 "$ROOT/install.sh"
     printf '  install -Dm755 capturador ~/.local/bin/capturador\n'
     printf '  cp -R usr/. ~/.local/\n'
     printf '\n'
+    printf 'Requires GStreamer 1.0. Scroll: ScreenCast portal, PipeWire, pipewiresrc and videoconvert.\n'
     printf 'Runtime: X11 or Wayland session, a Vulkan driver, libxkbcommon,\n'
     printf 'libwayland-client, libxcb (X11) and the desktop portal for file\n'
     printf 'dialogs. Wayland capture needs xdg-desktop-portal plus a Screenshot\n'

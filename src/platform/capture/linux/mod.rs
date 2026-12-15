@@ -54,13 +54,10 @@ pub fn select_region() -> Result<Option<Region>, String> {
     capture(CaptureMode::Region)
 }
 
-/// Captura con scroll en vivo: el MVP solo existe en Windows.
-///
-/// Se devuelve `Err` explícito (nunca `Ok(None)`, que significaría que el
-/// usuario canceló) y no se finge una sesión de entrada global en X11.
+/// El panel reutiliza su bucle Rune. Este punto de entrada es para la CLI.
 #[cfg(target_os = "linux")]
 pub fn live_capture() -> Result<Option<Region>, String> {
-    Err("La captura con scroll en vivo solo está disponible en Windows.".into())
+    crate::ui::scroll::standalone()
 }
 
 /// Marca de diagnóstico: no-op en Linux (la sonda QPC es de Windows).

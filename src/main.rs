@@ -117,8 +117,8 @@ fn run_printscreen_setup() {
 
 /// Captura con scroll en vivo (`--scroll-capture`).
 ///
-/// Mantén pulsado el botón izquierdo sobre la ventana, desplaza con la rueda y
-/// suelta para terminar; `Esc` cancela sin escribir nada. En éxito entrega un
+/// En Linux, selecciona una región y confirma el desplazamiento manual.
+/// `Esc` en el control cancela sin escribir nada. En éxito entrega un
 /// PNG temporal e imprime su ruta (decisión del MVP: no toca el portapapeles).
 fn run_scroll_capture() {
     #[cfg(windows)]

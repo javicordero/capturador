@@ -17,15 +17,15 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 # Portal Screenshot y espera acotada de la respuesta en el worker.
 zbus = "5.19"
+desktop-capture = { path = "vendor/desktop-capture" }
+desktop-region = { path = "vendor/desktop-region" }
+anyhow = "1"
 async-io = "2.6"
 futures-lite = "2.7"
 # Extensiones X11 que usa el backend Linux: Shape (L1, silueta del panel) y
 # RandR (L5, monitores de la captura). Rune ya trae x11rb con dl-libxcb y
 # allow-unsafe-code; aquí solo se declaran las que Capturador usa.
 x11rb = { version = "0.13.2", features = ["randr", "shape"] }
-# Portapapeles del worker (L2): arboard sirve la selección X11 desde un dueño
-# estático. Ya está en Cargo.lock vía Rune; se declara la feature de imagen.
-arboard = { version = "3.7.0", default-features = false, features = ["image-data"] }
 # Hora local (L3): localtime_r. Ya está en Cargo.lock vía Rune.
 libc = "0.2.191"
 

@@ -1,0 +1,12 @@
+[package]
+name = "desktop-capture"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+async-io = "2.6"
+futures-lite = "2.7"
+ashpd = { version = "0.12", default-features = false, features = ["async-std"] }
+gst = { package = "gstreamer", version = "0.24" }
+anyhow = "1"
