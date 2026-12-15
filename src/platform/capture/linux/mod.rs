@@ -209,14 +209,22 @@ pub(crate) const EDGE_SCROLL_ZONE: i32 = 24;
 /// Ticks de rueda sin filas nuevas antes de entregar el parcial cosido.
 pub(crate) const EDGE_SCROLL_MAX_STALL_TICKS: u32 = 12;
 
-/// Puro: ¿el arrastre hacia abajo mantiene el puntero en la zona inferior
-/// de la selección? anchor es la esquina inicial; arrastrar hacia abajo
-/// exige point.y mayor o igual que anchor.y. Vale también más allá del
-/// borde inferior.
-pub(crate) fn bottom_edge_active(selection: RectI, anchor: PointI, point: PointI) -> bool {
+/// Puro: ¿el arrastre hacia abajo llega a la zona inferior del destino?
+/// edge_bottom es el fondo de la ventana destino (o del root si no hay
+/// ventana): la selección debe alcanzarlo y el puntero mantenerse en la
+/// zona (últimas EDGE_SCROLL_ZONE px) o más allá. anchor es la esquina
+/// inicial; arrastrar hacia abajo exige point.y mayor o igual que anchor.y.
+pub(crate) fn bottom_edge_active(
+    selection: RectI,
+    anchor: PointI,
+    point: PointI,
+    edge_bottom: i32,
+) -> bool {
+    let zone_top = edge_bottom.saturating_sub(EDGE_SCROLL_ZONE);
     !selection.is_empty()
         && point.y >= anchor.y
-        && point.y >= selection.bottom.saturating_sub(EDGE_SCROLL_ZONE)
+        && selection.bottom >= zone_top
+        && point.y >= zone_top
 }
 
 /// Puro: ¿debe seguir el auto-scroll por borde en el siguiente tick?
@@ -228,10 +236,11 @@ pub(crate) fn keep_edge_scrolling(
     point: PointI,
     button_down: bool,
     stalled_ticks: u32,
+    edge_bottom: i32,
 ) -> bool {
     button_down
         && stalled_ticks < EDGE_SCROLL_MAX_STALL_TICKS
-        && bottom_edge_active(selection, anchor, point)
+        && bottom_edge_active(selection, anchor, point, edge_bottom)
 }
 
 pub(crate) fn clamp_to_root(rect: RectI, root_width: u16, root_height: u16) -> RectI {
@@ -738,12 +747,19 @@ mod tests {
     fn bottom_edge_triggers_only_on_downward_drag_at_the_lower_zone() {
         let selection = r(100, 100, 500, 400);
         let anchor = p(200, 150);
-        assert!(bottom_edge_active(selection, anchor, p(300, 376)));
-        assert!(bottom_edge_active(selection, anchor, p(300, 399)));
-        assert!(bottom_edge_active(selection, anchor, p(300, 450)));
-        assert!(!bottom_edge_active(selection, anchor, p(300, 375)));
-        assert!(!bottom_edge_active(selection, anchor, p(300, 120)));
-        assert!(!bottom_edge_active(r(0, 0, 0, 0), anchor, p(300, 390)));
+        assert!(bottom_edge_active(selection, anchor, p(300, 376), 400));
+        assert!(bottom_edge_active(selection, anchor, p(300, 399), 400));
+        assert!(bottom_edge_active(selection, anchor, p(300, 450), 400));
+        assert!(!bottom_edge_active(selection, anchor, p(300, 375), 400));
+        assert!(!bottom_edge_active(selection, anchor, p(300, 120), 400));
+        assert!(!bottom_edge_active(r(0, 0, 0, 0), anchor, p(300, 390), 400));
+        // Puntero en la zona pero la selección no alcanza el fondo: no dispara.
+        assert!(!bottom_edge_active(
+            r(100, 100, 500, 300),
+            anchor,
+            p(300, 390),
+            400
+        ));
     }
 
     #[test]
@@ -751,28 +767,31 @@ mod tests {
         let selection = r(100, 100, 500, 400);
         let anchor = p(200, 150);
         let edge = p(300, 390);
-        assert!(keep_edge_scrolling(selection, anchor, edge, true, 0));
+        assert!(keep_edge_scrolling(selection, anchor, edge, true, 0, 400));
         assert!(keep_edge_scrolling(
             selection,
             anchor,
             edge,
             true,
-            EDGE_SCROLL_MAX_STALL_TICKS - 1
+            EDGE_SCROLL_MAX_STALL_TICKS - 1,
+            400
         ));
-        assert!(!keep_edge_scrolling(selection, anchor, edge, false, 0));
+        assert!(!keep_edge_scrolling(selection, anchor, edge, false, 0, 400));
         assert!(!keep_edge_scrolling(
             selection,
             anchor,
             p(300, 200),
             true,
-            0
+            0,
+            400
         ));
         assert!(!keep_edge_scrolling(
             selection,
             anchor,
             edge,
             true,
-            EDGE_SCROLL_MAX_STALL_TICKS
+            EDGE_SCROLL_MAX_STALL_TICKS,
+            400
         ));
     }
 

@@ -608,6 +608,21 @@ const SCROLL_MAX_DURATION: Duration = Duration::from_secs(180);
 
 /// ¿Responde este servidor a XTEST? Sin la extensión no hay rueda sintética
 /// y scroll.rs degrada al flujo ScreenCast manual.
+/// Fondo de la ventana bajo el puntero (marco incluido); si no hay ventana
+/// candidata, el fondo del root. Marca dónde empieza la zona de borde.
+fn edge_bottom_for(x: &X11) -> i32 {
+    let fallback = i32::from(x.root_height);
+    let Ok(Some(window)) = x.pick_window() else {
+        return fallback;
+    };
+    let Ok(atoms) = Atoms::intern(&x.conn) else {
+        return fallback;
+    };
+    x.window_rect(window, &atoms)
+        .map(|rect| rect.bottom)
+        .unwrap_or(fallback)
+}
+
 pub(crate) fn scroll_supported() -> bool {
     let Ok(x) = X11::open() else {
         return false;
@@ -630,7 +645,9 @@ pub fn scroll_capture() -> Result<Option<Region>, String> {
     match run_overlay_loop(&x, &original, &dimmed, true)? {
         OverlayOutcome::Cancel => Ok(None),
         OverlayOutcome::Still(rect) => x.snapshot_rgba(rect).map(Some),
-        OverlayOutcome::Scroll(rect, anchor) => auto_scroll_edge(&x, rect, anchor),
+        OverlayOutcome::Scroll(rect, anchor, edge_bottom) => {
+            auto_scroll_edge(&x, rect, anchor, edge_bottom)
+        }
     }
 }
 
@@ -640,7 +657,12 @@ pub fn scroll_capture() -> Result<Option<Region>, String> {
 /// permanezca pulsado con el puntero en la zona inferior; para al soltar,
 /// al salir de la zona, al agotar ticks sin avance o por el tope temporal,
 /// y siempre entrega el parcial cosido.
-fn auto_scroll_edge(x: &X11, rect: RectI, anchor: PointI) -> Result<Option<Region>, String> {
+fn auto_scroll_edge(
+    x: &X11,
+    rect: RectI,
+    anchor: PointI,
+    edge_bottom: i32,
+) -> Result<Option<Region>, String> {
     let mut stitch = FrameStitcher::live();
     let first = x.snapshot_rgba(rect)?;
     stitch
@@ -650,7 +672,7 @@ fn auto_scroll_edge(x: &X11, rect: RectI, anchor: PointI) -> Result<Option<Regio
     let mut stalled = 0u32;
     while Instant::now() < deadline {
         let (point, button_down) = x.pointer_state()?;
-        if !keep_edge_scrolling(rect, anchor, point, button_down, stalled) {
+        if !keep_edge_scrolling(rect, anchor, point, button_down, stalled, edge_bottom) {
             break;
         }
         x.fake_wheel_down(point)?;
@@ -711,6 +733,7 @@ struct Overlay<'a> {
     dimmed: &'a [u8],
     selection: RectI,
     anchor: Option<PointI>,
+    edge_bottom: i32,
     escape: Vec<u8>,
     confirm: Vec<u8>,
 }
@@ -880,7 +903,7 @@ struct OverlaySession<'a> {
 enum OverlayOutcome {
     Cancel,
     Still(RectI),
-    Scroll(RectI, PointI),
+    Scroll(RectI, PointI, i32),
 }
 
 /// Crea el overlay, lo pinta, lo mapea y toma los grabs (setup común).
@@ -955,6 +978,7 @@ fn open_overlay<'a>(
         dimmed,
         selection: RectI::new(0, 0, 0, 0),
         anchor: None,
+        edge_bottom: i32::from(x.root_height),
         escape: x.keycodes(&[KEYSYM_ESCAPE]),
         confirm: x.keycodes(&[KEYSYM_RETURN]),
     };
@@ -988,7 +1012,7 @@ fn open_overlay<'a>(
 fn run_overlay(x: &X11, original: &[u8], dimmed: &[u8]) -> Result<Option<RectI>, String> {
     match run_overlay_loop(x, original, dimmed, false)? {
         OverlayOutcome::Cancel => Ok(None),
-        OverlayOutcome::Still(rect) | OverlayOutcome::Scroll(rect, _) => Ok(Some(rect)),
+        OverlayOutcome::Still(rect) | OverlayOutcome::Scroll(rect, _, _) => Ok(Some(rect)),
     }
 }
 
@@ -1012,10 +1036,9 @@ fn run_overlay_loop(
                 session.overlay.paint_full()?;
             }
             Event::ButtonPress(event) if event.detail == 1 => {
-                session.overlay.anchor = Some(PointI::new(
-                    i32::from(event.root_x),
-                    i32::from(event.root_y),
-                ));
+                let point = PointI::new(i32::from(event.root_x), i32::from(event.root_y));
+                session.overlay.anchor = Some(point);
+                session.overlay.edge_bottom = edge_bottom_for(x);
                 session.overlay.replace_selection(RectI::new(0, 0, 0, 0))?;
             }
             Event::MotionNotify(event) => {
@@ -1024,8 +1047,14 @@ fn run_overlay_loop(
                     let selection =
                         clamp_to_root(normalize_rect(anchor, point), x.root_width, x.root_height);
                     session.overlay.replace_selection(selection)?;
-                    if edge_scroll && bottom_edge_active(selection, anchor, point) {
-                        return Ok(OverlayOutcome::Scroll(selection, anchor));
+                    if edge_scroll
+                        && bottom_edge_active(selection, anchor, point, session.overlay.edge_bottom)
+                    {
+                        return Ok(OverlayOutcome::Scroll(
+                            selection,
+                            anchor,
+                            session.overlay.edge_bottom,
+                        ));
                     }
                 }
             }
