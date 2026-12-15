@@ -207,6 +207,7 @@ pub use windows::{capture, diag_mark_external, live_capture, select_region};
 // compila también en Windows para correr la lógica pura X11.
 #[cfg(any(test, target_os = "linux"))]
 mod linux;
+pub(crate) use linux::EDGE_SCROLL_ZONE;
 #[cfg(target_os = "linux")]
 pub use linux::{capture, diag_mark_external, live_capture, select_region, try_x11_scroll};
 

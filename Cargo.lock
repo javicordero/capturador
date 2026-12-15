@@ -627,6 +627,7 @@ name = "capturador"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ashpd",
  "async-io",
  "crc32fast",
  "desktop-capture",

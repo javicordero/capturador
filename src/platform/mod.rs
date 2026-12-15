@@ -22,7 +22,11 @@
 mod api;
 mod geometry;
 mod paths;
-mod session;
+pub(crate) mod session;
+
+pub(crate) fn wayland_session() -> bool {
+    cfg!(target_os = "linux") && session::current().is_wayland()
+}
 
 pub(crate) mod capture;
 

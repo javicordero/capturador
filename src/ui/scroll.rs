@@ -1,32 +1,126 @@
 //! Una sesión de portal, un selector de Rune y el mismo acumulador que Windows.
-//! El compositor solo comparte píxeles. Nunca se intercepta ni inyecta la rueda.
+//! En Wayland la preview ocupa la salida a pantalla completa y, si el
+//! portal RemoteDesktop concede el puntero, el borde inferior y la rueda
+//! durante el arrastre desplazan la ventana destino inyectando un eje con
+//! la ventana en click-through; sin alineación o sin portal se degrada al
+//! desplazamiento manual tras soltar (sin inyección).
 use super::State;
 use crate::platform::capture::{
     Region,
     stitching::{Frame, FrameStitcher, PushOutcome},
 };
 use crate::preferences::{self, Language};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use desktop_capture::{Frames, Source, with_sources};
 use desktop_region::Crop;
-use rune::{App, AppHandle, AppSpec, Cx, El, Pixels, SharedWindowSpec, Tx, col, row, text};
+use rune::{
+    App, AppHandle, AppSpec, Cx, El, Pixels, SharedWindowSpec, Tx, WheelEvent, WindowHandle, col,
+    row, text,
+};
 use std::{
-    sync::mpsc::{self, Sender, TryRecvError},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Sender, TryRecvError},
+    },
     time::{Duration, Instant},
 };
 
 enum Command {
-    Start(Crop),
+    Crop(Crop),
+    Wheel,
+    Released(Crop),
     Finish,
     Cancel,
 }
+
+/// Cadencia entre ticks de auto-scroll por borde durante el arrastre.
+const SCROLL_STEP: Duration = Duration::from_millis(320);
+/// Cadencia mínima entre ticks de rueda inyectados durante el arrastre.
+const WHEEL_STEP: Duration = Duration::from_millis(120);
+/// Sin filas nuevas durante el arrastre, entregar el parcial cosido.
+const AUTO_STALL: Duration = Duration::from_secs(10);
 
 pub(super) struct Controls {
     preview: Option<Pixels>,
     crop: Crop,
     height: u32,
     unmatched: bool,
+    dragging: bool,
+    full_screen: bool,
+    wayland: bool,
+    aligned: Arc<AtomicBool>,
     send: Sender<Command>,
+}
+
+/// Puro: la selección tocó la zona inferior del frame (últimas
+/// EDGE_SCROLL_ZONE px). En el preview el fondo de referencia es el del
+/// frame de la fuente, fijo, no el de la selección que crece con el arrastre.
+fn preview_edge_active(crop: Crop, frame_h: i32) -> bool {
+    crop.width > 0
+        && crop.height > 0
+        && crop.top + crop.height >= frame_h - crate::platform::capture::EDGE_SCROLL_ZONE
+}
+
+/// Puro: ¿la ventana a pantalla completa cubre una salida con el mismo
+/// aspecto que el frame fuente? Es la puerta para inyectar en Wayland: si
+/// los aspectos no coinciden (otra salida, o fuente ventana recortada), el
+/// puntero no corresponde con la app destino y no se inyecta nada.
+fn aspect_matches(window: (f32, f32), frame: (i32, i32)) -> bool {
+    if window.0 <= 0.0 || window.1 <= 0.0 || frame.0 <= 0 || frame.1 <= 0 {
+        return false;
+    }
+    let frame_ratio = frame.0 as f32 / frame.1 as f32;
+    let window_ratio = window.0 / window.1;
+    (window_ratio - frame_ratio).abs() <= frame_ratio * 0.02
+}
+
+/// Un notch de rueda inyectado: click-through breve (el eje cae en la
+/// ventana real bajo el puntero, sin moverlo) y restaurar siempre.
+fn inject_wheel(
+    window: &WindowHandle,
+    injector: &mut crate::platform::PointerInjector,
+) -> Result<()> {
+    window
+        .set_click_through(true)
+        .map_err(|e| anyhow::anyhow!(e))?;
+    std::thread::sleep(Duration::from_millis(40));
+    let injected = injector.wheel_down();
+    std::thread::sleep(Duration::from_millis(20));
+    let _ = window.set_click_through(false);
+    injected
+}
+
+/// Inicializa el acumulador con el primer frame si aún no existe.
+fn init_stitch(
+    slot: &mut Option<ScrollCapture>,
+    crop: Crop,
+    first: &Pixels,
+    w: i32,
+    h: i32,
+) -> Result<()> {
+    if slot.is_none() {
+        let mut stitch = ScrollCapture::new(crop);
+        first
+            .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
+            .context("Missing preview")??;
+        *slot = Some(stitch);
+    }
+    Ok(())
+}
+
+/// Poll de la ventana de scroll: preview a pantalla completa solo en
+/// Wayland (el puntero debe coincidir con la app destino para inyectar);
+/// en X11 y tras soltar, ventana normal.
+fn scroll_poll(s: &mut State, _time: f64, tx: &mut Tx) -> bool {
+    if let Some(c) = s.scroll.as_mut() {
+        let want_full = c.wayland && c.preview.is_some();
+        if want_full != c.full_screen {
+            c.full_screen = want_full;
+            tx.set_full_screen(want_full);
+        }
+    }
+    false
 }
 
 fn command(s: &State, cmd: Command) {
@@ -75,6 +169,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let crop = c.crop;
     if let Some(pixels) = &c.preview {
         let (w, h) = cx.window_size();
+        // Alineación para inyectar en Wayland: pantalla completa sobre una
+        // salida con el aspecto del frame fuente (ver aspect_matches).
+        c.aligned.store(
+            c.wayland && cx.is_full_screen() && aspect_matches((w, h), crop.frame),
+            Ordering::Relaxed,
+        );
         let selector = desktop_region::select_pixels(
             pixels,
             crop,
@@ -83,13 +183,29 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             |s: &mut State, next, released, tx| {
                 if let Some(c) = &mut s.scroll {
                     c.crop = next;
-                    if released && next.width > 0 && next.height > 0 && c.preview.take().is_some() {
-                        let _ = c.send.send(Command::Start(next));
+                    let valid = next.width > 0 && next.height > 0;
+                    c.dragging = valid && !released;
+                    if released && valid && c.preview.take().is_some() {
+                        let _ = c.send.send(Command::Released(next));
                         tx.resize_window((540., 166.));
+                    } else if c.preview.is_some() {
+                        let _ = c.send.send(Command::Crop(next));
                     }
                 }
             },
-        );
+        )
+        .on_wheel(|s: &mut State, e: WheelEvent, _tx| {
+            // Rueda hacia abajo (dy negativo en Rune/winit) con el arrastre
+            // activo: el trabajador decide si inyecta (Wayland alineado).
+            if e.dy < 0.0
+                && let Some(c) = &s.scroll
+                && c.dragging
+            {
+                let _ = c.send.send(Command::Wheel);
+                return true;
+            }
+            false
+        });
         root = root
             .child(label(tr(
                 "Arrastra para recortar. Al soltar puedes bajar en la ventana original.",
@@ -222,6 +338,17 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
     // Guardar el primer frame antes de mostrar la ventana evita autorretratos al compartir el monitor.
     let first = Pixels::from_rgba(w as u32, h as u32, data);
     let pixels = first.clone();
+    let wayland = crate::platform::session::current().is_wayland();
+    let aligned = Arc::new(AtomicBool::new(false));
+    let worker_aligned = aligned.clone();
+    // Permiso RemoteDesktop por adelantado: pedirlo con el arrastre en curso
+    // obligaría a soltar para concederlo. Sin portal o denegado queda None y
+    // el flujo sigue manual tras soltar, sin inyección.
+    let mut injector = if wayland {
+        crate::platform::PointerInjector::new().ok()
+    } else {
+        None
+    };
     handle.update(move |s, _| {
         s.scroll = Some(Controls {
             preview: Some(pixels),
@@ -231,12 +358,17 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
             },
             height: 0,
             unmatched: false,
+            dragging: false,
+            full_screen: false,
+            wayland,
+            aligned,
             send,
         });
     });
     let window = handle.open_shared_window(
         SharedWindowSpec::new("scroll", "Capturador", (820., 560.), view)
             .min_size((480., 150.))
+            .poll(scroll_poll)
             .on_key_capture(|s, e, _| {
                 if e.key == rune::Key::Escape {
                     command(s, Command::Cancel);
@@ -250,32 +382,98 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
                 rune::CloseResponse::Defer
             }),
     );
-    let run = || -> Result<Option<Region>> {
-        let crop = match rx.recv_timeout(Duration::from_secs(180)) {
-            Ok(Command::Start(c)) => c,
-            Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
-            _ => return Ok(None),
-        };
-        let mut stitch = ScrollCapture::new(crop);
-        first
-            .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
-            .context("Missing preview")??;
-        drop(first);
-        let mut last = (0, false);
+    let mut run = || -> Result<Option<Region>> {
+        let mut crop: Option<Crop> = None;
+        let mut dragging = false;
+        let mut stitch: Option<ScrollCapture> = None;
+        let mut manual = false;
         let mut advanced = Instant::now();
         let mut fast = false;
         let mut sampled = Instant::now();
+        let mut last = (0, false);
+        let mut last_inject = Instant::now() - SCROLL_STEP;
+        let mut last_wheel_inject = Instant::now() - WHEEL_STEP;
+        let select_deadline = Instant::now() + Duration::from_secs(180);
         loop {
             match rx.try_recv() {
-                Ok(Command::Finish) => break,
                 Ok(Command::Cancel) | Err(TryRecvError::Disconnected) => return Ok(None),
-                _ => {}
+                Ok(Command::Finish) => {
+                    if manual {
+                        break;
+                    }
+                }
+                Ok(Command::Crop(c)) => {
+                    dragging = c.width > 0 && c.height > 0;
+                    if dragging {
+                        crop = Some(c);
+                    }
+                }
+                Ok(Command::Wheel) => {
+                    if !manual && worker_aligned.load(Ordering::Relaxed) && injector.is_some() {
+                        if stitch.is_none()
+                            && let Some(c) = crop
+                        {
+                            init_stitch(&mut stitch, c, &first, w, h)?;
+                            advanced = Instant::now();
+                        }
+                        if stitch.is_some() && last_wheel_inject.elapsed() >= WHEEL_STEP {
+                            let injected = injector.as_mut().map(|rd| inject_wheel(&window, rd));
+                            match injected {
+                                Some(Ok(())) => {
+                                    last_wheel_inject = Instant::now();
+                                    last_inject = last_wheel_inject;
+                                }
+                                Some(Err(_)) => injector = None,
+                                None => {}
+                            }
+                        }
+                    }
+                }
+                Ok(Command::Released(c)) => {
+                    if stitch.is_some() {
+                        break;
+                    }
+                    crop = Some(c);
+                    init_stitch(&mut stitch, c, &first, w, h)?;
+                    advanced = Instant::now();
+                    manual = true;
+                }
+                Err(TryRecvError::Empty) => {}
             }
-            ensure!(
-                advanced.elapsed() < Duration::from_secs(300),
-                "Scroll: timeout"
-            );
-            let status = (stitch.image.height(), stitch.unmatched);
+            // Auto-scroll por borde durante el arrastre en Wayland alineado.
+            if !manual
+                && dragging
+                && worker_aligned.load(Ordering::Relaxed)
+                && last_inject.elapsed() >= SCROLL_STEP
+                && let Some(c) = crop
+                && preview_edge_active(c, h)
+            {
+                if stitch.is_none() {
+                    init_stitch(&mut stitch, c, &first, w, h)?;
+                    advanced = Instant::now();
+                }
+                let injected = injector.as_mut().map(|rd| inject_wheel(&window, rd));
+                match injected {
+                    Some(Ok(())) => last_inject = Instant::now(),
+                    Some(Err(_)) => injector = None,
+                    None => {}
+                }
+            }
+            if stitch.is_none() {
+                ensure!(Instant::now() < select_deadline, "Selection timeout");
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            if manual {
+                ensure!(
+                    advanced.elapsed() < Duration::from_secs(300),
+                    "Scroll: timeout"
+                );
+            } else if advanced.elapsed() >= AUTO_STALL {
+                break;
+            }
+            let st = stitch.as_mut().expect("inicializado arriba");
+            let status = (st.image.height(), st.unmatched);
             if status != last {
                 last = status;
                 handle.update(move |s, _| {
@@ -288,20 +486,21 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
             let delay = period(advanced.elapsed(), fast)
                 .saturating_sub(sampled.elapsed())
                 .max(Duration::from_millis(1));
-            let before = stitch.image.height();
+            let before = st.image.height();
             sampled = frames
                 .poll_for(delay, |fw, fh, b| {
                     let at = Instant::now();
-                    stitch.fold(fw, fh, b)?;
+                    st.fold(fw, fh, b)?;
                     Ok(at)
                 })?
                 .unwrap_or_else(Instant::now);
-            let added = stitch.image.height() - before;
+            let added = st.image.height() - before;
             if added > 0 {
-                fast = added * 8 >= crop.height as u32;
+                fast = added * 8 >= crop.map_or(0, |c| c.height as u32);
                 advanced = Instant::now();
             }
         }
+        let stitch = stitch.expect("inicializado al salir del bucle");
         let result = stitch.image.finish();
         Ok(Some(Region {
             width: result.width,
@@ -392,18 +591,49 @@ mod tests {
                 },
                 height: 0,
                 unmatched: false,
+                dragging: false,
+                full_screen: false,
+                wayland: false,
+                aligned: Arc::new(AtomicBool::new(false)),
             });
             let mut rt = rune::Runtime::new(s, view, (820., 560.), rune::Env::new(dark, 1.25));
             rt.frame(0.);
             let (x, y) = rt.find("preview").unwrap();
+            // Rueda sin arrastre: no se envía nada al trabajador.
+            rt.wheel_event(
+                WheelEvent::new(0.0, -1.0)
+                    .at(x, y)
+                    .phase(rune::GesturePhase::Began),
+            );
+            rt.wheel_event(
+                WheelEvent::new(0.0, 0.0)
+                    .at(x, y)
+                    .phase(rune::GesturePhase::Ended),
+            );
+            rt.frame(1.0 / 60.0);
+            assert!(rx.try_recv().is_err(), "rueda sin arrastre ignorada");
             rt.pointer_down(x - 80., y - 60.);
             rt.pointer_move(x + 80., y + 60.);
-            assert!(rx.try_recv().is_err());
+            rt.frame(0.);
+            // Durante el arrastre llega Crop, todavía no Released.
+            let mut saw_crop = false;
+            while let Ok(cmd) = rx.try_recv() {
+                if matches!(cmd, Command::Crop(c) if c.width > 0 && c.height > 0) {
+                    saw_crop = true;
+                }
+            }
+            assert!(saw_crop, "el arrastre debe enviar Crop");
+            // Rueda durante el arrastre: Rune a32440d no entrega la rueda a
+            // on_wheel con el botón primario pulsado (verificado headless con
+            // gestos Began/Moved/Ended; antes del arrastre el handler sí
+            // recibe y la puerta dragging lo descarta, como arriba). El
+            // camino Wheel del trabajador queda listo para cuando Rune lo
+            // entregue; hoy en Wayland manda el borde inferior.
             rt.pointer_up(x + 80., y + 60.);
             rt.frame(0.);
             assert!(rt.find("start").is_none());
             assert!(rt.find("finish").is_some());
-            assert!(matches!(rx.try_recv(),Ok(Command::Start(c)) if c.width>0 && c.height>0));
+            assert!(matches!(rx.try_recv(),Ok(Command::Released(c)) if c.width>0 && c.height>0));
             rt.update(|s, _| s.scroll.as_mut().unwrap().height = 640);
             rt.frame(0.);
             rt.click("finish");
@@ -411,6 +641,30 @@ mod tests {
             rt.click("cancel");
             assert!(matches!(rx.try_recv(), Ok(Command::Cancel)));
         }
+    }
+    #[test]
+    fn preview_edge_and_aspect_gates() {
+        let crop = Crop {
+            frame: (320, 200),
+            left: 10,
+            top: 100,
+            width: 100,
+            height: 76,
+        };
+        assert!(preview_edge_active(crop, 200), "borde inferior del frame");
+        assert!(!preview_edge_active(
+            Crop {
+                top: 100,
+                height: 75,
+                ..crop
+            },
+            200
+        ));
+        assert!(!preview_edge_active(Crop { width: 0, ..crop }, 200));
+        assert!(aspect_matches((1920., 1080.), (1920, 1080)));
+        assert!(aspect_matches((1280., 720.), (1920, 1080)));
+        assert!(!aspect_matches((1920., 1080.), (800, 600)));
+        assert!(!aspect_matches((0., 1080.), (1920, 1080)));
     }
     #[test]
     #[ignore = "sonda de recorte y unión Linux sin portal"]
