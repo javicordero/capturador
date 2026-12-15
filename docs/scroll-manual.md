@@ -1,13 +1,13 @@
 # Scroll manual y portapapeles en Linux
 
-El panel abre una ventana Rune compartida; la CLI `--scroll-capture` usa la misma vista con el panel oculto. El portal autoriza una fuente sin persistencia. El primer fotograma, anterior al selector, sirve de referencia. El selector usa las coordenadas físicas de la imagen, con dimensiones pares. GStreamer entrega la muestra más reciente; el acumulador descarta duplicados y desplazamientos no verificables. El programa no inyecta eventos.
+El panel abre una ventana Rune compartida; la CLI `--scroll-capture` usa la misma vista con el panel oculto. El portal autoriza una fuente sin persistencia. El primer fotograma, anterior al selector, sirve de referencia. El selector conserva los píxeles exactos, incluso dimensiones impares. Al soltar una selección válida queda activa sin elegir un modo ni pulsar Empezar. Si falta el soporte antes de solicitar la fuente, se intenta la captura fija. Cancelar no abre otro selector. GStreamer entrega la muestra más reciente; el acumulador descarta duplicados y desplazamientos no verificables. El programa no inyecta eventos.
 
 ## Reproducción
 
 - Arch: GStreamer, `gst-plugins-base`, `gst-plugin-pipewire`, `pipewire`, el portal y un backend ScreenCast. Comprobar `pkg-config --modversion gstreamer-1.0`, `gst-inspect-1.0 pipewiresrc` y `gst-inspect-1.0 videoconvert`.
 - Debian/Ubuntu: añadir `libgstreamer1.0-dev` para compilar; `gstreamer1.0-plugins-base` y `gstreamer1.0-pipewire` para scroll. El portal GTK por sí solo no proporciona ScreenCast.
 - `cargo test --locked ui::scroll` ejercita la vista y el recorte con solape conocido. `bash packaging/linux/test-clipboard.sh` usa KWin virtual y `wl-paste` en una sesión desechable.
-- En **Modos → Scroll**, cancelar el portal: la interfaz debe volver y conservarse el lote. Repetir, compartir una ventana de texto con líneas numeradas, seleccionar solo el texto, empezar, bajar despacio y terminar. Comprobar continuidad, altura y PNG. En monitor completo mover el control fuera del recorte. Con foco en el control, `Esc` cancela.
+- En **Capturar** o con el atajo de región, cancelar el portal: la interfaz debe volver y conservarse el lote. Repetir, compartir una ventana de texto con líneas numeradas, seleccionar solo el texto y terminar sin desplazar. Comprobar el recorte original. Repetir y, al soltar, bajar despacio en la ventana original y terminar. Comprobar continuidad, altura y PNG. En monitor completo mover el control fuera del recorte. Con foco en el control, `Esc` cancela.
 - Repetir con escala fraccionaria, desplazamiento rápido, una página con elementos animados y cambio de tamaño de la fuente. Confirmar que al perder solape se avisa y al cambiar dimensiones se interrumpe. Verificar que se cierra el indicador de compartir. En CLI, éxito imprime una ruta y no copia.
 - Probar el mismo lote con Dolphin y un editor de imágenes; un PNG de más de 32 MiB supera el límite por formato de Rune, por lo que se conservan archivos y rutas. Comprobar por separado el comportamiento tras cerrar la aplicación.
 
