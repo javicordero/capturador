@@ -34,6 +34,34 @@ pub fn capture(mode: CaptureMode) -> Result<Option<Region>, String> {
     path.map(read_png).transpose()
 }
 
+/// Decodifica `%XX` a bytes; None si hay un porcentaje incompleto.
+fn percent_decode(input: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len());
+    let mut index = 0;
+    while index < input.len() {
+        if input[index] == b'%' {
+            let high = hex(*input.get(index + 1)?)?;
+            let low = hex(*input.get(index + 2)?)?;
+            out.push(high << 4 | low);
+            index += 3;
+        } else {
+            out.push(input[index]);
+            index += 1;
+        }
+    }
+    Some(out)
+}
+
+/// Valor de un dígito hexadecimal.
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 fn request_path(sender: &str, token: &str) -> String {
     let id = sender.trim_start_matches(':').replace('.', "_");
     format!("{ROOT}/request/{id}/{token}")
@@ -84,7 +112,7 @@ fn response(code: u32, mut results: Results) -> Result<Option<PathBuf>, String> 
                 .strip_prefix("file://")
                 .map(|p| p.strip_prefix("localhost").unwrap_or(p))
                 .filter(|p| p.starts_with('/') && !p.contains(['?', '#', '\r', '\n']))
-                .and_then(|p| crate::platform::linux::percent_decode(p.as_bytes()))
+                .and_then(|p| percent_decode(p.as_bytes()))
                 .filter(|p| !p.contains(&0))
                 .ok_or("La URI de la captura no es un archivo local válido.")?;
             Ok(Some(OsString::from_vec(path).into()))

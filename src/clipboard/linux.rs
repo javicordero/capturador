@@ -1,9 +1,6 @@
 //! Serialización del portapapeles para Linux: MIME en vez de `CF_*`.
 //!
-//! Windows publica varios formatos a la vez; aquí el backend Linux (arboard)
-//! sirve uno por operación, así que se preparan los tres útiles en orden de
-//! prioridad documentada por `platform/linux/clipboard.rs`:
-//!
+//! Oferta atómica de Rune:
 //! - `FileList` → `text/uri-list` (RFC 8089).
 //! - `Png` → los bytes PNG de la captura.
 //! - `UnicodeText` → `text/plain;charset=utf-8` con una ruta por línea.
