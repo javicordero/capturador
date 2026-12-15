@@ -237,11 +237,25 @@ impl Frames {
         &mut self,
         read: impl FnOnce(i32, i32, &[u8]) -> Result<T>,
     ) -> Result<Option<T>> {
+        self.poll_for(Duration::from_millis(50), read)
+    }
+
+    /// Wait for errors or EOS for up to `delay`, then borrow the latest new sample.
+    /// A zero delay checks the bus and sample without blocking.
+    pub fn poll_for<T>(
+        &mut self,
+        delay: Duration,
+        read: impl FnOnce(i32, i32, &[u8]) -> Result<T>,
+    ) -> Result<Option<T>> {
+        let delay = gst::ClockTime::try_from(delay)?;
         let bus = self.pipe.bus().context("GStreamer bus")?;
-        if let Some(msg) = bus.timed_pop_filtered(
-            gst::ClockTime::from_mseconds(50),
-            &[gst::MessageType::Error, gst::MessageType::Eos],
-        ) {
+        let types = [gst::MessageType::Error, gst::MessageType::Eos];
+        let message = if delay.is_zero() {
+            bus.pop_filtered(&types)
+        } else {
+            bus.timed_pop_filtered(delay, &types)
+        };
+        if let Some(msg) = message {
             if let gst::MessageView::Error(e) = msg.view() {
                 bail!("{}", e.error());
             }
@@ -326,6 +340,18 @@ mod tests {
         let (w, h, b) = frames.first(|| false)?.unwrap();
         assert_eq!((w, h, b.len()), (64, 48, 64 * 48 * 4));
         assert_eq!(&b[..4], &[255, 0, 0, 255]);
+        let start = Instant::now();
+        loop {
+            if let Some(next) = frames.poll_for(Duration::from_millis(10), |_, _, pixels| {
+                Ok(pixels[..4].to_vec())
+            })? {
+                assert_eq!(next, &b[..4]);
+                break;
+            }
+            ensure!(start.elapsed() < Duration::from_secs(3), "No second frame");
+        }
+        frames.pipe.bus().unwrap().post(gst::message::Eos::new())?;
+        assert!(frames.poll_for(Duration::ZERO, |_, _, _| Ok(())).is_err());
         Ok(())
     }
 }
