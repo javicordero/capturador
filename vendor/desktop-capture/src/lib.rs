@@ -34,6 +34,16 @@ impl Input {
     }
 }
 
+/// Capture cannot start. Only failures before the first consent request allow
+/// a caller to offer its conventional still-image path.
+#[derive(Debug)]
+pub struct Unavailable;
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ScreenCast unavailable")
+    }
+}
+
 /// Keep one authorized session open through preview and recording. None = cancelled.
 pub fn with_sources<T>(
     source: Source,
@@ -41,35 +51,37 @@ pub fn with_sources<T>(
     cancelled: impl Fn() -> bool,
     run: impl FnOnce(&[u32], &dyn Fn(u32) -> Result<Input>) -> Result<T>,
 ) -> Result<Option<T>> {
-    gst::init()?;
+    gst::init().context(Unavailable)?;
     for name in ["pipewiresrc", "videoconvert"] {
-        ensure!(
-            gst::ElementFactory::find(name).is_some(),
-            "GStreamer: missing {name}"
-        );
+        gst::ElementFactory::find(name)
+            .with_context(|| format!("GStreamer: missing {name}"))
+            .context(Unavailable)?;
     }
-    let proxy = async_io::block_on(Screencast::new())?;
-    let session = async_io::block_on(proxy.create_session())?;
+    let proxy = async_io::block_on(Screencast::new()).context(Unavailable)?;
+    let session = async_io::block_on(proxy.create_session()).context(Unavailable)?;
     let authorize = async {
-        let available = proxy.available_source_types().await?;
+        let available = proxy.available_source_types().await.context(Unavailable)?;
         let sources = match source {
             Source::Window => SourceType::Window.into(),
             Source::Monitor | Source::Monitors => SourceType::Monitor.into(),
             Source::WindowOrMonitor => (SourceType::Window | SourceType::Monitor) & available,
         };
-        ensure!(
-            !sources.is_empty() && available.contains(sources),
-            "Unsupported ScreenCast source"
-        );
+        if sources.is_empty() || !available.contains(sources) {
+            return Err(anyhow::anyhow!("Unsupported ScreenCast source").context(Unavailable));
+        }
         let cursor = if hide_cursor {
             CursorMode::Hidden
         } else {
             CursorMode::Embedded
         };
-        ensure!(
-            proxy.available_cursor_modes().await?.contains(cursor),
-            "Unsupported cursor mode"
-        );
+        if !proxy
+            .available_cursor_modes()
+            .await
+            .context(Unavailable)?
+            .contains(cursor)
+        {
+            return Err(anyhow::anyhow!("Unsupported cursor mode").context(Unavailable));
+        }
         let multi = matches!(source, Source::Monitors);
         proxy
             .select_sources(&session, cursor, sources, multi, None, PersistMode::DoNot)

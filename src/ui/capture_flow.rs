@@ -231,6 +231,7 @@ impl State {
             CaptureMode::Region => {
                 crate::i18n::tr(self.preferences.language, "message.capture_region")
             }
+            #[cfg(windows)]
             CaptureMode::Scroll => {
                 crate::i18n::tr(self.preferences.language, "panel.mode.scroll_help")
             }
@@ -260,8 +261,8 @@ impl State {
                     // confirmó una sola composición antes de llegar aquí: la
                     // captura no puede verlas y no hace falta otra espera.
                     #[cfg(target_os = "linux")]
-                    let result = if mode == CaptureMode::Scroll {
-                        super::scroll::capture(&handle)
+                    let result = if mode == CaptureMode::Region {
+                        super::scroll::region(&handle)
                     } else {
                         capture(mode)
                     };

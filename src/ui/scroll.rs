@@ -75,38 +75,32 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let crop = c.crop;
     if let Some(pixels) = &c.preview {
         let (w, h) = cx.window_size();
-        let selector = desktop_region::selector(
+        let selector = desktop_region::select_pixels(
             pixels,
             crop,
             (w - 40., h - 130.),
             accent,
-            |s: &mut State, next| {
+            |s: &mut State, next, released, tx| {
                 if let Some(c) = &mut s.scroll {
                     c.crop = next;
+                    if released && next.width > 0 && next.height > 0 && c.preview.take().is_some() {
+                        let _ = c.send.send(Command::Start(next));
+                        tx.resize_window((540., 166.));
+                    }
                 }
             },
         );
         root = root
             .child(label(tr(
-                "Arrastra sobre el contenido sin barras fijas. Después baja despacio.",
-                "Drag over the content, excluding fixed bars. Then scroll down slowly.",
+                "Arrastra para recortar. Al soltar puedes bajar en la ventana original.",
+                "Drag to crop. After releasing, you can scroll in the original window.",
             )))
             .child(row().w_full().grow(1.).center().child(selector));
-        if crop.width >= 8 && crop.height >= 16 {
-            buttons = buttons.child(button("start", tr("Empezar", "Start"), |s, tx| {
-                if let Some(c) = &mut s.scroll
-                    && c.preview.take().is_some()
-                {
-                    let _ = c.send.send(Command::Start(c.crop));
-                    tx.resize_window((540., 166.));
-                }
-            }));
-        }
     } else {
         root = root
             .child(label(tr(
-                "Baja despacio. Mantén este control fuera del recuadro.",
-                "Scroll slowly. Keep this control outside the selection.",
+                "Termina ahora o baja en la ventana original para ampliar.",
+                "Finish now or scroll down in the original window to extend.",
             )))
             .child(label(if c.unmatched {
                 tr(
@@ -115,15 +109,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 )
             } else {
                 tr(
-                    "Solo se añaden filas con solape verificado.",
-                    "Only verified overlaps are added.",
+                    "Mantén este control fuera del recuadro.",
+                    "Keep this control outside the selection.",
                 )
             }));
-        if c.height > 0 {
-            buttons = buttons.child(button("finish", tr("Terminar", "Finish"), |s, _| {
-                command(s, Command::Finish)
-            }));
-        }
+        buttons = buttons.child(button("finish", tr("Terminar", "Finish"), |s, _| {
+            command(s, Command::Finish)
+        }));
     }
     root.child(
         row()
@@ -145,8 +137,8 @@ fn fold(stitch: &mut FrameStitcher, c: Crop, w: i32, h: i32, bytes: &[u8]) -> Re
         "La fuente cambió de tamaño / Source resized"
     );
     ensure!(
-        c.width >= 8
-            && c.height >= 16
+        c.width > 0
+            && c.height > 0
             && c.left >= 0
             && c.top >= 0
             && c.left <= w - c.width
@@ -191,7 +183,7 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
         });
     });
     let window = handle.open_shared_window(
-        SharedWindowSpec::new("scroll", "Capturador · Scroll", (820., 560.), view)
+        SharedWindowSpec::new("scroll", "Capturador", (820., 560.), view)
             .min_size((480., 150.))
             .on_key_capture(|s, e, _| {
                 if e.key == rune::Key::Escape {
@@ -258,7 +250,16 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
     result
 }
 
-pub(crate) fn capture(handle: &AppHandle<State>) -> Result<Option<Region>, String> {
+pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String> {
+    match capture(handle) {
+        Err(err) if err.is::<desktop_capture::Unavailable>() => {
+            crate::platform::capture::select_region()
+        }
+        result => result.map_err(|e| format!("{e:#}")),
+    }
+}
+
+fn capture(handle: &AppHandle<State>) -> Result<Option<Region>> {
     with_sources(
         Source::WindowOrMonitor,
         true,
@@ -269,7 +270,6 @@ pub(crate) fn capture(handle: &AppHandle<State>) -> Result<Option<Region>, Strin
         },
     )
     .map(Option::flatten)
-    .map_err(|e| format!("{e:#}"))
 }
 
 /// --scroll-capture: mismo flujo, sin abrir el panel ni tocar el portapapeles.
@@ -292,7 +292,7 @@ pub(crate) fn standalone() -> Result<Option<Region>, String> {
             s.preferences = preferences::load_deferring_cleanup(path).preferences;
         }
         std::thread::spawn(move || {
-            let _ = tx.send(capture(&handle));
+            let _ = tx.send(capture(&handle).map_err(|e| format!("{e:#}")));
             handle.quit();
         });
         s
@@ -305,7 +305,7 @@ pub(crate) fn standalone() -> Result<Option<Region>, String> {
 mod tests {
     use super::*;
     #[test]
-    fn drag_start_finish_and_cancel_in_both_languages() {
+    fn release_starts_a_region_without_a_mode_or_start_button() {
         for (lang, dark) in [(Language::Es, true), (Language::En, false)] {
             let (send, rx) = mpsc::channel();
             let pixels = Pixels::new();
@@ -327,10 +327,11 @@ mod tests {
             let (x, y) = rt.find("preview").unwrap();
             rt.pointer_down(x - 80., y - 60.);
             rt.pointer_move(x + 80., y + 60.);
+            assert!(rx.try_recv().is_err());
             rt.pointer_up(x + 80., y + 60.);
             rt.frame(0.);
-            rt.click("start");
-            rt.frame(0.);
+            assert!(rt.find("start").is_none());
+            assert!(rt.find("finish").is_some());
             assert!(matches!(rx.try_recv(),Ok(Command::Start(c)) if c.width>0 && c.height>0));
             rt.update(|s, _| s.scroll.as_mut().unwrap().height = 640);
             rt.frame(0.);
@@ -340,6 +341,25 @@ mod tests {
             assert!(matches!(rx.try_recv(), Ok(Command::Cancel)));
         }
     }
+    #[test]
+    fn unchanged_region_is_one_exact_still() {
+        let mut stitch = FrameStitcher::live();
+        let crop = Crop {
+            frame: (7, 5),
+            left: 1,
+            top: 1,
+            width: 5,
+            height: 3,
+        };
+        let pixels = vec![255; 7 * 5 * 4];
+        for _ in 0..3 {
+            fold(&mut stitch, crop, 7, 5, &pixels).unwrap();
+        }
+        let img = stitch.finish();
+        assert_eq!((img.width, img.height), (5, 3));
+        assert_eq!(img.rgba, vec![255; 5 * 3 * 4]);
+    }
+
     #[test]
     fn folds_only_selected_rows_and_rejects_resize() {
         let mut stitch = FrameStitcher::live();

@@ -459,7 +459,7 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
                     false,
                     |s, _| s.capture_mode(CaptureMode::Desktop),
                 ));
-            #[cfg(any(windows, target_os = "linux"))]
+            #[cfg(windows)]
             let modes = modes.child(chip(
                 &palette,
                 &metrics,

@@ -1028,7 +1028,13 @@ fn non_obvious_controls_expose_translated_tooltips() {
         // accesible y el tooltip explican el modo (no solo el hover).
         let region_key = format!("panel-chip-{}", chip_slug(i18n::tr(lang, "mode.region")));
         let region = by_key(&region_key);
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(target_os = "linux")]
+        assert!(
+            !elements
+                .iter()
+                .any(|e| e.key.as_deref() == Some("panel-chip-scroll"))
+        );
+        #[cfg(windows)]
         {
             let scroll = by_key("panel-chip-scroll");
             assert_eq!(

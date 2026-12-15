@@ -249,11 +249,12 @@ pub struct Region {
 /// Capture source. No existing contracts or variants are changed by this file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CaptureMode {
-    /// User-dragged physical-pixel region on the frozen virtual desktop.
+    /// User-dragged region, extended on verified downward motion when available.
     Region,
     /// User-picked visible window; `Escape` cancels.
     Window,
     /// Ventana desplazable: mantener pulsado, girar la rueda y soltar.
+    #[cfg(windows)]
     Scroll,
     /// Full active monitor containing the pointer (nearest if in a hole).
     Monitor,

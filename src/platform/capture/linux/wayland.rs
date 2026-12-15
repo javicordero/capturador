@@ -24,7 +24,6 @@ pub fn capture(mode: CaptureMode) -> Result<Option<Region>, String> {
         CaptureMode::Region | CaptureMode::Monitor | CaptureMode::Primary => true,
         CaptureMode::Desktop => false,
         CaptureMode::Window => return Err("La captura directa de ventana no está disponible en Wayland. Usa Región para abrir el selector del escritorio.".into()),
-        CaptureMode::Scroll => return super::live_capture(),
     };
     let path = future::block_on(future::or(screenshot(interactive), async {
         async_io::Timer::after(Duration::from_secs(180)).await;

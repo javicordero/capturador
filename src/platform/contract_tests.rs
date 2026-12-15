@@ -133,6 +133,7 @@ fn assert_capture_contract() {
     for mode in [
         super::capture::CaptureMode::Region,
         super::capture::CaptureMode::Window,
+        #[cfg(windows)]
         super::capture::CaptureMode::Scroll,
         super::capture::CaptureMode::Monitor,
         super::capture::CaptureMode::Primary,
