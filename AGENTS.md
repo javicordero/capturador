@@ -46,3 +46,9 @@ al cambiar la identidad visual o los datos del repositorio.
 - La documentación interna del repo se escribe en español.
 - La documentación pública (README, notas de release y todo lo que se publique
   en GitHub) se escribe en inglés.
+
+## Integración de escritorio en Linux
+
+Antes de crear o cambiar una integración Linux, consulta el catálogo y los candidatos de `../rune-desktop-guidelines/arquitectura-linux.md` y revisa `../desktop-platform/README.md` (privado, si tienes acceso). Reutiliza el contrato existente o la API de Rune antes de duplicar código. Registra necesidades comunes en la guía; extrae solo con dos consumidores del mismo contrato. No exijas acceso privado para compilar.
+
+Antes de etiquetar o publicar, ejecuta `../desktop-platform/check-release.sh capturador` desde la raíz. Si falla o falta la fuente privada, deja la publicación pendiente. Corrige en origen, sincroniza y prueba; no edites `vendor/desktop-*` a mano.
