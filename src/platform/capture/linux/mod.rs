@@ -209,6 +209,26 @@ pub(crate) const EDGE_SCROLL_ZONE: i32 = 24;
 /// Ticks de rueda sin filas nuevas antes de entregar el parcial cosido.
 pub(crate) const EDGE_SCROLL_MAX_STALL_TICKS: u32 = 12;
 
+/// Observaciones sin filas nuevas en modo rueda (~320 ms cada una,
+/// unos 13 s) antes de entregar el parcial cosido.
+pub(crate) const WHEEL_SCROLL_MAX_STALL_TICKS: u32 = 40;
+
+/// Cómo se desplaza el contenido bajo la selección en X11: manteniendo el
+/// arrastre en el borde inferior (rueda sintética) o girando la rueda real
+/// del usuario durante el arrastre (sin inyección: los ticks posteriores
+/// llegan directamente a la ventana bajo el puntero).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScrollDrive {
+    Edge,
+    Wheel,
+}
+
+/// Puro: ¿debe seguir la observación en modo rueda durante el arrastre?
+/// Exige el botón primario pulsado y no agotar el presupuesto sin avance.
+pub(crate) fn keep_wheel_scrolling(button_down: bool, stalled_ticks: u32) -> bool {
+    button_down && stalled_ticks < WHEEL_SCROLL_MAX_STALL_TICKS
+}
+
 /// Puro: ¿el arrastre hacia abajo llega a la zona inferior del destino?
 /// edge_bottom es el fondo de la ventana destino (o del root si no hay
 /// ventana): la selección debe alcanzarlo y el puntero mantenerse en la
@@ -793,6 +813,14 @@ mod tests {
             EDGE_SCROLL_MAX_STALL_TICKS,
             400
         ));
+    }
+
+    #[test]
+    fn keep_wheel_scrolling_requires_button_and_progress_budget() {
+        assert!(keep_wheel_scrolling(true, 0));
+        assert!(keep_wheel_scrolling(true, WHEEL_SCROLL_MAX_STALL_TICKS - 1));
+        assert!(!keep_wheel_scrolling(false, 0));
+        assert!(!keep_wheel_scrolling(true, WHEEL_SCROLL_MAX_STALL_TICKS));
     }
 
     #[test]
