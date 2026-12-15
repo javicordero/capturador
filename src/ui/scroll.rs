@@ -6,7 +6,7 @@ use crate::platform::capture::{
     stitching::{Frame, FrameStitcher, PushOutcome},
 };
 use crate::preferences::{self, Language};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use desktop_capture::{Frames, Source, with_sources};
 use desktop_region::Crop;
 use rune::{App, AppHandle, AppSpec, Cx, El, Pixels, SharedWindowSpec, Tx, col, row, text};
@@ -131,34 +131,87 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     )
 }
 
-fn fold(stitch: &mut FrameStitcher, c: Crop, w: i32, h: i32, bytes: &[u8]) -> Result<PushOutcome> {
-    ensure!(
-        (w, h) == c.frame,
-        "La fuente cambió de tamaño / Source resized"
-    );
-    ensure!(
-        c.width > 0
-            && c.height > 0
-            && c.left >= 0
-            && c.top >= 0
-            && c.left <= w - c.width
-            && c.top <= h - c.height,
-        "Invalid selection"
-    );
-    let stride = w as usize * 4;
-    ensure!(bytes.len() == stride * h as usize, "Invalid RGBA frame");
-    let mut rgba = Vec::with_capacity(c.width as usize * c.height as usize * 4);
-    for line in bytes
-        .chunks_exact(stride)
-        .skip(c.top as usize)
-        .take(c.height as usize)
-    {
-        rgba.extend_from_slice(&line[c.left as usize * 4..(c.left + c.width) as usize * 4]);
+struct ScrollCapture {
+    crop: Crop,
+    image: FrameStitcher,
+    rgba: Vec<u8>,
+    unmatched: bool,
+}
+
+impl ScrollCapture {
+    fn new(crop: Crop) -> Self {
+        Self {
+            crop,
+            image: FrameStitcher::live(),
+            rgba: Vec::new(),
+            unmatched: false,
+        }
     }
-    for pixel in rgba.as_chunks_mut::<4>().0 {
-        pixel[3] = 255;
+
+    fn fold(&mut self, w: i32, h: i32, bytes: &[u8]) -> Result<PushOutcome> {
+        let c = self.crop;
+        ensure!(
+            (w, h) == c.frame,
+            "La fuente cambió de tamaño / Source resized"
+        );
+        ensure!(
+            c.width > 0
+                && c.height > 0
+                && c.left >= 0
+                && c.top >= 0
+                && c.left <= w - c.width
+                && c.top <= h - c.height,
+            "Invalid selection"
+        );
+        let stride = w as usize * 4;
+        ensure!(bytes.len() == stride * h as usize, "Invalid RGBA frame");
+        let width = c.width as usize * 4;
+        let left = c.left as usize * 4;
+        let mut changed = self.rgba.is_empty();
+        self.rgba.resize(width * c.height as usize, 0);
+        let lines = bytes.chunks_exact(stride).skip(c.top as usize);
+        for (line, dst) in lines.zip(self.rgba.chunks_exact_mut(width)) {
+            let src = &line[left..left + width];
+            // En reposo basta comparar el recorte: no copiar, normalizar ni calcular CRC.
+            if !changed && src == dst {
+                continue;
+            }
+            changed = true;
+            const ALPHA: u32 = u32::from_ne_bytes([0, 0, 0, 255]);
+            for (out, &pixel) in dst
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(src.as_chunks::<4>().0)
+            {
+                *out = (u32::from_ne_bytes(pixel) | ALPHA).to_ne_bytes();
+            }
+        }
+        if !changed {
+            return Ok(if self.unmatched {
+                PushOutcome::Unmatched
+            } else {
+                PushOutcome::Duplicate
+            });
+        }
+        let outcome = self
+            .image
+            .push(&Frame::new(c.width as u32, c.height as u32, &self.rgba)?)?;
+        self.unmatched = outcome == PushOutcome::Unmatched;
+        Ok(outcome)
     }
-    Ok(stitch.push(&Frame::new(c.width as u32, c.height as u32, rgba)?)?)
+}
+
+// El tiempo de procesamiento cuenta dentro del periodo. Tras una pausa,
+// volver al ritmo de reposo aunque PipeWire siga enviando duplicados.
+fn period(idle: Duration, fast: bool) -> Duration {
+    if idle >= Duration::from_millis(300) {
+        Duration::from_millis(50)
+    } else if fast {
+        Duration::from_nanos(1_000_000_000 / 60)
+    } else {
+        Duration::from_nanos(1_000_000_000 / 30)
+    }
 }
 
 fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Region>> {
@@ -167,10 +220,9 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
     };
     let (send, rx) = mpsc::channel();
     // Guardar el primer frame antes de mostrar la ventana evita autorretratos al compartir el monitor.
-    let first = data.clone();
+    let first = Pixels::from_rgba(w as u32, h as u32, data);
+    let pixels = first.clone();
     handle.update(move |s, _| {
-        let pixels = Pixels::new();
-        pixels.set(w as u32, h as u32, data);
         s.scroll = Some(Controls {
             preview: Some(pixels),
             crop: Crop {
@@ -204,12 +256,15 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
             Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
             _ => return Ok(None),
         };
-        let mut stitch = FrameStitcher::live();
-        fold(&mut stitch, crop, w, h, &first)?;
+        let mut stitch = ScrollCapture::new(crop);
+        first
+            .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
+            .context("Missing preview")??;
         drop(first);
         let mut last = (0, false);
         let mut advanced = Instant::now();
-        let mut unmatched = false;
+        let mut fast = false;
+        let mut sampled = Instant::now();
         loop {
             match rx.try_recv() {
                 Ok(Command::Finish) => break,
@@ -220,7 +275,7 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
                 advanced.elapsed() < Duration::from_secs(300),
                 "Scroll: timeout"
             );
-            let status = (stitch.height(), unmatched);
+            let status = (stitch.image.height(), stitch.unmatched);
             if status != last {
                 last = status;
                 handle.update(move |s, _| {
@@ -230,14 +285,24 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
                     }
                 });
             }
-            if let Some(outcome) = frames.poll(|fw, fh, b| fold(&mut stitch, crop, fw, fh, b))? {
-                unmatched = outcome == PushOutcome::Unmatched;
-                if matches!(outcome, PushOutcome::Appended { .. }) {
-                    advanced = Instant::now();
-                }
+            let delay = period(advanced.elapsed(), fast)
+                .saturating_sub(sampled.elapsed())
+                .max(Duration::from_millis(1));
+            let before = stitch.image.height();
+            sampled = frames
+                .poll_for(delay, |fw, fh, b| {
+                    let at = Instant::now();
+                    stitch.fold(fw, fh, b)?;
+                    Ok(at)
+                })?
+                .unwrap_or_else(Instant::now);
+            let added = stitch.image.height() - before;
+            if added > 0 {
+                fast = added * 8 >= crop.height as u32;
+                advanced = Instant::now();
             }
         }
-        let result = stitch.finish();
+        let result = stitch.image.finish();
         Ok(Some(Region {
             width: result.width,
             height: result.height,
@@ -342,8 +407,44 @@ mod tests {
         }
     }
     #[test]
+    #[ignore = "sonda de recorte y unión Linux sin portal"]
+    fn linux_scroll_probe() {
+        let crop = Crop {
+            frame: (1920, 1080),
+            width: 1800,
+            height: 1000,
+            left: 60,
+            top: 40,
+        };
+        let frames: Vec<_> = (0..5)
+            .map(|step| {
+                (0..1080u32)
+                    .flat_map(|y| ((y + step * 120) | 0xff000000).to_le_bytes().repeat(1920))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for moving in [false, true] {
+            for _ in 0..6 {
+                let mut stitch = ScrollCapture::new(crop);
+                stitch.fold(1920, 1080, &frames[0]).unwrap();
+                let start = Instant::now();
+                for i in 1..5 {
+                    stitch
+                        .fold(
+                            1920,
+                            1080,
+                            std::hint::black_box(&frames[if moving { i } else { 0 }]),
+                        )
+                        .unwrap();
+                }
+                let elapsed = start.elapsed();
+                assert_eq!(stitch.image.height(), if moving { 1480 } else { 1000 });
+                println!("moving={moving}: {elapsed:?}");
+            }
+        }
+    }
+    #[test]
     fn unchanged_region_is_one_exact_still() {
-        let mut stitch = FrameStitcher::live();
         let crop = Crop {
             frame: (7, 5),
             left: 1,
@@ -351,18 +452,18 @@ mod tests {
             width: 5,
             height: 3,
         };
-        let pixels = vec![255; 7 * 5 * 4];
-        for _ in 0..3 {
-            fold(&mut stitch, crop, 7, 5, &pixels).unwrap();
-        }
-        let img = stitch.finish();
+        let mut stitch = ScrollCapture::new(crop);
+        let mut pixels = vec![255; 7 * 5 * 4];
+        stitch.fold(7, 5, &pixels).unwrap();
+        pixels[0] = 0;
+        assert_eq!(stitch.fold(7, 5, &pixels).unwrap(), PushOutcome::Duplicate);
+        let img = stitch.image.finish();
         assert_eq!((img.width, img.height), (5, 3));
         assert_eq!(img.rgba, vec![255; 5 * 3 * 4]);
     }
 
     #[test]
     fn folds_only_selected_rows_and_rejects_resize() {
-        let mut stitch = FrameStitcher::live();
         let crop = Crop {
             frame: (24, 32),
             left: 4,
@@ -370,20 +471,35 @@ mod tests {
             width: 16,
             height: 24,
         };
+        let mut stitch = ScrollCapture::new(crop);
         let frame = |start: u8| {
             (0..32)
                 .flat_map(|y| (0..24).flat_map(move |x| [start + y, x, 22, 0]))
                 .collect::<Vec<_>>()
         };
         for y in [0, 0, 8, 16] {
-            fold(&mut stitch, crop, 24, 32, &frame(y)).unwrap();
+            stitch.fold(24, 32, &frame(y)).unwrap();
         }
         assert_eq!(
-            fold(&mut stitch, crop, 24, 32, &frame(100)).unwrap(),
+            stitch.fold(24, 32, &frame(100)).unwrap(),
             PushOutcome::Unmatched
         );
-        assert!(fold(&mut stitch, crop, 24, 31, &frame(16)).is_err());
-        let img = stitch.finish();
+        let mut repaint = frame(100);
+        for p in repaint.as_chunks_mut::<4>().0 {
+            p[3] = 255;
+        }
+        assert_eq!(
+            stitch.fold(24, 32, &repaint).unwrap(),
+            PushOutcome::Unmatched
+        );
+        assert!(stitch.unmatched);
+        assert_eq!(
+            stitch.fold(24, 32, &frame(16)).unwrap(),
+            PushOutcome::Duplicate
+        );
+        assert!(!stitch.unmatched);
+        assert!(stitch.fold(24, 31, &frame(16)).is_err());
+        let img = stitch.image.finish();
         assert_eq!((img.width, img.height), (16, 40));
         for (i, p) in img.rgba.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(*p, [4 + (i / 16) as u8, 4 + (i % 16) as u8, 22, 255]);
