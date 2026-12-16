@@ -1,97 +1,156 @@
-//! Rueda sintética en Wayland vía el portal RemoteDesktop (un solo consumidor:
-//! la captura con scroll de Capturador; por eso no vive en desktop-platform).
-//!
-//! Solo se pide el dispositivo de puntero, sin teclado ni movimiento absoluto:
-//! el eje cae en la ventana bajo el puntero físico, que el llamador coloca
-//! haciendo click-through su ventana de preview en ese instante. El token de
-//! restauración se cachea en memoria del proceso (PersistMode::Application)
-//! para no repetir el diálogo de permiso en capturas posteriores.
-//!
-//! Sin el portal, sin el dispositivo de puntero concedido o ante cualquier
-//! error se devuelve Err y el llamador degrada al desplazamiento manual.
-
-use std::sync::{Mutex, OnceLock};
-
+//! La sesión compartida dirige la rueda al monitor identificado por el nodo
+//! PipeWire, incluso si hay dos salidas con la misma resolución.
 use anyhow::{Context, Result, bail, ensure};
-use ashpd::desktop::PersistMode;
-use ashpd::desktop::remote_desktop::{Axis, DeviceType, RemoteDesktop};
-use ashpd::enumflags2::BitFlags;
-use std::time::Duration;
+use ashpd::desktop::{
+    PersistMode, ResponseError,
+    remote_desktop::{Axis, DeviceType, RemoteDesktop},
+    screencast::{CursorMode, Screencast, SourceType},
+};
+use std::{
+    os::fd::{AsRawFd, OwnedFd},
+    time::Duration,
+};
 
-fn token_cache() -> &'static Mutex<Option<String>> {
-    static TOKENS: OnceLock<Mutex<Option<String>>> = OnceLock::new();
-    TOKENS.get_or_init(|| Mutex::new(None))
+// RAII también si falla Start, se cancela el permiso o expira la espera.
+struct PortalSession(ashpd::desktop::Session<'static, RemoteDesktop<'static>>);
+impl Drop for PortalSession {
+    fn drop(&mut self) {
+        async_io::block_on(futures_lite::future::race(
+            async {
+                let _ = self.0.close().await;
+            },
+            async {
+                async_io::Timer::after(Duration::from_secs(2)).await;
+            },
+        ));
+    }
 }
 
-/// Sesión RemoteDesktop concedida con acceso de puntero.
 pub struct PointerInjector {
     proxy: RemoteDesktop<'static>,
-    session: ashpd::desktop::Session<'static, RemoteDesktop<'static>>,
+    session: PortalSession,
+    node: u32,
+    logical: Option<(i32, i32)>,
+    fd: OwnedFd,
 }
 
 impl PointerInjector {
-    /// Crea la sesión y pide el diálogo de permiso (bloqueante, con tope).
-    /// Err si el compositor no anuncia puntero en RemoteDesktop (p. ej.
-    /// wlroots) o si el usuario deniega.
-    pub fn new() -> Result<Self> {
+    pub fn open() -> Result<Option<Self>> {
         async_io::block_on(futures_lite::future::race(Self::create(), async {
             async_io::Timer::after(Duration::from_secs(180)).await;
-            bail!("RemoteDesktop: timeout esperando el permiso")
+            bail!("RemoteDesktop: timeout")
         }))
     }
 
-    async fn create() -> Result<Self> {
-        let proxy = RemoteDesktop::new().await.context("RemoteDesktop")?;
-        let available = proxy
-            .available_device_types()
-            .await
-            .context("RemoteDesktop sin AvailableDeviceTypes")?;
-        let pointer: BitFlags<DeviceType> = DeviceType::Pointer.into();
-        ensure!(available.contains(pointer), "RemoteDesktop sin puntero");
-        let session = proxy.create_session().await.context("RemoteDesktop")?;
-        let token = token_cache().lock().ok().and_then(|t| t.clone());
-        proxy
-            .select_devices(
-                &session,
-                pointer,
-                token.as_deref(),
-                PersistMode::Application,
+    async fn create() -> Result<Option<Self>> {
+        // Solo se vuelve al selector normal antes de presentar el diálogo.
+        let setup = async {
+            let proxy = RemoteDesktop::new().await?;
+            ensure!(
+                proxy
+                    .available_device_types()
+                    .await?
+                    .contains(DeviceType::Pointer),
+                "Sin puntero"
+            );
+            let cast = Screencast::new().await?;
+            let sources =
+                cast.available_source_types().await? & (SourceType::Monitor | SourceType::Window);
+            ensure!(
+                sources.contains(SourceType::Monitor)
+                    && cast
+                        .available_cursor_modes()
+                        .await?
+                        .contains(CursorMode::Hidden),
+                "Sin monitor o cursor oculto"
+            );
+            let session = PortalSession(proxy.create_session().await?);
+            proxy
+                .select_devices(
+                    &session.0,
+                    DeviceType::Pointer.into(),
+                    None,
+                    PersistMode::DoNot,
+                )
+                .await?
+                .response()?;
+            cast.select_sources(
+                &session.0,
+                CursorMode::Hidden,
+                sources,
+                false,
+                None,
+                PersistMode::DoNot,
             )
-            .await
-            .context("RemoteDesktop")?
-            .response()
-            .context("RemoteDesktop")?;
-        let selected = proxy
-            .start(&session, None)
-            .await
-            .context("RemoteDesktop")?
-            .response()
-            .context("RemoteDesktop")?;
-        ensure!(
-            selected.devices().contains(pointer),
-            "RemoteDesktop sin puntero concedido"
-        );
-        if let Some(token) = selected.restore_token()
-            && let Ok(mut slot) = token_cache().lock()
-        {
-            *slot = Some(token.to_owned());
+            .await?
+            .response()?;
+            Ok::<_, anyhow::Error>((proxy, cast, session))
         }
-        Ok(Self { proxy, session })
+        .await;
+        let Ok((proxy, cast, session)) = setup else {
+            return Ok(None);
+        };
+        let selected = proxy.start(&session.0, None).await?.response()?;
+        let stream = selected
+            .streams()
+            .and_then(|s| s.first())
+            .context("Sin fuente de pantalla")?;
+        let node = stream.pipe_wire_node_id();
+        let monitor = stream.source_type() == Some(SourceType::Monitor)
+            || (stream.source_type().is_none() && stream.position().is_some());
+        let logical = stream.size().filter(|&(w, h)| {
+            monitor && selected.devices().contains(DeviceType::Pointer) && w > 0 && h > 0
+        });
+        let fd = cast.open_pipe_wire_remote(&session.0).await?;
+        Ok(Some(Self {
+            proxy,
+            session,
+            node,
+            logical,
+            fd,
+        }))
     }
 
-    /// Un notch de rueda hacia abajo en la ventana bajo el puntero físico.
-    pub fn wheel_down(&mut self) -> Result<()> {
-        async_io::block_on(async {
-            self.proxy
-                .notify_pointer_axis_discrete(&self.session, Axis::Vertical, 1)
-                .await
-        })
-        .context("NotifyPointerAxisDiscrete")
+    pub fn cancelled(error: &anyhow::Error) -> bool {
+        matches!(
+            error.downcast_ref::<ashpd::Error>(),
+            Some(ashpd::Error::Response(ResponseError::Cancelled))
+        )
     }
-}
 
-impl Drop for PointerInjector {
-    fn drop(&mut self) {
-        let _ = async_io::block_on(self.session.close());
+    pub fn pipeline(&self) -> String {
+        format!(
+            "pipewiresrc fd={} path={} do-timestamp=true keepalive-time=250 always-copy=true",
+            self.fd.as_raw_fd(),
+            self.node
+        )
+    }
+
+    pub fn can_scroll(&self) -> bool {
+        self.logical.is_some()
+    }
+
+    pub fn point_at(&self, x: f64, y: f64) -> Result<()> {
+        let (w, h) = self.logical.context("Sin posición del monitor")?;
+        ensure!(
+            (0.0..1.0).contains(&x) && (0.0..1.0).contains(&y),
+            "Fuera del monitor"
+        );
+        async_io::block_on(self.proxy.notify_pointer_motion_absolute(
+            &self.session.0,
+            self.node,
+            x * f64::from(w),
+            y * f64::from(h),
+        ))?;
+        Ok(())
+    }
+
+    pub fn wheel_down(&self) -> Result<()> {
+        async_io::block_on(self.proxy.notify_pointer_axis_discrete(
+            &self.session.0,
+            Axis::Vertical,
+            1,
+        ))?;
+        Ok(())
     }
 }
