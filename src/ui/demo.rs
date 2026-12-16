@@ -161,6 +161,24 @@ pub(super) fn demo_hook_with_env(
     }
 }
 
+/// Reproduce altas separadas y deja que cada tarjeta caduque con el reloj real.
+pub(super) fn demo_toast_sequence(panel: AppHandle<State>) {
+    if std::env::var("CAPTURADOR_DEMO_TOAST").as_deref() != Ok("stack") {
+        return;
+    }
+    thread::spawn(move || {
+        let directory = crate::screenshots::fixture_directory().join("aviso");
+        for index in 1..=toast::MAX_VISIBLE as u32 {
+            thread::sleep(Duration::from_millis(850));
+            if let Ok(path) = crate::screenshots::sample_png(&directory, index) {
+                panel.update(move |s, _| {
+                    s.show_toast(index.into(), path, SystemTime::now(), (640, 400), true);
+                });
+            }
+        }
+    });
+}
+
 /// `CAPTURADOR_DEMO_TOAST=1|3` inside a demo run: how many cards the floating
 /// toast is seeded with. Without `CAPTURADOR_DEMO` this is always `None`, so
 /// normal use never shows a synthetic aviso.

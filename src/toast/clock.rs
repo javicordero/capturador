@@ -75,6 +75,7 @@ impl ToastStack {
             self.now_ms = self.now_ms.saturating_add(delta_ms);
         }
         for card in &mut self.cards {
+            card.pending_poll = false;
             if card.fade_started_ms.is_none() && self.now_ms >= card.deadline_ms {
                 card.fade_started_ms = Some(card.deadline_ms);
                 changed = true;
@@ -136,6 +137,15 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
     let inside = s.pointer_inside();
     let paused = inside || s.dragging;
     let cards_before = s.cards.len();
+    // Rune puede dormir entre dos altas. Solo las tarjetas que ya estaban
+    // en el poll anterior consumen ese intervalo.
+    if !paused && delta > 0 {
+        for card in &mut s.cards {
+            if card.pending_poll {
+                card.deadline_ms = card.deadline_ms.saturating_add(delta);
+            }
+        }
+    }
     let changed = s.tick(delta, paused);
 
     if s.cards.is_empty() {
@@ -152,9 +162,7 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
     // por desvanecido (60 Hz) sin que cambiara nada. Un cambio de DPI o de
     // monitor llega por `on_geometry`/`show`, que sí reajustan.
     if s.window_visible && s.cards.len() != cards_before {
-        if let Some(window) = s.window.clone() {
-            s.refresh_size(&window);
-        }
+        s.sync_window();
     }
 
     if inside {
@@ -275,6 +283,19 @@ mod tests {
             "el aviso nuevo no puede expirar por el reloj viejo"
         );
         assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+    }
+
+    #[test]
+    fn new_capture_does_not_inherit_the_previous_cards_elapsed_time() {
+        let mut s = stack();
+        let mut tx = Tx::default();
+        push(&mut s, 1, true);
+        poll(&mut s, 1.0, &mut tx);
+        push(&mut s, 2, true);
+        poll(&mut s, 2.0, &mut tx);
+        poll(&mut s, 5.75, &mut tx);
+        assert_eq!(s.ids(), [2]);
+        assert_eq!(s.next_deadline(), Some(750));
     }
 
     /// FULL-13-03: cada poll que avanza el desvanecido declara cambio para que

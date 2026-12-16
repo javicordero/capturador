@@ -1,19 +1,11 @@
-//! Tamaño exacto del área de cliente en Linux.
-//!
-//! Pendiente de compilar en un Linux real.
+//! Tamaño del área de cliente en Linux.
 
 use rune::WindowHandle;
 
-/// No-op documentado: en X11 y Wayland Rune pide el tamaño de cliente real.
-///
-/// La corrección de AdjustWindowRectExForDpi es un defecto Win32 (mide un
-/// marco teórico con decoración); aquí el tamaño interior que pide Rune ya es
-/// el que se obtiene, y el compositor decide el marco exterior. Se conserva la
-/// firma para que los llamadores no tengan ramas por plataforma.
-pub fn fit_client_size(
-    _window: &WindowHandle,
-    _width_pt: f32,
-    _height_pt: f32,
-) -> Result<(), String> {
+/// Rune recibe puntos lógicos y convierte a la escala de la ventana.
+/// La petición es asíncrona: sin animación, para que el tamaño y el anclaje
+/// de la pila correspondan al mismo estado.
+pub fn fit_client_size(window: &WindowHandle, width_pt: f32, height_pt: f32) -> Result<(), String> {
+    window.resize_instant((width_pt, height_pt));
     Ok(())
 }

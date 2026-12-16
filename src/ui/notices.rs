@@ -4,6 +4,36 @@
 
 use super::*;
 
+pub(super) enum ToastHost {
+    Window(AppHandle<toast::ToastStack>),
+    Overlay(rune::OverlayHandle<toast::ToastStack>),
+}
+
+impl ToastHost {
+    pub(super) fn update(&self, f: impl FnOnce(&mut toast::ToastStack, &mut Tx) + Send + 'static) {
+        match self {
+            Self::Window(handle) => handle.update(f),
+            Self::Overlay(handle) => handle.update(f),
+        }
+    }
+
+    pub(super) fn update_if(
+        &self,
+        f: impl FnOnce(&mut toast::ToastStack, &mut Tx) -> bool + Send + 'static,
+    ) {
+        match self {
+            Self::Window(handle) => handle.update_if(f),
+            Self::Overlay(handle) => handle.update_if(f),
+        }
+    }
+
+    fn show(&self) {
+        if let Self::Window(handle) = self {
+            handle.show();
+        }
+    }
+}
+
 /// Finishing capture: push one card into the floating toast and show it
 /// (AVI-01). This replaces the automatic `show_gallery()` the panel used
 /// to call, so the workspace is not covered by a window after a capture.

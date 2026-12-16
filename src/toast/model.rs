@@ -69,6 +69,8 @@ pub(super) struct Card {
     /// Plazo absoluto del reloj simulado para empezar el desvanecido. Toda
     /// tarjeta tiene uno: en sesión también caduca.
     pub(super) deadline_ms: u64,
+    /// El intervalo anterior al primer poll de la tarjeta no cuenta como visible.
+    pub(super) pending_poll: bool,
     /// Instante absoluto en el que empezó el desvanecido.
     pub(super) fade_started_ms: Option<u64>,
 }
@@ -120,6 +122,7 @@ impl ToastStack {
             thumbs: HashMap::new(),
             scale: 1.0,
             window: None,
+            overlay: None,
             now_ms: 0,
             last_poll_ms: None,
             applied_size_pt: (0.0, 0.0),

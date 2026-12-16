@@ -7,6 +7,40 @@ use crate::toast::layout::{logical_to_px, sanitized_scale};
 use super::*;
 
 impl ToastStack {
+    /// Un toplevel Wayland no admite posición global. Rune usa layer-shell
+    /// para conservar ambos márgenes al cambiar el tamaño de la pila.
+    pub fn attach_overlay<T: 'static>(
+        app: &mut rune::App<T>,
+        stack: Self,
+    ) -> rune::OverlayHandle<Self> {
+        let spec = rune::OverlaySpec {
+            edge: rune::ScreenEdge::Bottom,
+            margin: BOTTOM_MARGIN_PT,
+            align: rune::Align::End,
+            inset: RIGHT_MARGIN_PT,
+            interactive: true,
+            ..rune::OverlaySpec::new("capturador-aviso", MIN_WINDOW_SIZE_PT, view)
+        }
+        .options(rune::OverlayOptions::default())
+        .setup(Self::connect_waker)
+        .poll(poll);
+        let overlay = app.overlay(spec, stack);
+        let handle = overlay.clone();
+        overlay.update(move |s, _| s.overlay = Some(handle));
+        overlay
+    }
+
+    fn resize_overlay(&mut self, overlay: &rune::OverlayHandle<Self>) {
+        if let Some(display) = resolve_display(&DisplayTarget::Primary, &rune::displays(), None) {
+            self.set_scale(sanitized_scale(display.scale) as f32);
+            self.fit_display(&display);
+        }
+        overlay.resize((
+            self.window_width_pt(),
+            self.window_height_pt().max(MIN_WINDOW_SIZE_PT.1),
+        ));
+    }
+
     /// Guarda la ventana nativa y aplica el estado inicial de `on_created`:
     /// `WS_EX_NOACTIVATE`, tamaño exacto de la pila, anclaje abajo-derecha y
     /// visibilidad.
@@ -71,19 +105,23 @@ impl ToastStack {
     pub fn show(&mut self) {
         // Tras ocultar, la caché quedó vacía: al volver a mostrarse se piden
         // otra vez las miniaturas que la pila necesita (bajo demanda).
-        if !self.cards.is_empty() {
-            self.sync_thumbs();
-        }
-        let window = self.window.clone();
-        let Some(window) = window else {
-            self.show_wanted = !self.cards.is_empty();
-            return;
-        };
         if self.cards.is_empty() {
-            self.show_wanted = false;
             self.hide_window();
             return;
         }
+        self.sync_thumbs();
+        if let Some(overlay) = self.overlay.clone() {
+            self.resize_overlay(&overlay);
+            if !self.window_visible {
+                overlay.show();
+                self.window_visible = true;
+            }
+            return;
+        }
+        let Some(window) = self.window.clone() else {
+            self.show_wanted = true;
+            return;
+        };
         self.show_wanted = false;
         // `refresh_size` ya re-ancla cuando el tamaño cambió; solo si no
         // cambió hace falta colocar aquí (el monitor activo puede ser otro
@@ -109,6 +147,8 @@ impl ToastStack {
         if self.window_visible {
             if let Some(window) = &self.window {
                 window.hide();
+            } else if let Some(overlay) = &self.overlay {
+                overlay.hide();
             }
         }
         self.window_visible = false;
@@ -130,6 +170,8 @@ impl ToastStack {
             self.hide_window();
         } else if let Some(window) = self.window.clone() {
             self.refresh_size(&window);
+        } else if let Some(overlay) = self.overlay.clone() {
+            self.resize_overlay(&overlay);
         }
     }
 
@@ -155,6 +197,10 @@ impl ToastStack {
         let Some(display) = target_display(window) else {
             return;
         };
+        self.fit_display(&display);
+    }
+
+    fn fit_display(&mut self, display: &rune::Display) {
         let scale = sanitized_scale(display.scale);
         let (_, (width, height)) = display.work_area();
         let budget = Self::budget_max_thumb(

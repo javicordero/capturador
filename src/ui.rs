@@ -156,7 +156,7 @@ pub struct State {
     gallery: Option<AppHandle<Gallery>>,
     gallery_open: bool,
     /// Floating toast stack (AVI-01). `None` in headless/unit states.
-    toast: Option<AppHandle<toast::ToastStack>>,
+    toast: Option<notices::ToastHost>,
     settings: Option<AppHandle<settings::Settings>>,
     pins: Option<pin_runtime::PinHost<Self>>,
     tray: Option<tray_runtime::TrayHost>,

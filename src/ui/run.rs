@@ -47,7 +47,7 @@ pub fn run() {
             toggles_env.as_deref(),
             choice_env.as_deref(),
         );
-        let panel = App::new(spec())
+        let mut panel = App::new(spec())
             .keep_running()
             .configured_options(panel_window_options().windows(panel_windows_options()))
             .on_focus(auto_hide_on_blur)
@@ -89,23 +89,28 @@ pub fn run() {
                 main.update(move |s, tx| s.apply_gallery_action(action, tx))
             })
         });
-        // Floating toast (AVI-01): one always-on-top, non-activatable,
-        // translucent window that is born hidden, is anchored bottom-right and
-        // grows upwards. It is not part of `CaptureVisibility::hide_windows`:
-        // it is excluded from capture.
+        // En Wayland el compositor coloca el aviso de Rune. En X11 y
+        // Windows el aviso usa una ventana de creación diferida.
         let toast_action = main.clone();
         let toast_created = main.clone();
-        let toast_app = App::new(toast::spec())
-            .windowless()
-            .configured_options(toast::window_options().windows(toast::windows_options()))
-            .on_window_geometry(|s, geometry, _| s.on_geometry(geometry.scale_factor as f32));
-        let toast_handle = toast_app.handle();
-        let toast_app = toast_app.init(move || {
-            let main = toast_action.clone();
+        let init_toast = move || {
             toast::ToastStack::new(Arc::new(move |action| {
-                main.update(move |s, tx| s.apply_toast_action(action, tx));
+                toast_action.update(move |s, tx| s.apply_toast_action(action, tx));
             }))
-        });
+        };
+        let (toast_handle, toast_app) = if platform::wayland_session() {
+            let overlay = toast::ToastStack::attach_overlay(&mut panel, init_toast());
+            (notices::ToastHost::Overlay(overlay), None)
+        } else {
+            let app = App::new(toast::spec())
+                .windowless()
+                .configured_options(toast::window_options().windows(toast::windows_options()))
+                .on_window_geometry(|s, geometry, _| s.on_geometry(geometry.scale_factor as f32));
+            (
+                notices::ToastHost::Window(app.handle()),
+                Some(app.init(init_toast)),
+            )
+        };
         let preferences_path = preferences::default_path().ok();
         let preferences_started = Instant::now();
         // Crítico para el primer frame (tema, idioma y preferencias visibles);
@@ -217,6 +222,9 @@ pub fn run() {
                 ..Default::default()
             };
             apply_demo(&mut state);
+            if demo.open_settings {
+                demo::demo_toast_sequence(init_main);
+            }
             if let Some(count) = demo_toast_count() {
                 state.seed_demo_toast(count);
             }
@@ -226,7 +234,7 @@ pub fn run() {
             panel: Some(connect_hud.clone()),
             ..Default::default()
         });
-        let windows = vec![
+        let mut windows = vec![
             WindowSpec::from_app("panel", panel)
                 .on_created(move |window| {
                     let created_started = Instant::now();
@@ -297,26 +305,6 @@ pub fn run() {
                     });
                 })
                 .boxed(),
-            WindowSpec::from_app("toast", toast_app)
-                .on_created(move |window| {
-                    startup_mark("capturador.created.toast");
-                    // WIN-01: el tamaño exacto de la pila (y su anclaje abajo a
-                    // la derecha) lo aplica `ToastStack::set_window`, que ya
-                    // conoce las tarjetas: Rune daría a la ventana borderless
-                    // el marco de una con título.
-                    let native = window.clone();
-                    toast_created.update(move |s, _| {
-                        if let Some(toast) = &s.toast {
-                            let for_toast = native.clone();
-                            // `set_window` muestra si ya hay tarjetas (p. ej.
-                            // una captura llegó antes que la creación diferida).
-                            toast.update(move |t, _| t.set_window(for_toast));
-                        }
-                        native.set_color_scheme(settings::theme_scheme(s.preferences.theme));
-                        s.toast_native = Some(window);
-                    });
-                })
-                .boxed(),
             WindowSpec::from_app("settings", settings_app)
                 .configured_options(
                     WindowOptions {
@@ -347,6 +335,26 @@ pub fn run() {
                 })
                 .boxed(),
         ];
+        if let Some(toast_app) = toast_app {
+            windows.push(
+                WindowSpec::from_app("toast", toast_app)
+                    .on_created(move |window| {
+                        startup_mark("capturador.created.toast");
+                        let native = window.clone();
+                        toast_created.update(move |s, _| {
+                            if let Some(toast) = &s.toast {
+                                let for_toast = native.clone();
+                                // `set_window` muestra si ya hay tarjetas (p. ej.
+                                // una captura llegó antes que la creación diferida).
+                                toast.update(move |t, _| t.set_window(for_toast));
+                            }
+                            native.set_color_scheme(settings::theme_scheme(s.preferences.theme));
+                            s.toast_native = Some(window);
+                        });
+                    })
+                    .boxed(),
+            );
+        }
         if demo.open_settings {
             // Screenshot-only: show Ajustes so docs/capturas can call PrintWindow
             // on it (queued until its window host starts). Inert in normal use.

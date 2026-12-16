@@ -209,11 +209,12 @@ pub struct ToastStack {
     thumbs: HashMap<u64, Thumb>,
     scale: f32,
     window: Option<WindowHandle>,
+    overlay: Option<rune::OverlayHandle<Self>>,
     /// Reloj simulado, en milisegundos desde la creación de la pila.
     now_ms: u64,
     /// Último reloj absoluto (segundos de Rune) visto por [`poll`].
     last_poll_ms: Option<u64>,
-    /// Tamaño aplicado a la ventana la última vez, para no repetir el ajuste en
+    /// Último tamaño solicitado a la ventana, para no repetir el ajuste en
     /// cada fotograma.
     applied_size_pt: (f32, f32),
     /// Caja máxima de cada miniatura. Se recalcula al mostrar según el área de

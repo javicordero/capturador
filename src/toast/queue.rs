@@ -92,6 +92,7 @@ impl ToastStack {
                 path: path.into(),
                 dimensions,
             },
+            pending_poll: true,
             deadline_ms: self.now_ms.saturating_add(AUTO_DISMISS_MS),
             fade_started_ms: None,
         });
@@ -123,6 +124,7 @@ impl ToastStack {
         self.cards.push(Card {
             id,
             content: CardContent::Message { text: text.into() },
+            pending_poll: true,
             deadline_ms: self.now_ms.saturating_add(AUTO_DISMISS_MS),
             fade_started_ms: None,
         });
@@ -161,6 +163,7 @@ impl ToastStack {
     pub fn restart_timer(&mut self, id: u64) {
         if let Some(card) = self.cards.iter_mut().find(|card| card.id == id) {
             card.fade_started_ms = None;
+            card.pending_poll = true;
             card.deadline_ms = self.now_ms.saturating_add(AUTO_DISMISS_MS);
         }
     }
