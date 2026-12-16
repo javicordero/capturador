@@ -209,13 +209,13 @@ pub(crate) const EDGE_SCROLL_ZONE: i32 = 24;
 /// Ticks de rueda sin filas nuevas antes de entregar el parcial cosido.
 pub(crate) const EDGE_SCROLL_MAX_STALL_TICKS: u32 = 12;
 
-/// Observaciones sin filas nuevas en modo rueda (~320 ms cada una,
+/// Observaciones sin filas nuevas en modo rueda (~32 ms cada una,
 /// unos 13 s) antes de entregar el parcial cosido.
-pub(crate) const WHEEL_SCROLL_MAX_STALL_TICKS: u32 = 40;
+pub(crate) const WHEEL_SCROLL_MAX_STALL_TICKS: u32 = 400;
 
 /// Cómo se desplaza el contenido bajo la selección en X11: manteniendo el
 /// arrastre en el borde inferior (rueda sintética) o girando la rueda real
-/// del usuario durante el arrastre (sin inyección: los ticks posteriores
+/// del usuario durante el arrastre (tras reponer el primer giro, los siguientes
 /// llegan directamente a la ventana bajo el puntero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScrollDrive {

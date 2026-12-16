@@ -43,7 +43,7 @@
 //! `GetScreenResourcesCurrent` + `GetCrtcInfo` (1.2) y, por último, al root.
 //! Cualquier rectángulo se recorta al root antes de `GetImage`.
 //!
-//! Pendiente de compilar/probar en un Linux real con servidor X11.
+//! Las sondas de scroll se ejecutan en un servidor X aislado.
 
 use std::time::{Duration, Instant};
 
@@ -52,9 +52,9 @@ use x11rb::connection::RequestConnection as _;
 use x11rb::protocol::Event;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ChangeGCAux, ConnectionExt as _, CreateGCAux, CreateWindowAux, EventMask, Font,
-    Gcontext, GetImageReply, GrabMode, ImageFormat, ImageOrder, InputFocus, KeyButMask, MapState,
-    Rectangle, Window, WindowClass,
+    Atom, AtomEnum, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, ChangeGCAux, ConnectionExt as _,
+    CreateGCAux, CreateWindowAux, EventMask, Font, Gcontext, GetImageReply, GrabMode, ImageFormat,
+    ImageOrder, InputFocus, KeyButMask, MapState, Rectangle, Window, WindowClass,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -240,14 +240,12 @@ impl X11 {
     /// XTEST no tiene parámetro de ventana: el evento cae en la ventana bajo
     /// el puntero, por eso el overlay debe estar desmapeado al llamarlo.
     fn fake_wheel_down(&self, point: PointI) -> Result<(), String> {
-        const BUTTON_PRESS: u8 = 2;
-        const BUTTON_RELEASE: u8 = 3;
         const WHEEL_DOWN: u8 = 5;
         let x = i16::try_from(point.x)
             .map_err(|_| "La coordenada X no cabe en el protocolo X11".to_string())?;
         let y = i16::try_from(point.y)
             .map_err(|_| "La coordenada Y no cabe en el protocolo X11".to_string())?;
-        for type_ in [BUTTON_PRESS, BUTTON_RELEASE] {
+        for type_ in [BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT] {
             self.conn
                 .xtest_fake_input(type_, WHEEL_DOWN, 0, self.root, x, y, 0)
                 .map_err(|error| format!("X11 rechazó XTestFakeInput: {error}"))?
@@ -606,21 +604,33 @@ const SCROLL_STEP: Duration = Duration::from_millis(320);
 /// Tope absoluto del auto-scroll por borde.
 const SCROLL_MAX_DURATION: Duration = Duration::from_secs(180);
 
-/// ¿Responde este servidor a XTEST? Sin la extensión no hay rueda sintética
-/// y scroll.rs degrada al flujo ScreenCast manual.
-/// Fondo de la ventana bajo el puntero (marco incluido); si no hay ventana
-/// candidata, el fondo del root. Marca dónde empieza la zona de borde.
-fn edge_bottom_for(x: &X11) -> i32 {
-    let fallback = i32::from(x.root_height);
-    let Ok(Some(window)) = x.pick_window() else {
-        return fallback;
+/// Bajo el overlay, en la posición del evento (el puntero ya puede haberse
+/// movido). QueryTree incluye los marcos del gestor y funciona sin EWMH.
+fn edge_bottom_for(x: &X11, overlay: Window, anchor: PointI) -> i32 {
+    let bottom = i32::from(x.root_height);
+    let Some(tree) = x.conn.query_tree(x.root).ok().and_then(|c| c.reply().ok()) else {
+        return bottom;
     };
-    let Ok(atoms) = Atoms::intern(&x.conn) else {
-        return fallback;
-    };
-    x.window_rect(window, &atoms)
-        .map(|rect| rect.bottom)
-        .unwrap_or(fallback)
+    for win in tree.children.into_iter().rev().filter(|w| *w != overlay) {
+        let Some(g) = x.conn.get_geometry(win).ok().and_then(|c| c.reply().ok()) else {
+            continue;
+        };
+        let (left, top) = (i32::from(g.x), i32::from(g.y));
+        let end = top + i32::from(g.height);
+        if (left..left + i32::from(g.width)).contains(&anchor.x)
+            && (top..end).contains(&anchor.y)
+            && x.conn
+                .get_window_attributes(win)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .is_some_and(|a| {
+                    a.map_state == MapState::VIEWABLE && a.class == WindowClass::INPUT_OUTPUT
+                })
+        {
+            return end.min(bottom);
+        }
+    }
+    bottom
 }
 
 pub(crate) fn scroll_supported() -> bool {
@@ -642,12 +652,31 @@ pub fn scroll_capture() -> Result<Option<Region>, String> {
     let original = x.get_image(root)?.data;
     let mut dimmed = original.clone();
     super::dim_x11_image(&mut dimmed, x.bits_per_pixel, x.lsb_first)?;
-    match run_overlay_loop(&x, &original, &dimmed, true)? {
-        OverlayOutcome::Cancel => Ok(None),
-        OverlayOutcome::Still(rect) => x.snapshot_rgba(rect).map(Some),
-        OverlayOutcome::Scroll(rect, anchor, edge_bottom, drive) => {
-            auto_scroll_edge(&x, rect, anchor, edge_bottom, drive)
-        }
+    let outcome = run_overlay_loop(&x, &original, &dimmed, true)?;
+    let rect = match outcome {
+        OverlayOutcome::Cancel => return Ok(None),
+        OverlayOutcome::Still(r) | OverlayOutcome::Scroll(r, ..) => r,
+    };
+    // El servidor puede tardar en repintar la ventana al quitar el overlay.
+    let first = Region {
+        width: rect.width_u32(),
+        height: rect.height_u32(),
+        rgba: x11_image_to_rgba(
+            &original,
+            root.width_u32(),
+            root.height_u32(),
+            x.bits_per_pixel,
+            x.lsb_first,
+            x.scanline_pad,
+            rect,
+        )?,
+    };
+    drop(dimmed);
+    drop(original);
+    if let OverlayOutcome::Scroll(_, anchor, edge_bottom, drive) = outcome {
+        auto_scroll_edge(&x, rect, anchor, edge_bottom, drive, first)
+    } else {
+        Ok(Some(first))
     }
 }
 
@@ -655,7 +684,7 @@ pub fn scroll_capture() -> Result<Option<Region>, String> {
 /// así que la rueda sintética cae en la ventana real bajo el puntero y
 /// GetImage del rect no ve el overlay. En modo Edge sigue mientras el botón
 /// primario permanezca pulsado con el puntero en la zona inferior e inyecta
-/// cada tick; en modo Wheel solo observa (la rueda física del usuario ya
+/// cada tick; en modo Wheel repone el primer giro y luego observa (la rueda física del usuario ya
 /// llega a la ventana) mientras el botón siga pulsado. Para al soltar, al
 /// salir de la zona (Edge), al agotar ticks sin avance o por el tope temporal,
 /// y siempre entrega el parcial cosido.
@@ -665,13 +694,18 @@ fn auto_scroll_edge(
     anchor: PointI,
     edge_bottom: i32,
     drive: ScrollDrive,
+    first: Region,
 ) -> Result<Option<Region>, String> {
     let mut stitch = FrameStitcher::live();
-    let first = x.snapshot_rgba(rect)?;
+
     stitch
         .push(&Frame::new(first.width, first.height, first.rgba).map_err(|e| e.to_string())?)
         .map_err(|error| error.to_string())?;
     let deadline = Instant::now() + SCROLL_MAX_DURATION;
+    // El overlay consumió el primer giro; reponerlo una sola vez.
+    if drive == ScrollDrive::Wheel {
+        x.fake_wheel_down(x.pointer()?)?;
+    }
     let mut stalled = 0u32;
     while Instant::now() < deadline {
         let (point, button_down) = x.pointer_state()?;
@@ -681,13 +715,15 @@ fn auto_scroll_edge(
             }
             ScrollDrive::Wheel => keep_wheel_scrolling(button_down, stalled),
         };
-        if !keep {
-            break;
-        }
-        if drive == ScrollDrive::Edge {
+        if keep && drive == ScrollDrive::Edge {
             x.fake_wheel_down(point)?;
         }
-        std::thread::sleep(SCROLL_SETTLE);
+        // Última muestra tras soltar: incluye el último giro y la animación.
+        std::thread::sleep(if !keep || drive == ScrollDrive::Edge {
+            SCROLL_SETTLE
+        } else {
+            Duration::from_millis(32)
+        });
         let Ok(frame) = x.snapshot_rgba(rect) else {
             break;
         };
@@ -699,7 +735,12 @@ fn auto_scroll_edge(
             Ok(_) => stalled += 1,
             Err(_) => break,
         }
-        std::thread::sleep(SCROLL_STEP.saturating_sub(SCROLL_SETTLE));
+        if !keep {
+            break;
+        }
+        if drive == ScrollDrive::Edge {
+            std::thread::sleep(SCROLL_STEP.saturating_sub(SCROLL_SETTLE));
+        }
     }
     let image = stitch.finish();
     Ok(Some(Region {
@@ -1049,7 +1090,9 @@ fn run_overlay_loop(
             Event::ButtonPress(event) if event.detail == 1 => {
                 let point = PointI::new(i32::from(event.root_x), i32::from(event.root_y));
                 session.overlay.anchor = Some(point);
-                session.overlay.edge_bottom = edge_bottom_for(x);
+                if edge_scroll {
+                    session.overlay.edge_bottom = edge_bottom_for(x, window, point);
+                }
                 session.overlay.replace_selection(RectI::new(0, 0, 0, 0))?;
             }
             Event::ButtonPress(event)
@@ -1128,32 +1171,13 @@ mod scroll_edge_tests {
             width: w as u16,
             height: h as u16,
         };
-        conn.change_gc(gc, &ChangeGCAux::new().foreground(0x00ff_ffff))
-            .unwrap()
-            .check()
-            .unwrap();
-        conn.poly_fill_rectangle(win, gc, &[rect(0, 0, 400, 300)])
-            .unwrap()
-            .check()
-            .unwrap();
-        conn.change_gc(gc, &ChangeGCAux::new().foreground(0))
-            .unwrap()
-            .check()
-            .unwrap();
-        let mut band = 0;
-        while band * 75 - offset <= 300 {
-            let y = band * 75 - offset;
-            if y + 25 > 0 {
-                let top = y.max(0);
-                let bottom = (y + 25).min(300);
-                if bottom > top {
-                    conn.poly_fill_rectangle(win, gc, &[rect(0, top, 400, bottom - top)])
-                        .unwrap()
-                        .check()
-                        .unwrap();
-                }
-            }
-            band += 1;
+        // Filas únicas: una textura periódica no permite inferir el avance.
+        for y in 0..300 {
+            let value = ((offset + y) as u32).wrapping_mul(0x9e3779) & 0xffffff;
+            conn.change_gc(gc, &ChangeGCAux::new().foreground(value))
+                .unwrap();
+            conn.poly_fill_rectangle(win, gc, &[rect(0, y, 400, 1)])
+                .unwrap();
         }
         conn.flush().unwrap();
     }
@@ -1185,7 +1209,7 @@ mod scroll_edge_tests {
             root_w >= 700 && root_h >= 500,
             "root demasiado pequeño: {root_w}x{root_h}"
         );
-        // Ventana-app de prueba: bandas cada 75 px; cada tick de rueda
+        // Ventana-app de prueba: filas únicas; cada tick de rueda
         // (botón 5) desplaza el contenido 40 px, como una app real.
         let win: Window = conn.generate_id().expect("id de ventana");
         conn.create_window(
@@ -1229,7 +1253,7 @@ mod scroll_edge_tests {
             .unwrap()
             .check()
             .unwrap();
-        fake(&conn, root, 2, 1, 200, 120);
+        fake(&conn, root, BUTTON_PRESS_EVENT, 1, 200, 120);
         conn.warp_pointer(root, root, 0, 0, 0, 0, 400, 330)
             .unwrap()
             .check()
@@ -1238,7 +1262,7 @@ mod scroll_edge_tests {
         let mut released = false;
         while Instant::now() < deadline {
             if !released && offset >= 160 {
-                fake(&conn, root, 3, 1, 400, 330);
+                fake(&conn, root, BUTTON_RELEASE_EVENT, 1, 400, 330);
                 released = true;
             }
             match conn.poll_for_event() {
@@ -1254,17 +1278,17 @@ mod scroll_edge_tests {
                 break;
             }
         }
+        assert!(
+            handle.is_finished(),
+            "la captura no terminó (avance: {offset})"
+        );
         let result = handle
             .join()
             .expect("hilo de captura")
             .expect("scroll_capture falló");
         let region = result.expect("sin región");
         assert_eq!(region.width, 200);
-        assert!(
-            region.height > 250,
-            "altura cosida {} (selección de 210 px más desplazamiento)",
-            region.height
-        );
+        assert_eq!(region.height, 210 + offset as u32);
         println!(
             "edge_drag: 200x{} (offset simulado {offset})",
             region.height
@@ -1333,7 +1357,7 @@ mod scroll_edge_tests {
             .unwrap()
             .check()
             .unwrap();
-        fake(&conn, root, 2, 1, 200, 120);
+        fake(&conn, root, BUTTON_PRESS_EVENT, 1, 200, 120);
         conn.warp_pointer(root, root, 0, 0, 0, 0, 350, 250)
             .unwrap()
             .check()
@@ -1344,10 +1368,11 @@ mod scroll_edge_tests {
         let mut released = false;
         while Instant::now() < deadline {
             if !released && offset >= 160 {
-                fake(&conn, root, 3, 1, 350, 250);
+                fake(&conn, root, BUTTON_RELEASE_EVENT, 1, 350, 250);
                 released = true;
             } else if !released && last_tick.elapsed() >= Duration::from_millis(300) {
-                fake(&conn, root, 2, 5, 350, 250);
+                fake(&conn, root, BUTTON_PRESS_EVENT, 5, 350, 250);
+                fake(&conn, root, BUTTON_RELEASE_EVENT, 5, 350, 250);
                 last_tick = Instant::now();
             }
             match conn.poll_for_event() {
@@ -1363,17 +1388,17 @@ mod scroll_edge_tests {
                 break;
             }
         }
+        assert!(
+            handle.is_finished(),
+            "la captura no terminó (avance: {offset})"
+        );
         let result = handle
             .join()
             .expect("hilo de captura")
             .expect("scroll_capture falló");
         let region = result.expect("sin región");
         assert_eq!(region.width, 150);
-        assert!(
-            region.height > 170,
-            "altura cosida {} (selección de 130 px más desplazamiento)",
-            region.height
-        );
+        assert_eq!(region.height, 130 + offset as u32);
         println!(
             "wheel_drag: 150x{} (offset simulado {offset})",
             region.height
