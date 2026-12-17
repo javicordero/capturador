@@ -1,9 +1,9 @@
-//! La sesión compartida dirige la rueda al monitor identificado por el nodo
-//! PipeWire, incluso si hay dos salidas con la misma resolución.
+//! Durante el arrastre Wayland retiene la rueda en el selector. El teclado
+//! permanece en la aplicación activa y solo se envían pulsaciones de flecha abajo.
 use anyhow::{Context, Result, bail, ensure};
 use ashpd::desktop::{
     PersistMode, ResponseError,
-    remote_desktop::{Axis, DeviceType, RemoteDesktop},
+    remote_desktop::{DeviceType, KeyState, RemoteDesktop},
     screencast::{CursorMode, Screencast, SourceType},
 };
 use std::{
@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-const TOKEN_FILE: &str = "portal-restore-token";
+const TOKEN_FILE: &str = "portal-scroll-keyboard-token";
 
 fn token_path() -> Option<PathBuf> {
     let mut path = crate::preferences::default_path().ok()?;
@@ -70,16 +70,16 @@ impl Drop for PortalSession {
     }
 }
 
-pub struct PointerInjector {
+pub struct ScrollInjector {
     proxy: RemoteDesktop<'static>,
     session: PortalSession,
     node: u32,
-    logical: Option<(i32, i32)>,
+    authorized: bool,
     monitor: Option<(i32, i32, i32, i32)>,
     fd: OwnedFd,
 }
 
-impl PointerInjector {
+impl ScrollInjector {
     pub fn open() -> Result<Option<Self>> {
         async_io::block_on(futures_lite::future::race(Self::create(), async {
             async_io::Timer::after(Duration::from_secs(180)).await;
@@ -98,8 +98,8 @@ impl PointerInjector {
                 proxy
                     .available_device_types()
                     .await?
-                    .contains(DeviceType::Pointer),
-                "Sin puntero"
+                    .contains(DeviceType::Keyboard),
+                "Sin teclado"
             );
             let cast = Screencast::new().await?;
             let sources = cast.available_source_types().await? & SourceType::Monitor;
@@ -115,7 +115,7 @@ impl PointerInjector {
             proxy
                 .select_devices(
                     &session.0,
-                    DeviceType::Pointer.into(),
+                    DeviceType::Keyboard.into(),
                     restore_token,
                     PersistMode::ExplicitlyRevoked,
                 )
@@ -171,14 +171,14 @@ impl PointerInjector {
         let monitor = stream.source_type() == Some(SourceType::Monitor)
             || (stream.source_type().is_none() && stream.position().is_some());
         let size = stream.size().filter(|&(w, h)| monitor && w > 0 && h > 0);
-        let logical = size.filter(|_| selected.devices().contains(DeviceType::Pointer));
+        let authorized = monitor && selected.devices().contains(DeviceType::Keyboard);
         let monitor_bounds = size.and_then(|(w, h)| stream.position().map(|(x, y)| (x, y, w, h)));
         let fd = cast.open_pipe_wire_remote(&session.0).await?;
         Ok(Some(Self {
             proxy,
             session,
             node,
-            logical,
+            authorized,
             monitor: monitor_bounds,
             fd,
         }))
@@ -200,7 +200,7 @@ impl PointerInjector {
     }
 
     pub fn can_scroll(&self) -> bool {
-        self.logical.is_some()
+        self.authorized
     }
 
     /// Rectángulo lógico (x, y, ancho, alto) del monitor compartido, para
@@ -209,27 +209,17 @@ impl PointerInjector {
         self.monitor
     }
 
-    pub fn point_at(&self, x: f64, y: f64) -> Result<()> {
-        let (w, h) = self.logical.context("Sin posición del monitor")?;
-        ensure!(
-            (0.0..1.0).contains(&x) && (0.0..1.0).contains(&y),
-            "Fuera del monitor"
-        );
-        async_io::block_on(self.proxy.notify_pointer_motion_absolute(
-            &self.session.0,
-            self.node,
-            x * f64::from(w),
-            y * f64::from(h),
-        ))?;
-        Ok(())
-    }
-
-    pub fn wheel_down(&self) -> Result<()> {
-        async_io::block_on(self.proxy.notify_pointer_axis_discrete(
-            &self.session.0,
-            Axis::Vertical,
-            1,
-        ))?;
+    pub fn scroll_down(&self) -> Result<()> {
+        const KEY_DOWN: i32 = 108; // Linux evdev, sin el desplazamiento XKB.
+        ensure!(self.authorized, "Sin teclado");
+        async_io::block_on(async {
+            self.proxy
+                .notify_keyboard_keycode(&self.session.0, KEY_DOWN, KeyState::Pressed)
+                .await?;
+            self.proxy
+                .notify_keyboard_keycode(&self.session.0, KEY_DOWN, KeyState::Released)
+                .await
+        })?;
         Ok(())
     }
 }

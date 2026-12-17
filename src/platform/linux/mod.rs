@@ -50,7 +50,7 @@ pub use locale::*;
 pub use naming::*;
 pub use panel::*;
 pub use registry::*;
-pub use remote_desktop::PointerInjector;
+pub use remote_desktop::ScrollInjector;
 pub use shell::*;
 pub use sound::*;
 pub use theme::*;

@@ -1,5 +1,5 @@
 //! Una sesión de portal, un selector de Rune y el mismo acumulador que Windows.
-//! El desplazamiento automático solo se habilita con un monitor y puntero autorizados.
+//! El desplazamiento automático solo se habilita con un monitor y teclado autorizados.
 use super::State;
 use crate::platform::capture::{
     Region,
@@ -20,7 +20,9 @@ use std::{
 };
 
 enum Command {
-    Start(Crop, u32),
+    Start(Crop),
+    Live(Crop),
+    Advance,
     Unavailable,
     Finish,
     Cancel,
@@ -35,35 +37,43 @@ impl std::fmt::Display for OverlayUnavailable {
 }
 impl std::error::Error for OverlayUnavailable {}
 
-const STEP: Duration = Duration::from_millis(320);
-const MAX_STEPS: u32 = 30;
+const HOLD: Duration = Duration::from_millis(320);
+const STEP: Duration = Duration::from_millis(160);
 
 #[derive(Default)]
 struct Extension {
-    steps: u32,
+    live: bool,
     edge: Option<Instant>,
     wheel: f32,
 }
 
 impl Extension {
-    fn drag(&mut self, crop: Crop, now: Instant) -> Option<Duration> {
-        if crop.width <= 0 || crop.height <= 0 {
-            *self = Self::default();
-            return None;
-        }
-        if crop.top + crop.height < crop.frame.1 - crate::platform::capture::EDGE_SCROLL_ZONE {
+    fn drag(&mut self, crop: Crop, now: Instant, send: &Sender<Command>) -> Option<Duration> {
+        if crop.width <= 0
+            || crop.height <= 0
+            || crop.top + crop.height < crop.frame.1 - crate::platform::capture::EDGE_SCROLL_ZONE
+        {
             self.edge = None;
             return None;
         }
-        let next = self.edge.get_or_insert(now + STEP);
-        if now >= *next {
-            self.steps = (self.steps + 1).min(MAX_STEPS);
-            *next = now + STEP;
+        let next = *self.edge.get_or_insert(now + HOLD);
+        if now < next {
+            return Some(next - now);
         }
-        (self.steps < MAX_STEPS).then(|| next.saturating_duration_since(now))
+        self.edge = Some(now + STEP);
+        self.advance(crop, send);
+        Some(STEP)
     }
 
-    fn turn(&mut self, e: rune::WheelEvent) {
+    fn advance(&mut self, crop: Crop, send: &Sender<Command>) {
+        if !self.live {
+            self.live = true;
+            let _ = send.send(Command::Live(crop));
+        }
+        let _ = send.send(Command::Advance);
+    }
+
+    fn turn(&mut self, e: rune::WheelEvent, crop: Crop, send: &Sender<Command>) {
         // Un giro físico tras otra secuencia puede llegar marcado como inercia.
         if e.dy >= 0.
             || (e.momentum && e.ticks.is_none())
@@ -78,25 +88,23 @@ impl Extension {
             .ticks
             .map(f32::abs)
             .unwrap_or_else(|| if e.precise { -e.dy / 40. } else { 1. });
-        self.steps = self
-            .steps
-            .saturating_add(self.wheel.floor() as u32)
-            .min(MAX_STEPS);
+        if self.wheel >= 1. {
+            self.advance(crop, send);
+        }
         self.wheel = self.wheel.fract();
     }
 }
 
 struct OverlayState {
-    en: bool,
     preview: Option<Pixels>,
     crop: Crop,
-    extension: Option<Extension>,
+    extension: Extension,
     send: Sender<Command>,
 }
 
-fn overlay_key(s: &mut OverlayState, e: &rune::KeyEvent, _: &mut Tx) -> bool {
+fn overlay_key(s: &mut Sender<Command>, e: &rune::KeyEvent, _: &mut Tx) -> bool {
     if e.key == rune::Key::Escape {
-        let _ = s.send.send(Command::Cancel);
+        let _ = s.send(Command::Cancel);
         true
     } else {
         false
@@ -133,7 +141,6 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
     let (w, h) = cx.window_size();
     let theme = crate::panel_theme::palette(cx.system_dark());
     let accent = theme.accent;
-    let ink = theme.text;
     let crop = s.crop;
     let selector = desktop_region::select_pixels(
         pixels,
@@ -141,55 +148,41 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
         (w, h),
         accent,
         |s: &mut OverlayState, next, released, tx| {
-            s.crop = next;
             let valid = next.width > 0 && next.height > 0;
-            if let Some(ext) = &mut s.extension
-                && let Some(delay) = ext.drag(next, Instant::now())
-                && !released
-            {
-                tx.drag_repeat_after(delay);
+            let live = s.extension.live;
+            if released && (valid || live) {
+                s.preview = None;
+                let _ = s.send.send(if live {
+                    Command::Finish
+                } else {
+                    Command::Start(next)
+                });
+                return;
             }
-            if released && valid && s.preview.take().is_some() {
-                let steps = s.extension.as_ref().map_or(0, |ext| ext.steps);
-                let _ = s.send.send(Command::Start(next, steps));
+            if live && !valid {
+                let _ = s.send.send(Command::Cancel);
+                return;
+            }
+            s.crop = next;
+            if let Some(delay) = s.extension.drag(next, Instant::now(), &s.send) {
+                tx.drag_repeat_after(delay);
             }
         },
     )
     .cursor(rune::Cursor::Crosshair)
     .on_wheel(|s: &mut OverlayState, e, _| {
-        let Some(ext) = &mut s.extension else {
-            return false;
-        };
         if s.crop.width > 0 && s.crop.height > 0 && s.preview.is_some() {
-            ext.turn(e);
+            s.extension.turn(e, s.crop, &s.send);
         }
         true
     });
-    let hint = if s.en {
-        "Drag to select · wheel or bottom edge to extend · Esc"
-    } else {
-        "Arrastra para seleccionar · rueda o borde inferior para ampliar · Esc"
-    };
-    let info = format!(
-        "{} × {} px{}   {hint}",
-        crop.width,
-        crop.height,
-        s.extension
-            .as_ref()
-            .filter(|ext| ext.steps > 0)
-            .map(|ext| format!("  ↓ {}", ext.steps))
-            .unwrap_or_default()
-    );
-    row().w_full().h_full().center().child(
-        selector.child(
-            el().absolute(18., 16.)
-                .px(12.)
-                .py(7.)
-                .radius(8.)
-                .fill(theme.window_opaque)
-                .child(text(info).color(ink).font(rune::TextStyle::new(14., 550.))),
-        ),
-    )
+    // Conservar la clave y la geometría del selector para recibir el Up real.
+    let live = s.extension.live;
+    row()
+        .w_full()
+        .h_full()
+        .center()
+        .child(selector.opacity(if live { 0. } else { 1. }))
 }
 
 pub(super) struct Controls {
@@ -197,7 +190,6 @@ pub(super) struct Controls {
     crop: Crop,
     height: u32,
     unmatched: bool,
-    extension: Option<Extension>,
     send: Sender<Command>,
 }
 
@@ -256,52 +248,20 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 if let Some(c) = &mut s.scroll {
                     c.crop = next;
                     let valid = next.width > 0 && next.height > 0;
-                    if let Some(ext) = &mut c.extension
-                        && let Some(delay) = ext.drag(next, Instant::now())
-                        && !released
-                    {
-                        tx.drag_repeat_after(delay);
-                    }
                     if released && valid && c.preview.take().is_some() {
-                        let steps = c.extension.as_ref().map_or(0, |ext| ext.steps);
-                        let _ = c.send.send(Command::Start(next, steps));
-                        if c.extension.is_none() {
-                            tx.resize_window((540., 166.));
-                        }
+                        let _ = c.send.send(Command::Start(next));
+                        tx.resize_window((540., 166.));
                     }
                 }
             },
-        )
-        .on_wheel(|s: &mut State, e, _| {
-            let Some(c) = s.scroll.as_mut() else {
-                return false;
-            };
-            let Some(ext) = &mut c.extension else {
-                return false;
-            };
-            // Reclamar la secuencia también antes del arrastre: si se cede el
-            // primer delta Rune puede conservar el propietario anterior.
-            if c.crop.width > 0 && c.crop.height > 0 && c.preview.is_some() {
-                ext.turn(e);
-            }
-            true
-        });
-        let help = if c.extension.is_some() {
-            tr(
-                "Arrastra y gira la rueda o mantén el borde inferior. Suelta para capturar.",
-                "Drag and scroll or hold at the bottom. Release to capture.",
-            )
-        } else {
-            tr(
-                "Arrastra para recortar. Al soltar puedes bajar en la ventana original.",
-                "Drag to crop. After releasing, you can scroll in the original window.",
-            )
-        };
+        );
+        let help = tr(
+            "Arrastra para recortar. Al soltar puedes bajar en la ventana original.",
+            "Drag to crop. After releasing, you can scroll in the original window.",
+        );
         root = root
             .child(label(help))
             .child(row().w_full().grow(1.).center().child(selector));
-    } else if c.extension.is_some() {
-        return col().child(label(tr("Capturando…", "Capturing…")));
     } else {
         root = root
             .child(label(tr(
@@ -329,14 +289,9 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .center_y()
             .justify_between()
             .child(label(&format!(
-                "{} × {} px{}",
+                "{} × {} px",
                 crop.width,
-                c.height.max(crop.height as u32),
-                c.extension
-                    .as_ref()
-                    .filter(|ext| ext.steps > 0)
-                    .map(|ext| format!("  ↓ {}", ext.steps))
-                    .unwrap_or_default()
+                c.height.max(crop.height as u32)
             )))
             .child(buttons),
     )
@@ -425,22 +380,24 @@ fn period(idle: Duration, fast: bool) -> Duration {
     }
 }
 
-// El compositor mantiene el puntero en la superficie del arrastre hasta
-// soltar. Retirar el selector y comprobar el recorte original antes de mover
-// el puntero evita desplazar la propia interfaz o coser el selector.
+// Nunca reproducir una cola al soltar. El primer fotograma limpio confirma
+// que ya no hay recuadro; cada impulso posterior requiere un arrastre vivo.
 fn extend(
     frames: &mut Frames,
     stitch: &mut ScrollCapture,
-    point_at: impl FnOnce(f64, f64) -> Result<()>,
-    mut wheel_down: impl FnMut() -> Result<()>,
-    steps: u32,
-) -> Result<()> {
+    rx: &mpsc::Receiver<Command>,
+    mut scroll: impl FnMut() -> Result<()>,
+) -> Result<bool> {
     let c = stitch.crop;
     let deadline = Instant::now() + Duration::from_secs(2);
 
+    let mut pending = false;
     // Descartar la última muestra: puede ser anterior a la apertura del selector.
     frames.poll_for(Duration::ZERO, |_, _, _| Ok(()))?;
     loop {
+        if let Some(finish) = live_commands(rx, &mut pending) {
+            return Ok(finish);
+        }
         ensure!(
             Instant::now() < deadline,
             "No se pudo verificar el recorte / Could not verify selection"
@@ -475,29 +432,67 @@ fn extend(
             break;
         }
     }
-    point_at(
-        (c.left as f64 + c.width as f64 / 2.) / c.frame.0 as f64,
-        (c.top as f64 + c.height as f64 / 2.) / c.frame.1 as f64,
-    )?;
-    for _ in 0..steps {
-        wheel_down()?;
-        let start = Instant::now();
-        let before = stitch.image.height();
-        while start.elapsed() < STEP {
-            frames.poll_for(Duration::from_millis(24), |w, h, b| stitch.fold(w, h, b))?;
+    let started = Instant::now();
+    let mut next = started;
+    let mut height = stitch.image.height();
+    let mut stalled = 0;
+    loop {
+        if let Some(finish) = live_commands(rx, &mut pending) {
+            if finish {
+                // Dar margen al último repintado, sin generar más entradas.
+                let end = next.min(Instant::now() + Duration::from_millis(150));
+                while Instant::now() < end {
+                    frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
+                }
+            }
+            return Ok(finish);
         }
-        if stitch.image.height() == before || stitch.unmatched {
-            break;
+        ensure!(
+            started.elapsed() < Duration::from_secs(180),
+            "Scroll: timeout"
+        );
+        if pending && Instant::now() >= next {
+            if next != started && stitch.image.height() == height {
+                stalled += 1;
+            } else {
+                stalled = 0;
+            }
+            if stalled >= 2 || stitch.unmatched {
+                // No seguir enviando teclas a un control que no desplaza la página.
+                return wait_release(rx);
+            }
+            height = stitch.image.height();
+            scroll()?;
+            pending = false;
+            next = Instant::now() + STEP;
         }
+        frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
     }
-    Ok(())
 }
 
-fn session(
-    handle: &AppHandle<State>,
-    frames: &mut Frames,
-    remote: Option<&crate::platform::PointerInjector>,
-) -> Result<Option<Region>> {
+fn wait_release(rx: &mpsc::Receiver<Command>) -> Result<bool> {
+    let end = Instant::now() + Duration::from_secs(180);
+    loop {
+        match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            Ok(Command::Advance) => continue,
+            Ok(Command::Finish) => return Ok(true),
+            _ => return Ok(false),
+        }
+    }
+}
+
+fn live_commands(rx: &mpsc::Receiver<Command>, pending: &mut bool) -> Option<bool> {
+    loop {
+        match rx.try_recv() {
+            Ok(Command::Advance) => *pending = true,
+            Ok(Command::Finish) => return Some(true),
+            Err(TryRecvError::Empty) => return None,
+            _ => return Some(false),
+        }
+    }
+}
+
+fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Region>> {
     let Some((w, h, data)) = frames.first(|| false)? else {
         return Ok(None);
     };
@@ -505,9 +500,6 @@ fn session(
     // Guardar el primer frame antes de mostrar la ventana evita autorretratos al compartir el monitor.
     let first = Pixels::from_rgba(w as u32, h as u32, data);
     let pixels = first.clone();
-    let extension = remote
-        .filter(|r| r.can_scroll())
-        .map(|_| Extension::default());
     handle.update(move |s, _| {
         s.scroll = Some(Controls {
             preview: Some(pixels),
@@ -517,7 +509,6 @@ fn session(
             },
             height: 0,
             unmatched: false,
-            extension,
             send,
         });
     });
@@ -538,8 +529,8 @@ fn session(
             }),
     );
     let run = || -> Result<Option<Region>> {
-        let (crop, steps) = match rx.recv_timeout(Duration::from_secs(180)) {
-            Ok(Command::Start(c, n)) => (c, n),
+        let crop = match rx.recv_timeout(Duration::from_secs(180)) {
+            Ok(Command::Start(c)) => c,
             Ok(Command::Unavailable) => return Err(OverlayUnavailable.into()),
             Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
             _ => return Ok(None),
@@ -549,18 +540,7 @@ fn session(
             .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
             .context("Missing preview")??;
         drop(first);
-        if let Some(rd) = remote.filter(|rd| rd.can_scroll()) {
-            if steps > 0 {
-                window.hide();
-                extend(
-                    frames,
-                    &mut stitch,
-                    |x, y| rd.point_at(x, y),
-                    || rd.wheel_down(),
-                    steps,
-                )?;
-            }
-        } else {
+        {
             let mut last = (0, false);
             let mut advanced = Instant::now();
             let mut fast = false;
@@ -616,18 +596,10 @@ fn session(
     result
 }
 
-fn prefers_english(handle: &AppHandle<State>) -> bool {
-    let (tx, rx) = mpsc::channel();
-    handle.update(move |s, _| {
-        let _ = tx.send(s.preferences.language == Language::En);
-    });
-    rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
-}
-
 fn overlay_session(
     handle: &AppHandle<State>,
     frames: &mut Frames,
-    remote: &crate::platform::PointerInjector,
+    remote: &crate::platform::ScrollInjector,
 ) -> Result<Option<Region>> {
     let Some((w, h, mut data)) = frames.first(|| false)? else {
         return Ok(None);
@@ -638,18 +610,31 @@ fn overlay_session(
     let (send, rx) = mpsc::channel();
     let first = Pixels::from_rgba(w as u32, h as u32, data);
     let preview = first.clone();
-    let extension = remote.can_scroll().then(Extension::default);
-    let en = prefers_english(handle);
+    // Rune cancela el arrastre al perder el foco. Separar teclado y puntero.
+    let cancel = send.clone();
+    let keys = handle.overlay(move || {
+        let spec = OverlaySpec::new(
+            "capturador-scroll-esc",
+            (1., 1.),
+            |_: &Sender<Command>, _| el().size(1., 1.),
+        )
+        .options(OverlayOptions {
+            keys: KeyPolicy::Exclusive,
+            input: OverlayInput::None,
+            ..Default::default()
+        })
+        .on_key(overlay_key);
+        (spec, cancel)
+    });
     let monitor = remote.monitor_bounds();
     let overlay: OverlayHandle<OverlayState> = handle.overlay(move || {
         let state = OverlayState {
-            en,
             preview: Some(preview),
             crop: Crop {
                 frame: (w, h),
                 ..Default::default()
             },
-            extension,
+            extension: Extension::default(),
             send,
         };
         let spec = OverlaySpec {
@@ -659,25 +644,26 @@ fn overlay_session(
         .options(OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
             display: overlay_display(monitor),
-            keys: KeyPolicy::Exclusive,
+            keys: KeyPolicy::None,
             input: OverlayInput::All,
             ..OverlayOptions::default()
         })
-        .on_key(overlay_key)
         .on_availability(overlay_unavailable);
         (spec, state)
     });
     overlay.show();
-    overlay.request_keys();
-    let overlay_keys = overlay.clone();
-    overlay.after_presented(move |_, outcome, _| {
+    keys.show();
+    keys.request_keys();
+    let focus = keys.clone();
+    keys.after_presented(move |_, outcome, _| {
         if outcome.is_presented() {
-            overlay_keys.request_keys();
+            focus.request_keys();
         }
     });
     let run = || -> Result<Option<Region>> {
-        let (crop, steps) = match rx.recv_timeout(Duration::from_secs(180)) {
-            Ok(Command::Start(c, n)) => (c, n),
+        let (crop, live) = match rx.recv_timeout(Duration::from_secs(180)) {
+            Ok(Command::Start(c)) => (c, false),
+            Ok(Command::Live(c)) => (c, true),
             Ok(Command::Unavailable) => return Err(OverlayUnavailable.into()),
             Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
             _ => return Ok(None),
@@ -687,16 +673,10 @@ fn overlay_session(
             .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
             .context("Missing preview")??;
         drop(first);
-        overlay.release_keys();
-        overlay.close();
-        if steps > 0 && remote.can_scroll() {
-            extend(
-                frames,
-                &mut stitch,
-                |x, y| remote.point_at(x, y),
-                || remote.wheel_down(),
-                steps,
-            )?;
+        keys.release_keys();
+        keys.hide();
+        if live && !extend(frames, &mut stitch, &rx, || remote.scroll_down())? {
+            return Ok(None);
         }
         let result = stitch.image.finish();
         Ok(Some(Region {
@@ -706,14 +686,15 @@ fn overlay_session(
         }))
     };
     let result = run();
-    overlay.release_keys();
+    keys.release_keys();
+    keys.close();
     overlay.close();
     result
 }
 
 pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String> {
     // X11 nativo: overlay real con auto-scroll por el borde inferior (sin portal).
-    // En Wayland se negocia una sesión conjunta de pantalla y puntero.
+    // En Wayland se negocia una sesión conjunta de pantalla y teclado.
     #[cfg(target_os = "linux")]
     if let Some(result) = crate::platform::capture::try_x11_scroll() {
         return result;
@@ -730,12 +711,13 @@ fn capture(handle: &AppHandle<State>) -> Result<Option<Region>> {
     if crate::platform::session::current().is_wayland()
         && desktop_capture::require_plugins(&["pipewiresrc", "videoconvert"]).is_ok()
     {
-        match crate::platform::PointerInjector::open() {
-            Ok(Some(rd)) => {
+        match crate::platform::ScrollInjector::open() {
+            Ok(Some(rd)) if rd.can_scroll() => {
                 return overlay_session(handle, &mut Frames::start(&rd.pipeline())?, &rd);
             }
+            Ok(Some(rd)) => return session(handle, &mut Frames::start(&rd.pipeline())?),
             Ok(None) => {}
-            Err(e) if crate::platform::PointerInjector::cancelled(&e) => return Ok(None),
+            Err(e) if crate::platform::ScrollInjector::cancelled(&e) => return Ok(None),
             Err(e) => return Err(e),
         }
     }
@@ -745,7 +727,7 @@ fn capture(handle: &AppHandle<State>) -> Result<Option<Region>> {
         || false,
         |ids, open| {
             let input = open(ids[0])?;
-            session(handle, &mut Frames::start(&input.pipeline())?, None)
+            session(handle, &mut Frames::start(&input.pipeline())?)
         },
     )
     .map(Option::flatten)
@@ -787,18 +769,17 @@ pub(crate) fn standalone() -> Result<Option<Region>, String> {
 mod tests {
     use super::*;
     #[test]
-    fn overlay_selection_queues_wheel_steps_and_uses_fullscreen_preview() {
+    fn overlay_scrolls_before_release_and_stops_on_up() {
         let (send, rx) = mpsc::channel();
         let pixels = Pixels::new();
         pixels.set(320, 200, vec![255; 320 * 200 * 4]);
         let s = OverlayState {
-            en: false,
             preview: Some(pixels),
             crop: Crop {
                 frame: (320, 200),
                 ..Default::default()
             },
-            extension: Some(Extension::default()),
+            extension: Extension::default(),
             send,
         };
         let mut rt = rune::Runtime::new(s, overlay_view, (320., 200.), rune::Env::new(false, 1.25));
@@ -818,69 +799,49 @@ mod tests {
         rt.frame(0.02);
         rt.wheel_event(wheel(-40.));
         rt.frame(0.02);
+        assert!(matches!(rx.try_recv(), Ok(Command::Live(c)) if c.width>0 && c.height>0));
+        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
+        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
         rt.pointer_up(x + 80., y + 60.);
         rt.frame(0.02);
-        let Command::Start(c, steps) = rx.try_recv().unwrap() else {
-            panic!()
-        };
-        assert_eq!(steps, 2);
-        assert!(c.width > 0 && c.height > 0);
+        let mut pending = false;
+        assert_eq!(live_commands(&rx, &mut pending), Some(true));
     }
 
     #[test]
-    fn wheel_during_drag_queues_only_downward_steps_and_finishes_on_release() {
-        for prior in [false, true] {
-            let (send, rx) = mpsc::channel();
-            let pixels = Pixels::new();
-            pixels.set(320, 200, vec![255; 320 * 200 * 4]);
-            let s = State {
-                scroll: Some(Controls {
-                    send,
-                    preview: Some(pixels),
-                    crop: Crop {
-                        frame: (320, 200),
-                        ..Default::default()
-                    },
-                    height: 0,
-                    unmatched: false,
-                    extension: Some(Extension::default()),
-                }),
-                ..State::default()
-            };
-            let mut rt = rune::Runtime::new(s, view, (820., 560.), rune::Env::new(false, 1.25));
-            rt.frame(0.);
-            let (x, y) = rt.find("preview").unwrap();
-            let wheel = |dy: f32| {
-                rune::WheelEvent::new(0., dy)
-                    .at(x, y)
-                    .ticks(Some(dy.signum()))
-                    .phase(rune::GesturePhase::Began)
-            };
-            if prior {
-                rt.wheel_event(wheel(-40.));
-                rt.wheel_event(
-                    rune::WheelEvent::new(0., 0.)
-                        .at(x, y)
-                        .phase(rune::GesturePhase::Ended),
-                );
+    fn bottom_edge_repeats_without_motion_and_release_discards_the_last_tick() {
+        let (send, rx) = mpsc::channel();
+        let s = OverlayState {
+            preview: Some(Pixels::from_rgba(320, 200, vec![255; 320 * 200 * 4])),
+            crop: Crop {
+                frame: (320, 200),
+                ..Default::default()
+            },
+            extension: Extension::default(),
+            send,
+        };
+        let mut rt = rune::Runtime::new(s, overlay_view, (320., 200.), rune::Env::new(false, 1.));
+        rt.frame(0.);
+        rt.pointer_down(20., 30.);
+        rt.pointer_move(260., 199.);
+        rt.frame(0.01);
+        assert!(rx.try_recv().is_err());
+        for delay in [HOLD, STEP] {
+            rt.update(move |s, _| s.extension.edge = Some(Instant::now()));
+            for _ in 0..(delay.as_millis() / 10 + 3) {
                 rt.frame(0.01);
             }
-            rt.pointer_down(x - 80., y - 60.);
-            rt.pointer_move(x + 80., y + 60.);
-            rt.frame(0.02);
-            for dy in [-40., 40., -40.] {
-                rt.wheel_event(wheel(dy));
-                rt.frame(0.02);
-            }
-            assert!(rx.try_recv().is_err());
-            rt.pointer_up(x + 80., y + 60.);
-            rt.frame(0.02);
-            let Command::Start(c, steps) = rx.try_recv().unwrap() else {
-                panic!()
-            };
-            assert_eq!(steps, 2, "prior={prior}");
-            assert!(c.width > 0 && c.height > 0);
         }
+        assert!(matches!(rx.try_recv(), Ok(Command::Live(_))));
+        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
+        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
+        rt.pointer_up(260., 199.);
+        rt.frame(0.01);
+        assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
+        for _ in 0..40 {
+            rt.frame(0.01);
+        }
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]
@@ -894,23 +855,24 @@ mod tests {
             height: 150,
         };
         let now = Instant::now();
-        assert_eq!(ext.drag(bottom, now), Some(STEP));
-        assert_eq!(ext.steps, 0);
-        ext.drag(bottom, now + STEP);
-        assert_eq!(ext.steps, 1);
+        let (send, rx) = mpsc::channel();
+        assert_eq!(ext.drag(bottom, now, &send), Some(HOLD));
+        assert!(rx.try_recv().is_err());
+        ext.drag(bottom, now + HOLD, &send);
+        assert!(matches!(rx.try_recv(), Ok(Command::Live(_))));
+        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
         assert_eq!(
             ext.drag(
                 Crop {
                     height: 80,
                     ..bottom
                 },
-                now + STEP * 2
+                now + HOLD + STEP,
+                &send
             ),
             None
         );
-        assert_eq!(ext.steps, 1);
-        ext.drag(Crop::default(), now + STEP * 3);
-        assert_eq!(ext.steps, 0);
+        assert!(rx.try_recv().is_err());
     }
     #[test]
     fn release_starts_a_region_without_a_mode_or_start_button() {
@@ -929,7 +891,6 @@ mod tests {
                 },
                 height: 0,
                 unmatched: false,
-                extension: None,
             });
             let mut rt = rune::Runtime::new(s, view, (820., 560.), rune::Env::new(dark, 1.25));
             rt.frame(0.);
@@ -941,7 +902,7 @@ mod tests {
             rt.frame(0.);
             assert!(rt.find("start").is_none());
             assert!(rt.find("finish").is_some());
-            assert!(matches!(rx.try_recv(),Ok(Command::Start(c,0)) if c.width>0 && c.height>0));
+            assert!(matches!(rx.try_recv(),Ok(Command::Start(c)) if c.width>0 && c.height>0));
             rt.update(|s, _| s.scroll.as_mut().unwrap().height = 640);
             rt.frame(0.);
             rt.click("finish");
@@ -989,7 +950,7 @@ mod tests {
     }
     #[test]
     #[ignore = "requiere GStreamer con fdsrc y rawvideoparse"]
-    fn portal_stream_discards_preview_and_stitches_until_page_end() {
+    fn portal_stream_discards_preview_and_pending_scroll_on_release() {
         use std::{
             io::Write,
             os::{fd::AsRawFd, unix::net::UnixStream},
@@ -1021,24 +982,23 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100));
             ready.write_all(&frame(0)).unwrap();
         });
+        let (send, rx) = mpsc::channel();
+        send.send(Command::Advance).unwrap();
         let mut ticks = 0;
-        extend(
-            &mut frames,
-            &mut stitch,
-            |x, y| {
-                assert_eq!((x, y), (0.5, 0.5));
-                Ok(())
-            },
-            || {
+        assert!(
+            extend(&mut frames, &mut stitch, &rx, || {
                 ticks += 1;
-                writer.write_all(&frame(20 * ticks.min(2)))?;
+                writer.write_all(&frame(20 * ticks))?;
+                send.send(Command::Advance).unwrap();
+                if ticks == 2 {
+                    send.send(Command::Finish).unwrap();
+                }
                 Ok(())
-            },
-            10,
-        )
-        .unwrap();
+            })
+            .unwrap()
+        );
         paint.join().unwrap();
-        assert_eq!(ticks, 3);
+        assert_eq!(ticks, 2);
         let result = stitch.image.finish();
         assert_eq!((result.width, result.height), (48, 120));
         for (i, p) in result.rgba.as_chunks::<4>().0.iter().enumerate() {
