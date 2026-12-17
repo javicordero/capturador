@@ -3,7 +3,7 @@
 //! Cada captura fijada es un **overlay nativo de Rune** (`AppHandle::overlay`) con
 //! su propio estado [`crate::pin::Pin`] y su propio [`crate::pin::PinContent`].
 //! Reutiliza [`crate::pin::view`] y [`crate::pin::handle_key`], así que la barra
-//! de acciones, el zoom, la opacidad, Escape y las flechas viven en `pin.rs`.
+//! de acciones, el tamaño ceñido a la captura, Escape y las flechas viven en `pin.rs`.
 //!
 //! # Por qué overlay y no una ventana normal
 //!
@@ -18,8 +18,11 @@
 //!   flechas.
 //! * En Windows/X11 usa la ventana topmost de overlay de Rune, también fuera del
 //!   orden normal y con exclusión de captura.
-//! * Mantiene la transparencia para `El::layer_opacity` y el teclado bajo demanda
+//! * Conserva la superficie transparente del overlay y el teclado bajo demanda
 //!   (`KeyPolicy::OnDemand`: Escape y flechas tras pulsar, sin robar foco al abrir).
+//! * El tamaño inicial del overlay se calcula con `pin::pin_card_layout` a partir
+//!   del PNG y de la escala del monitor: la tarjeta mide exactamente el ancho de
+//!   la imagen ajustada (sin bandas laterales) más la barra de acciones.
 //!
 //! La factoría histórica [`pinned_window`] con `WindowSpec` se conserva para
 //! pruebas y compatibilidad de API, pero el host abre los pins con overlay.
@@ -167,9 +170,25 @@ pub fn pinned_overlay_options(geometry: PinGeometry) -> OverlayOptions {
 
 /// Geometría inicial centrada en la pantalla primaria, con un pequeño cascada
 /// por identificador para que varias fijadas no se tapen exactamente.
-pub fn initial_pin_geometry(display_size_pt: (f32, f32), id: PinId) -> PinGeometry {
-    let width = PIN_SIZE.0;
-    let height = PIN_SIZE.1;
+///
+/// `card_size` es el tamaño lógico calculado por `pin_card_layout`: el ancho
+/// del overlay es exactamente el de la imagen fijada (sin bandas laterales) y
+/// el alto suma la barra de acciones.
+pub fn initial_pin_geometry(
+    display_size_pt: (f32, f32),
+    card_size: (f32, f32),
+    id: PinId,
+) -> PinGeometry {
+    let width = if card_size.0.is_finite() && card_size.0 > 0.0 {
+        card_size.0
+    } else {
+        PIN_SIZE.0
+    };
+    let height = if card_size.1.is_finite() && card_size.1 > 0.0 {
+        card_size.1
+    } else {
+        PIN_SIZE.1
+    };
     let (display_w, display_h) = if display_size_pt.0.is_finite()
         && display_size_pt.1.is_finite()
         && display_size_pt.0 > 0.0
@@ -192,8 +211,8 @@ pub fn initial_pin_geometry(display_size_pt: (f32, f32), id: PinId) -> PinGeomet
     }
 }
 
-/// Tamaño lógico de la pantalla primaria, consultado en el hilo de UI.
-fn primary_display_size_pt() -> Option<(f32, f32)> {
+/// Tamaño lógico y escala de la pantalla primaria, consultados en el hilo de UI.
+fn primary_display_info() -> Option<((f32, f32), f32)> {
     let displays = rune::displays();
     let display = displays
         .iter()
@@ -205,18 +224,19 @@ fn primary_display_size_pt() -> Option<(f32, f32)> {
         1.0
     };
     Some((
-        display.size.0 as f32 / scale,
-        display.size.1 as f32 / scale,
+        (
+            display.size.0 as f32 / scale,
+            display.size.1 as f32 / scale,
+        ),
+        scale,
     ))
 }
 
 /// Opciones portables de toda ventana fijada.
 ///
-/// `transparent` es la base de la opacidad ajustable: Rune no ofrece opacidad de ventana, así
-/// que el pin se dibuja sobre una superficie transparente y la vista aplica
-/// `El::layer_opacity` al subárbol (ver `crate::pin`). Se pide al crear la ventana y no en
-/// caliente: `Tx::set_window_transparent` recrea la ventana en Windows, lo que dispararía
-/// `on_window_released` y el registro lo interpretaría como un cierre.
+/// `transparent` deja ver el escritorio en las esquinas redondeadas y en el hueco de la
+/// tarjeta; la transparencia se pide al crear la ventana y no en caliente porque
+/// `Tx::set_window_transparent` recrea la ventana en Windows.
 pub fn pinned_window_options() -> WindowOptions {
     WindowOptions {
         borderless: true,
@@ -251,7 +271,7 @@ pub fn pinned_options() -> ConfiguredWindowOptions {
 
 /// Factoría pura: `WindowSpec` de una captura fijada con su propio estado `Pin`.
 ///
-/// Reutiliza `crate::pin::spec()` (vista, Escape, «Desfijar», opacidad, zoom y flechas). El
+/// Reutiliza `crate::pin::spec()` (vista, Escape, «Desfijar» y flechas). El
 /// contenido ya debe venir decodificado: usa [`PinHost::open`] para decodificar en worker.
 ///
 /// El spec enlaza el hueco [`PinWindow`] del estado con el `WindowHandle` real en `on_created`,
@@ -429,8 +449,11 @@ impl<H: 'static> PinHost<H> {
         let registry = Arc::clone(&self.registry);
         ui.update(move |_, _| {
             let key = key_for(id);
-            let display_size = primary_display_size_pt().unwrap_or((1280.0, 720.0));
-            let geometry = initial_pin_geometry(display_size, id);
+            let (display_size, scale) =
+                primary_display_info().unwrap_or(((1280.0, 720.0), 1.0));
+            let card = crate::pin::pin_card_layout(Some(content.original_size()), scale);
+            let card_size = (card.width, card.height);
+            let geometry = initial_pin_geometry(display_size, card_size, id);
             let overlay_slot: PinOverlaySlot = Arc::new(Mutex::new(None));
             let window = PinWindow::default();
             window.attach_overlay(Arc::downgrade(&overlay_slot), geometry);
@@ -455,7 +478,7 @@ impl<H: 'static> PinHost<H> {
                     .with_language(language)
                     .with_action(on_action);
                 let mut announced = false;
-                let spec = OverlaySpec::new(OVERLAY_NAME, PIN_SIZE, pin_view)
+                let spec = OverlaySpec::new(OVERLAY_NAME, card_size, pin_view)
                     .options(pinned_overlay_options(geometry))
                     .wayland_layer(WaylandLayer::Overlay)
                     .exclusive_zone(ExclusiveZone::Ignore)
@@ -558,17 +581,36 @@ mod tests {
 
     #[test]
     fn initial_pin_geometry_centers_cascades_and_stays_in_bounds() {
-        let first = initial_pin_geometry((1920.0, 1080.0), 1);
+        let first = initial_pin_geometry((1920.0, 1080.0), PIN_SIZE, 1);
         assert_eq!((first.x, first.y), (740.0, 385.0));
         assert_eq!((first.width, first.height), PIN_SIZE);
-        let second = initial_pin_geometry((1920.0, 1080.0), 2);
+        let second = initial_pin_geometry((1920.0, 1080.0), PIN_SIZE, 2);
         assert_eq!((second.x, second.y), (764.0, 409.0));
-        let tiny = initial_pin_geometry((320.0, 200.0), 1);
+        let tiny = initial_pin_geometry((320.0, 200.0), PIN_SIZE, 1);
         assert_eq!((tiny.x, tiny.y), (0.0, 0.0));
-        let fallback = initial_pin_geometry((f32::NAN, 0.0), 1);
+        let fallback = initial_pin_geometry((f32::NAN, 0.0), PIN_SIZE, 1);
         assert!(fallback.x >= 0.0 && fallback.y >= 0.0);
         assert!(fallback.x + fallback.width <= 1280.0);
         assert!(fallback.y + fallback.height <= 720.0);
+    }
+
+    #[test]
+    fn narrow_capture_geometry_uses_image_width_for_the_overlay() {
+        let layout = crate::pin::pin_card_layout(Some((196, 158)), 1.0);
+        assert_eq!(layout.width, 196.0);
+        let geometry = initial_pin_geometry((1920.0, 1080.0), (layout.width, layout.height), 1);
+        assert_eq!(geometry.width, 196.0);
+        assert_eq!(geometry.height, layout.height);
+        assert!(geometry.x >= 0.0 && geometry.x + geometry.width <= 1920.0);
+        assert_eq!(
+            geometry.placement(),
+            rune::OverlayPlacement::Rect {
+                x: geometry.x,
+                y: geometry.y,
+                width: 196.0,
+                height: layout.height,
+            }
+        );
     }
 
     #[test]
@@ -613,7 +655,7 @@ mod tests {
         let options = pinned_window_options();
         assert!(
             options.transparent,
-            "la opacidad del pin necesita superficie transparente"
+            "el pin necesita superficie transparente para sus esquinas y su vidrio"
         );
         assert!(options.borderless);
         assert!(options.always_on_top);

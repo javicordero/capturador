@@ -8,27 +8,11 @@
 //! * La barra superior reutiliza los iconos, la paleta y los textos de la interfaz de
 //!   captura: guardar, copiar, copiar ruta, fijar (activo), abrir, quitar del lote y
 //!   «Desfijar». Las acciones del hub se delegan con `OnPinAction`.
+//! * La tarjeta se ciñe al ancho real de la captura (sin padding lateral ni bandas de
+//!   fondo): la imagen ocupa todo el ancho y la barra se compacta o envuelve en filas si
+//!   no cabe, manteniendo todas las acciones accesibles. No hay fila de opacidad/zoom.
 //! * Escape y el botón «Desfijar» cierran la ventana (`Tx::close_window` si no hay hub).
 //! * Las flechas mueven la posición lógica unos puntos (Shift: paso largo).
-//! * `O` cicla la opacidad (100 → 75 → 50 → 25 %), `+`/`-` ciclan el zoom y `F`, `1`, `2`
-//!   seleccionan Ajustar / 100 % / 200 %.
-//! * El zoom conserva la proporción: Ajustar usa `SurfaceFit::Fit`, y 100 %/200 % dibujan la
-//!   imagen sin escalar (`El::surface_unscaled`) con un `El::scale` uniforme encima. Nunca se
-//!   usa `SurfaceFit::Fill`, que recortaría y deformaría la lectura.
-//!
-//! # Opacidad: limitación real de Rune (rev `a32440d`)
-//!
-//! Rune **no** expone opacidad de ventana: `WindowHandle` no tiene `set_opacity` y `Tx` sólo
-//! ofrece `set_window_transparent` (crea/recrea la superficie nativa) y
-//! `set_window_backdrop`. Por eso la opacidad se implementa como **ventana transparente +
-//! opacidad de capa del subárbol Rune** (`El::layer_opacity`), que es lo que Rune sí permite.
-//! La transparencia se pide al crear la ventana (`WindowOptions::transparent`), no en caliente:
-//! recrear la ventana en Windows dispararía `on_window_released` y el registro de pins lo
-//! interpretaría como un cierre.
-//!
-//! Consecuencia honesta: si el backend/GPU no compone una superficie transparente (por ejemplo
-//! un swap chain HWND opaco), el fondo no deja ver el escritorio y el 50 %/25 % sólo atenúa el
-//! contenido sobre el fondo opaco de la ventana. Ver `docs/swarm/reports/W2-pin.md`.
 //!
 //! # Previsualizaciones: admisión, presupuesto y generación
 //!
@@ -633,149 +617,130 @@ impl Drop for PinContent {
     }
 }
 
-/// Opacidad del pin, restringida a los pasos 100/75/50/25 %.
+/// Ancho lógico máximo de una captura fijada; las capturas más anchas se
+/// reducen proporcionalmente para no cubrir la pantalla.
+pub const MAX_CARD_WIDTH_PT: f32 = 440.0;
+
+/// Alto lógico máximo de la imagen fijada (la barra de acciones se suma).
+pub const MAX_IMAGE_HEIGHT_PT: f32 = 280.0;
+
+/// Número de botones de la barra de acciones de la ventana fijada:
+/// guardar, copiar, copiar ruta, fijar, abrir, quitar del lote y desfijar.
+pub const PIN_TOOLBAR_ACTIONS: usize = 7;
+
+/// Ancho mínimo en el que la barra muestra también el asa y el título.
+pub const FULL_TOOLBAR_WIDTH_PT: f32 = 300.0;
+
+/// Lado mínimo del botón cuando la barra se envuelve en varias filas.
+pub const MIN_TOOLBAR_BUTTON_PT: f32 = 22.0;
+
+/// Distribución adaptativa de la barra de acciones para el ancho de la tarjeta.
 ///
-/// Se guarda como porcentaje entero para que el estado sea `Copy`, comparable y fácil de
-/// probar; `alpha()` es el valor que consume el render.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Opacity {
-    percent: u8,
+/// En tarjetas anchas conserva el asa, el título, el separador y los botones de
+/// 28 pt. En tarjetas estrechas oculta el título y reduce el botón lo justo para
+/// que quepan todos en una fila o los reparte en filas sucesivas **sin ensanchar
+/// la tarjeta más allá de la imagen**.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PinToolbarLayout {
+    pub button_size: f32,
+    pub icon_size: f32,
+    pub columns: usize,
+    pub rows: usize,
+    pub row_height: f32,
+    pub show_title: bool,
+    pub show_separator: bool,
 }
 
-impl Default for Opacity {
-    fn default() -> Self {
-        Self::FULL
-    }
-}
-
-impl Opacity {
-    /// Pasos disponibles, de más a menos opaco.
-    pub const STEPS: [u8; 4] = [100, 75, 50, 25];
-
-    pub const FULL: Self = Self { percent: 100 };
-    pub const P75: Self = Self { percent: 75 };
-    pub const P50: Self = Self { percent: 50 };
-    pub const P25: Self = Self { percent: 25 };
-
-    /// Porcentaje actual (siempre uno de [`Self::STEPS`]).
-    pub const fn percent(self) -> u8 {
-        self.percent
-    }
-
-    /// Alfa lineal `0.0..=1.0` para `El::layer_opacity`.
-    pub fn alpha(self) -> f32 {
-        f32::from(self.percent) / 100.0
-    }
-
-    /// Ajusta `percent` al rango 25..=100 y lo lleva al paso más cercano.
-    pub fn from_percent(percent: u8) -> Self {
-        let clamped = percent.clamp(Self::STEPS[3], Self::STEPS[0]);
-        let mut best = Self::STEPS[0];
-        let mut best_distance = u8::MAX;
-        for step in Self::STEPS {
-            let distance = step.abs_diff(clamped);
-            if distance < best_distance {
-                best = step;
-                best_distance = distance;
-            }
-        }
-        Self { percent: best }
-    }
-
-    /// Siguiente paso menos opaco; vuelve a 100 % desde 25 %.
-    pub fn next(self) -> Self {
-        let index = Self::STEPS
-            .iter()
-            .position(|step| *step == self.percent)
-            .unwrap_or(0);
-        Self {
-            percent: Self::STEPS[(index + 1) % Self::STEPS.len()],
-        }
-    }
-
-    /// Paso anterior más opaco; vuelve a 25 % desde 100 %.
-    pub fn prev(self) -> Self {
-        let index = Self::STEPS
-            .iter()
-            .position(|step| *step == self.percent)
-            .unwrap_or(0);
-        Self {
-            percent: Self::STEPS[(index + Self::STEPS.len() - 1) % Self::STEPS.len()],
-        }
-    }
-
-    /// Texto compacto para el botón («75 %»).
-    pub fn label(self) -> String {
-        format!("{} %", self.percent)
+impl PinToolbarLayout {
+    /// Alto total de la barra en puntos.
+    pub fn height(self) -> f32 {
+        self.row_height * self.rows as f32
     }
 }
 
-/// Modo de zoom del pin.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Zoom {
-    /// Imagen completa dentro de la ventana (`SurfaceFit::Fit`), con bandas si sobra espacio.
-    #[default]
-    Fit,
-    /// Un texel de la imagen por píxel físico de pantalla (tamaño real, sin reescalar).
-    Actual,
-    /// Dos píxeles físicos por texel: `Actual` con `El::scale(2.0)` uniforme.
-    Double,
+/// Geometría lógica de la tarjeta fijada: imagen ajustada y barra encima,
+/// sin padding horizontal ni bandas laterales.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PinCardLayout {
+    pub width: f32,
+    pub height: f32,
+    pub image_width: f32,
+    pub image_height: f32,
+    pub toolbar: PinToolbarLayout,
 }
 
-impl Zoom {
-    /// Todos los modos, en el orden de los controles.
-    pub const ALL: [Self; 3] = [Self::Fit, Self::Actual, Self::Double];
-
-    /// Etiqueta corta del botón.
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Fit => "Ajustar",
-            Self::Actual => "100 %",
-            Self::Double => "200 %",
-        }
+/// Calcula la barra adaptativa a partir del ancho lógico de la tarjeta.
+pub fn pin_toolbar_layout(width_pt: f32) -> PinToolbarLayout {
+    let width = if width_pt.is_finite() && width_pt > 0.0 {
+        width_pt
+    } else {
+        1.0
+    };
+    let show_title = width >= FULL_TOOLBAR_WIDTH_PT;
+    if show_title {
+        return PinToolbarLayout {
+            button_size: crate::capture_toolbar::BUTTON_SIZE,
+            icon_size: 16.0,
+            columns: PIN_TOOLBAR_ACTIONS,
+            rows: 1,
+            row_height: crate::capture_toolbar::BAR_HEIGHT,
+            show_title: true,
+            show_separator: true,
+        };
     }
-
-    /// Clave Rune del botón (única dentro de la ventana del pin).
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Fit => "pin-zoom-fit",
-            Self::Actual => "pin-zoom-100",
-            Self::Double => "pin-zoom-200",
-        }
+    let button_size = if width >= PIN_TOOLBAR_ACTIONS as f32 * MIN_TOOLBAR_BUTTON_PT {
+        (width / PIN_TOOLBAR_ACTIONS as f32).min(crate::capture_toolbar::BUTTON_SIZE)
+    } else if width >= MIN_TOOLBAR_BUTTON_PT {
+        MIN_TOOLBAR_BUTTON_PT
+    } else {
+        width
+    };
+    let columns = ((width / button_size).floor() as usize).clamp(1, PIN_TOOLBAR_ACTIONS);
+    let rows = PIN_TOOLBAR_ACTIONS.div_ceil(columns);
+    let icon_size = (button_size * 0.62).clamp(6.0, 16.0).min(button_size);
+    PinToolbarLayout {
+        button_size,
+        icon_size,
+        columns,
+        rows,
+        row_height: button_size,
+        show_title: false,
+        show_separator: false,
     }
+}
 
-    /// Factor de escala uniforme aplicado al elemento imagen.
-    pub const fn scale(self) -> f32 {
-        match self {
-            Self::Fit | Self::Actual => 1.0,
-            Self::Double => 2.0,
-        }
-    }
-
-    /// Si la imagen se dibuja con `El::surface_unscaled` (texel por píxel físico).
-    pub const fn unscaled(self) -> bool {
-        match self {
-            Self::Fit => false,
-            Self::Actual | Self::Double => true,
-        }
-    }
-
-    /// Siguiente modo; vuelve a `Fit` desde `Double`.
-    pub fn next(self) -> Self {
-        match self {
-            Self::Fit => Self::Actual,
-            Self::Actual => Self::Double,
-            Self::Double => Self::Fit,
-        }
-    }
-
-    /// Modo anterior; vuelve a `Double` desde `Fit`.
-    pub fn prev(self) -> Self {
-        match self {
-            Self::Fit => Self::Double,
-            Self::Actual => Self::Fit,
-            Self::Double => Self::Actual,
-        }
+/// Calcula la tarjeta fijada ceñida a la imagen: ancho igual al de la captura
+/// ajustada (sin bandas laterales) y alto de imagen más la barra.
+///
+/// `scale` es el factor de DPI del monitor: los píxeles del PNG se convierten a
+/// puntos lógicos para conservar su tamaño real. Nunca se amplía una captura
+/// pequeña; las mayores se reducen para caber en `MAX_CARD_WIDTH_PT` ×
+/// `MAX_IMAGE_HEIGHT_PT` conservando la proporción.
+pub fn pin_card_layout(original_size: Option<(u32, u32)>, scale: f32) -> PinCardLayout {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let (natural_w, natural_h) = match original_size {
+        Some((width, height)) => (
+            (width.max(1) as f32) / scale,
+            (height.max(1) as f32) / scale,
+        ),
+        None => (MAX_CARD_WIDTH_PT, MAX_IMAGE_HEIGHT_PT),
+    };
+    let fit = (MAX_CARD_WIDTH_PT / natural_w)
+        .min(MAX_IMAGE_HEIGHT_PT / natural_h)
+        .min(1.0);
+    let image_width = (natural_w * fit).max(1.0);
+    let image_height = (natural_h * fit).max(1.0);
+    let toolbar = pin_toolbar_layout(image_width);
+    PinCardLayout {
+        width: image_width,
+        height: image_height + toolbar.height(),
+        image_width,
+        image_height,
+        toolbar,
     }
 }
 
@@ -1027,8 +992,6 @@ pub type OnPinAction = Arc<dyn Fn(PinCommand) + Send + Sync + 'static>;
 
 pub struct Pin {
     pub content: Option<PinContent>,
-    pub opacity: Opacity,
-    pub zoom: Zoom,
     /// Ventana/overlay de este pin; lo rellena `pin_runtime` al crearlo.
     pub window: PinWindow,
     /// Idioma de las etiquetas de la barra.
@@ -1041,8 +1004,6 @@ impl Default for Pin {
     fn default() -> Self {
         Self {
             content: None,
-            opacity: Opacity::default(),
-            zoom: Zoom::default(),
             window: PinWindow::default(),
             language: Language::default(),
             on_action: None,
@@ -1197,71 +1158,43 @@ pub(crate) fn handle_key(state: &mut Pin, event: &KeyEvent, tx: &mut Tx) -> bool
         Key::Right => state.nudge_once(Nudge::Right, event.mods.shift),
         Key::Up => state.nudge_once(Nudge::Up, event.mods.shift),
         Key::Down => state.nudge_once(Nudge::Down, event.mods.shift),
-        Key::Text(value) => match value.as_str() {
-            "o" | "O" => {
-                state.opacity = state.opacity.next();
-                state.touch_content();
-                true
-            }
-            "+" | "=" => {
-                state.zoom = state.zoom.next();
-                state.touch_content();
-                true
-            }
-            "-" => {
-                state.zoom = state.zoom.prev();
-                state.touch_content();
-                true
-            }
-            "f" | "F" => {
-                state.zoom = Zoom::Fit;
-                state.touch_content();
-                true
-            }
-            "1" => {
-                state.zoom = Zoom::Actual;
-                state.touch_content();
-                true
-            }
-            "2" => {
-                state.zoom = Zoom::Double;
-                state.touch_content();
-                true
-            }
-            _ => false,
-        },
         _ => false,
     }
 }
 
-fn control(p: &crate::panel_theme::Palette, key: &str, label: &str, selected: bool) -> El {
-    let (fill, color) = if selected {
-        (p.accent, p.on_accent)
-    } else {
-        (p.surface, p.text_secondary)
-    };
-    el().key(key)
-        .role("button")
-        .label(label)
-        .focusable(true)
-        .cursor(rune::Cursor::Pointer)
-        .center()
-        .h(22.0)
-        .px(8.0)
-        .radius(5.0)
-        .fill(fill)
-        .hover_fill(if selected {
-            p.accent_hover
-        } else {
-            p.surface_hover
-        })
-        .child(text(label).font(TextStyle::new(11.0, 500.0)).color(color))
+fn toolbar_action(
+    palette: &crate::panel_theme::Palette,
+    key: &str,
+    glyph: &'static rune::Icon,
+    label: &str,
+    active: bool,
+    danger: bool,
+    enabled: bool,
+    size: f32,
+    icon_size: f32,
+    command: PinCommand,
+) -> El {
+    crate::capture_toolbar::action_button_sized(
+        palette,
+        key,
+        glyph,
+        label,
+        active,
+        danger,
+        enabled,
+        size,
+        icon_size,
+        move |s: &mut Pin, tx: &mut Tx| s.dispatch(command, tx),
+    )
 }
 
 pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
     use crate::{capture_toolbar, i18n, icons, panel_theme};
     let palette = panel_theme::palette(cx.system_dark());
     let lang = s.language;
+    let original_size = s.content.as_ref().map(PinContent::original_size);
+    let layout = pin_card_layout(original_size, cx.env().scale);
+    let toolbar_layout = layout.toolbar;
     let title = match &s.content {
         Some(c) => {
             let (width, height) = c.original_size();
@@ -1273,21 +1206,11 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
         }
         None => i18n::tr(lang, "pin.empty").to_owned(),
     };
+    let button_size = toolbar_layout.button_size;
+    let icon_size = toolbar_layout.icon_size;
 
-    let toolbar = capture_toolbar::bar("pin-toolbar", &palette)
-        .child(capture_toolbar::drag_grip(&palette))
-        .child(
-            el().key("pin-title")
-                .help(i18n::tr(lang, "pin.drag_help"))
-                .grow(1.0)
-                .px(4.0)
-                .child(
-                text(title)
-                    .font(TextStyle::new(11.5, 550.0))
-                    .color(palette.text_secondary),
-            ),
-        )
-        .child(capture_toolbar::action_button(
+    let main_buttons = vec![
+        toolbar_action(
             &palette,
             "pin-save",
             &icons::SAVE,
@@ -1295,9 +1218,11 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             false,
             true,
-            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Save, tx),
-        ))
-        .child(capture_toolbar::action_button(
+            button_size,
+            icon_size,
+            PinCommand::Save,
+        ),
+        toolbar_action(
             &palette,
             "pin-copy",
             &icons::COPY,
@@ -1305,9 +1230,11 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             false,
             true,
-            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Copy, tx),
-        ))
-        .child(capture_toolbar::action_button(
+            button_size,
+            icon_size,
+            PinCommand::Copy,
+        ),
+        toolbar_action(
             &palette,
             "pin-copy-path",
             &icons::FOLDER,
@@ -1315,9 +1242,11 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             false,
             true,
-            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::CopyPath, tx),
-        ))
-        .child(capture_toolbar::action_button(
+            button_size,
+            icon_size,
+            PinCommand::CopyPath,
+        ),
+        toolbar_action(
             &palette,
             "pin-pin",
             &icons::PIN,
@@ -1325,9 +1254,11 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             true,
             false,
             false,
-            |_: &mut Pin, _: &mut Tx| {},
-        ))
-        .child(capture_toolbar::action_button(
+            button_size,
+            icon_size,
+            PinCommand::Unpin,
+        ),
+        toolbar_action(
             &palette,
             "pin-open",
             &icons::WINDOW,
@@ -1335,9 +1266,11 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             false,
             true,
-            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Open, tx),
-        ))
-        .child(capture_toolbar::action_button(
+            button_size,
+            icon_size,
+            PinCommand::Open,
+        ),
+        toolbar_action(
             &palette,
             "pin-remove",
             &icons::TRASH,
@@ -1345,78 +1278,92 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             true,
             true,
-            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Remove, tx),
-        ))
-        .child(el().size(1.0, 16.0).fill(palette.border))
-        .child(capture_toolbar::action_button(
-            &palette,
-            "unpin",
-            &icons::CLOSE,
-            i18n::tr(lang, "pin.unpin"),
-            false,
-            false,
-            true,
-            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Unpin, tx),
-        ));
-
-    let mut controls = row().w_full().h(22.0).gap(4.0).center();
-    controls = controls.child(
-        control(
-            &palette,
-            "pin-opacity",
-            &format!("Opacidad {} %", s.opacity.percent()),
-            false,
-        )
-        .label(format!(
-            "Opacidad {} %. Pulsa para cambiar entre 100, 75, 50 y 25 por ciento.",
-            s.opacity.percent()
-        ))
-        .on_press_tx(|s: &mut Pin, _: &mut Tx| {
-            s.opacity = s.opacity.next();
-            s.touch_content();
-        }),
+            button_size,
+            icon_size,
+            PinCommand::Remove,
+        ),
+    ];
+    let unpin = toolbar_action(
+        &palette,
+        "unpin",
+        &icons::CLOSE,
+        i18n::tr(lang, "pin.unpin"),
+        false,
+        false,
+        true,
+        button_size,
+        icon_size,
+        PinCommand::Unpin,
     );
-    for mode in Zoom::ALL {
-        let selected = s.zoom == mode;
-        controls = controls.child(
-            control(&palette, mode.key(), mode.label(), selected)
-                .grow(1.0)
-                .on_press_tx(move |s: &mut Pin, _: &mut Tx| {
-                    s.zoom = mode;
-                    s.touch_content();
-                }),
-        );
-    }
+
+    let toolbar = if toolbar_layout.show_title {
+        let mut row = row()
+            .key("pin-toolbar")
+            .w_full()
+            .h(toolbar_layout.height())
+            .center()
+            .radius(6.0)
+            .fill(capture_toolbar::toolbar_fill(&palette))
+            .child(capture_toolbar::drag_grip(&palette))
+            .child(
+                el().key("pin-title")
+                    .help(i18n::tr(lang, "pin.drag_help"))
+                    .grow(1.0)
+                    .px(4.0)
+                    .child(
+                        text(title)
+                            .font(TextStyle::new(11.5, 550.0))
+                            .color(palette.text_secondary),
+                    ),
+            );
+        for button in main_buttons {
+            row = row.child(button);
+        }
+        if toolbar_layout.show_separator {
+            row = row.child(el().size(1.0, 16.0).fill(palette.border));
+        }
+        row.child(unpin)
+    } else {
+        let mut buttons = main_buttons;
+        buttons.push(unpin);
+        let mut toolbar = col()
+            .key("pin-toolbar")
+            .w_full()
+            .h(toolbar_layout.height())
+            .gap(0.0)
+            .radius(6.0)
+            .fill(capture_toolbar::toolbar_fill(&palette));
+        let mut rest = buttons.into_iter();
+        loop {
+            let chunk: Vec<El> = rest.by_ref().take(toolbar_layout.columns).collect();
+            if chunk.is_empty() {
+                break;
+            }
+            let mut line = row().w_full().h(toolbar_layout.row_height).center();
+            for button in chunk {
+                line = line.child(button);
+            }
+            toolbar = toolbar.child(line);
+        }
+        toolbar
+    };
 
     let mut panel = col()
         .key("pin-root")
-        .w_full()
-        .h_full()
-        .padding(capture_toolbar::CARD_PADDING_PT)
-        .gap(3.0)
+        .size(layout.width, layout.height)
         .radius(WINDOW_RADIUS)
-        // El relleno de la raíz es la única superficie opaca de una ventana
-        // translúcida: el clip redondeado deja transparentes las esquinas (el
-        // radio solo no basta en todos los caminos de pintado).
         .clip_rounded(WINDOW_RADIUS)
         .fill(capture_toolbar::glass_fill(&palette))
         .gradient(capture_toolbar::glass_sheen(&palette), Color::TRANSPARENT)
         .cursor(rune::Cursor::Grab)
-        .layer_opacity(s.opacity.alpha())
         .on_drag(drag_handler)
-        .child(toolbar)
-        .child(controls);
+        .child(toolbar);
     if let Some(content) = &s.content {
         let viewport = el()
             .key("pin-viewport")
             .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .radius(capture_toolbar::CAPTURE_CARD_RADIUS_PT)
-            .clip_rounded(capture_toolbar::CAPTURE_CARD_RADIUS_PT)
-            .clip_soft(0.0)
-            .fill(capture_toolbar::glass_fill(&palette))
-            .border(0.5, panel_theme::alpha(palette.border, 120));
+            .h(layout.image_height)
+            .fill(capture_toolbar::glass_fill(&palette));
         // `image_for_window` nunca bloquea: si el presupuesto desalojó la
         // preview, pide la re-decodificación al worker y aquí se dibuja un
         // placeholder hasta que llegue (la ventana se repinta al aterrizar).
@@ -1426,8 +1373,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
                     .w_full()
                     .h_full()
                     .pixels_fit(&pixels, SurfaceFit::Fit)
-                    .surface_unscaled(s.zoom.unscaled())
-                    .scale(s.zoom.scale())
                     .label(content.name().to_owned()),
             )
         } else {
@@ -1443,7 +1388,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
     }
     panel
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1847,61 +1791,31 @@ mod tests {
     }
 
     #[test]
-    fn view_renders_opacity_and_zoom_controls_in_headless() {
-        let pin = Pin {
-            content: Some(PinContent::from_pixels(
-                "Controles.png",
-                (4, 3),
-                Pixels::from_rgba(4, 3, vec![16; 4 * 3 * 4]),
-            )),
-            ..Pin::default()
-        };
-        let env = rune::Env {
-            system_dark: true,
-            scale: 1.0,
-        };
+    fn pin_view_has_no_opacity_or_zoom_row() {
+        let pin = sample_pin(pin_window_at(100.0, 100.0));
         let presentation = spec();
-        let mut runtime = rune::Runtime::new(pin, presentation.view, presentation.size, env);
+        let mut runtime = rune::Runtime::new(
+            pin,
+            presentation.view,
+            presentation.size,
+            rune::Env::new(true, 1.0),
+        );
         runtime.frame(0.0);
 
-        for key in [
-            "pin-root",
+        for removed in [
             "pin-opacity",
-            "unpin",
             "pin-zoom-fit",
             "pin-zoom-100",
             "pin-zoom-200",
-            "pin-viewport",
-            "pin-image",
         ] {
-            assert!(runtime.find(key).is_some(), "falta el control {key}");
+            assert!(
+                runtime.find(removed).is_none(),
+                "la fila retirada no puede volver: {removed}"
+            );
         }
-    }
-
-    #[test]
-    fn opacity_is_applied_to_the_root_layer() {
-        let pin = Pin {
-            opacity: Opacity::P50,
-            ..Pin::default()
-        };
-        let env = rune::Env {
-            system_dark: true,
-            scale: 1.0,
-        };
-        let presentation = spec();
-        let mut runtime = rune::Runtime::new(pin, presentation.view, presentation.size, env);
-        runtime.frame(0.0);
-
-        let root = runtime
-            .elements()
-            .into_iter()
-            .find(|element| element.key.as_deref() == Some("pin-root"))
-            .expect("el panel raíz existe");
-        assert!(
-            (root.layer_opacity - 0.5).abs() < 1e-3,
-            "opacidad de capa aplicada: {}",
-            root.layer_opacity
-        );
+        assert!(runtime.find("pin-root").is_some());
+        assert!(runtime.find("pin-toolbar").is_some());
+        assert!(runtime.find("unpin").is_some());
     }
     /// FRAME-ROUND-01: la ventana del pin es translúcida y la raíz es la única
     /// superficie opaca; con radio, las esquinas quedan transparentes en vez
@@ -1932,96 +1846,6 @@ mod tests {
             "el radio de la ventana debe superar el de los controles (5): {}",
             root.radius
         );
-    }
-
-    #[test]
-    fn opacity_clamps_and_snaps_to_steps() {
-        assert_eq!(Opacity::from_percent(0), Opacity::P25);
-        assert_eq!(Opacity::from_percent(255), Opacity::FULL);
-        assert_eq!(Opacity::from_percent(100), Opacity::FULL);
-        assert_eq!(Opacity::from_percent(74), Opacity::P75);
-        assert_eq!(Opacity::from_percent(60), Opacity::P50);
-        assert_eq!(Opacity::from_percent(37), Opacity::P25);
-        for percent in 0..=255u8 {
-            let snapped = Opacity::from_percent(percent);
-            assert!(
-                Opacity::STEPS.contains(&snapped.percent()),
-                "{percent} no se llevó a un paso válido"
-            );
-        }
-    }
-
-    #[test]
-    fn opacity_cycles_through_all_steps_and_wraps() {
-        let mut opacity = Opacity::FULL;
-        let mut seen = Vec::new();
-        for _ in 0..Opacity::STEPS.len() {
-            seen.push(opacity.percent());
-            opacity = opacity.next();
-        }
-        assert_eq!(seen, vec![100, 75, 50, 25]);
-        assert_eq!(opacity, Opacity::FULL, "next() vuelve a 100 %");
-
-        assert_eq!(Opacity::FULL.prev(), Opacity::P25);
-        assert_eq!(Opacity::P25.prev(), Opacity::P50);
-        for step in Opacity::STEPS {
-            let opacity = Opacity::from_percent(step);
-            assert_eq!(opacity.prev().next(), opacity);
-            assert_eq!(opacity.next().prev(), opacity);
-        }
-    }
-
-    #[test]
-    fn opacity_alpha_matches_percent() {
-        assert!((Opacity::FULL.alpha() - 1.0).abs() < 1e-6);
-        assert!((Opacity::P75.alpha() - 0.75).abs() < 1e-6);
-        assert!((Opacity::P50.alpha() - 0.5).abs() < 1e-6);
-        assert!((Opacity::P25.alpha() - 0.25).abs() < 1e-6);
-        assert_eq!(Opacity::P75.label(), "75 %");
-    }
-
-    #[test]
-    fn zoom_cycles_and_never_uses_a_distorting_fit() {
-        let mut zoom = Zoom::Fit;
-        let mut seen = Vec::new();
-        for _ in 0..Zoom::ALL.len() {
-            seen.push(zoom);
-            zoom = zoom.next();
-        }
-        assert_eq!(seen, vec![Zoom::Fit, Zoom::Actual, Zoom::Double]);
-        assert_eq!(zoom, Zoom::Fit, "next() vuelve a Fit");
-
-        assert_eq!(Zoom::Fit.prev(), Zoom::Double);
-        assert_eq!(Zoom::Double.prev(), Zoom::Actual);
-        assert_eq!(Zoom::Actual.prev(), Zoom::Fit);
-        for mode in Zoom::ALL {
-            assert_eq!(mode.next().prev(), mode);
-            // El zoom nunca deforma: o encaja con Fit o usa escala uniforme sin recorte.
-            assert!(
-                !mode.unscaled() || mode.scale() >= 1.0,
-                "{mode:?} debe escalar de forma uniforme"
-            );
-        }
-        assert_eq!(
-            Zoom::ALL.map(|mode| mode.scale()),
-            [1.0, 1.0, 2.0],
-            "Fit y 100 % no escalan el elemento; 200 % duplica"
-        );
-        assert_eq!(
-            Zoom::ALL.map(|mode| mode.unscaled()),
-            [false, true, true],
-            "sólo Ajustar deja que Fit dimensione la imagen"
-        );
-        assert_eq!(
-            Zoom::ALL.map(|mode| mode.label()),
-            ["Ajustar", "100 %", "200 %"]
-        );
-        assert_eq!(
-            Zoom::ALL.map(|mode| mode.key()),
-            ["pin-zoom-fit", "pin-zoom-100", "pin-zoom-200"]
-        );
-        assert_ne!(Zoom::Fit.key(), Zoom::Actual.key());
-        assert_ne!(Zoom::Actual.key(), Zoom::Double.key());
     }
 
     #[test]
@@ -2077,7 +1901,7 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_shortcuts_update_state_without_a_desktop() {
+    fn keyboard_shortcuts_keep_arrows_and_escape_after_zoom_row_removal() {
         let mut pin = Pin::default();
 
         let press = |pin: &mut Pin, key: Key, mods: Mods| {
@@ -2085,21 +1909,13 @@ mod tests {
             handle_key(pin, &KeyEvent { key, mods }, &mut tx)
         };
 
-        assert!(press(&mut pin, Key::Text("o".into()), Mods::default()));
-        assert_eq!(pin.opacity, Opacity::P75);
-        assert!(press(&mut pin, Key::Text("O".into()), Mods::default()));
-        assert_eq!(pin.opacity, Opacity::P50);
-
-        assert!(press(&mut pin, Key::Text("2".into()), Mods::default()));
-        assert_eq!(pin.zoom, Zoom::Double);
-        assert!(press(&mut pin, Key::Text("-".into()), Mods::default()));
-        assert_eq!(pin.zoom, Zoom::Actual);
-        assert!(press(&mut pin, Key::Text("+".into()), Mods::default()));
-        assert_eq!(pin.zoom, Zoom::Double);
-        assert!(press(&mut pin, Key::Text("1".into()), Mods::default()));
-        assert_eq!(pin.zoom, Zoom::Actual);
-        assert!(press(&mut pin, Key::Text("f".into()), Mods::default()));
-        assert_eq!(pin.zoom, Zoom::Fit);
+        // Las teclas de opacidad/zoom ya no forman parte del pin.
+        for removed in ["o", "O", "+", "-", "f", "1", "2"] {
+            assert!(
+                !press(&mut pin, Key::Text(removed.into()), Mods::default()),
+                "la tecla retirada {removed} no debe consumirse"
+            );
+        }
 
         // Flechas: se consumen y no rompen sin ventana enlazada.
         assert!(press(&mut pin, Key::Left, Mods::default()));
@@ -2111,7 +1927,6 @@ mod tests {
                 ..Mods::default()
             }
         ));
-        assert_eq!(pin.zoom, Zoom::Fit, "las flechas no tocan el zoom");
 
         assert!(press(&mut pin, Key::Escape, Mods::default()));
         assert!(!press(&mut pin, Key::Text("z".into()), Mods::default()));
@@ -2134,16 +1949,11 @@ mod tests {
     }
 
     #[test]
-    fn pins_keep_independent_view_state() {
+    fn pins_keep_independent_state_without_zoom_or_opacity_fields() {
         let first = Pin::default();
         let second = Pin::default();
-        assert_eq!(first.opacity, second.opacity);
-        let mut first = first;
-        first.opacity = Opacity::P25;
-        first.zoom = Zoom::Double;
-        assert_eq!(second.opacity, Opacity::FULL);
-        assert_eq!(second.zoom, Zoom::Fit);
         assert!(!first.window.is_attached() && !second.window.is_attached());
+        assert!(first.on_action.is_none() && second.on_action.is_none());
     }
 
     fn sample_pin(window: PinWindow) -> Pin {
@@ -2191,14 +2001,16 @@ mod tests {
             "pin-open",
             "pin-remove",
             "unpin",
-            "pin-opacity",
-            "pin-zoom-fit",
-            "pin-zoom-100",
-            "pin-zoom-200",
             "pin-viewport",
             "pin-image",
         ] {
             assert!(runtime.find(key).is_some(), "falta el control {key}");
+        }
+        for removed in ["pin-opacity", "pin-zoom-fit", "pin-zoom-100", "pin-zoom-200"] {
+            assert!(
+                runtime.find(removed).is_none(),
+                "la fila retirada no debe existir: {removed}"
+            );
         }
 
         for key in [
@@ -2345,5 +2157,161 @@ mod tests {
         }
         assert!(!pin.window.move_to(f32::NAN, 0.0));
         assert_eq!(pin.window.position(), Some((100.0, 124.0)));
+    }
+
+    fn pin_with_size(width: u32, height: u32, scale: f32) -> (Pin, PinCardLayout) {
+        let layout = pin_card_layout(Some((width, height)), scale);
+        let window = PinWindow::with_geometry(PinGeometry {
+            x: 50.0,
+            y: 50.0,
+            width: layout.width,
+            height: layout.height,
+        });
+        let pin = Pin::with_window(
+            PinContent::from_pixels(
+                "Estrecha.png",
+                (width, height),
+                Pixels::from_rgba(width, height, vec![32; (width * height * 4) as usize]),
+            ),
+            window,
+        );
+        (pin, layout)
+    }
+
+    fn rect_of(runtime: &rune::Runtime<Pin>, key: &str) -> [f32; 4] {
+        runtime
+            .elements()
+            .into_iter()
+            .find(|element| element.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("falta el elemento {key}"))
+            .rect
+    }
+
+    #[test]
+    fn narrow_capture_card_matches_image_width_without_side_bands_or_padding() {
+        for scale in [1.0_f32, 1.25, 2.0] {
+            let (pin, layout) = pin_with_size(196, 158, scale);
+            assert_eq!(layout.width, layout.image_width);
+            assert!(
+                (layout.width - 196.0 / scale).abs() < 0.01,
+                "el ancho lógico sigue al de la captura: {} vs {}",
+                layout.width,
+                196.0 / scale
+            );
+            assert_eq!(layout.height, layout.image_height + layout.toolbar.height());
+            let presentation = spec();
+            let mut runtime = rune::Runtime::new(
+                pin,
+                presentation.view,
+                (layout.width, layout.height),
+                rune::Env::new(true, scale),
+            );
+            runtime.frame(0.0);
+
+            let root = rect_of(&runtime, "pin-root");
+            let viewport = rect_of(&runtime, "pin-viewport");
+            let image = rect_of(&runtime, "pin-image");
+            assert!(
+                (root[2] - layout.width).abs() < 0.5 && (root[3] - layout.height).abs() < 0.5,
+                "la tarjeta mide lo calculado: {root:?}"
+            );
+            for (name, rect) in [("viewport", viewport), ("imagen", image)] {
+                assert!(
+                    (rect[0] - root[0]).abs() < 0.5,
+                    "{name} no tiene margen izquierdo: {rect:?} vs {root:?}"
+                );
+                assert!(
+                    (rect[2] - root[2]).abs() < 0.5,
+                    "{name} ocupa todo el ancho de la tarjeta: {rect:?} vs {root:?}"
+                );
+            }
+            assert!(
+                (viewport[3] - layout.image_height).abs() < 0.5
+                    && (image[3] - layout.image_height).abs() < 0.5,
+                "la imagen no deja banda inferior: {viewport:?} {image:?}"
+            );
+            assert!(
+                (viewport[1] - (root[1] + layout.toolbar.height())).abs() < 0.5,
+                "la imagen empieza justo bajo la barra"
+            );
+
+            for key in [
+                "pin-save",
+                "pin-copy",
+                "pin-copy-path",
+                "pin-pin",
+                "pin-open",
+                "pin-remove",
+                "unpin",
+            ] {
+                let button = rect_of(&runtime, key);
+                assert!(
+                    button[0] >= root[0] - 0.5
+                        && button[0] + button[2] <= root[0] + root[2] + 0.5,
+                    "{key} se sale del ancho de la tarjeta: {button:?} vs {root:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn toolbar_wraps_all_actions_inside_very_narrow_cards() {
+        let (pin, layout) = pin_with_size(60, 40, 1.0);
+        assert_eq!(layout.width, 60.0);
+        assert!(layout.toolbar.rows >= 2, "la barra estrecha envuelve filas");
+        assert_eq!(layout.toolbar.columns, 2);
+        assert_eq!(layout.toolbar.rows, 4);
+        let presentation = spec();
+        let mut runtime = rune::Runtime::new(
+            pin,
+            presentation.view,
+            (layout.width, layout.height),
+            rune::Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let root = rect_of(&runtime, "pin-root");
+        assert!((root[2] - 60.0).abs() < 0.5);
+        for key in [
+            "pin-save",
+            "pin-copy",
+            "pin-copy-path",
+            "pin-pin",
+            "pin-open",
+            "pin-remove",
+            "unpin",
+        ] {
+            let button = rect_of(&runtime, key);
+            assert!(
+                button[0] >= root[0] - 0.5
+                    && button[0] + button[2] <= root[0] + root[2] + 0.5,
+                "{key} queda dentro de la tarjeta estrecha: {button:?} vs {root:?}"
+            );
+        }
+        assert!(runtime.find("pin-title").is_none());
+    }
+
+    #[test]
+    fn large_and_wide_captures_fit_within_maximum_keeping_aspect() {
+        let layout = pin_card_layout(Some((1920, 1080)), 1.0);
+        assert!(layout.width <= MAX_CARD_WIDTH_PT + 0.01);
+        assert!(layout.image_height <= MAX_IMAGE_HEIGHT_PT + 0.01);
+        assert!((layout.width / layout.image_height - 1920.0 / 1080.0).abs() < 0.01);
+        assert!(layout.toolbar.show_title);
+        assert_eq!(layout.toolbar.columns, PIN_TOOLBAR_ACTIONS);
+        assert_eq!(layout.toolbar.rows, 1);
+
+        let narrow = pin_toolbar_layout(196.0);
+        assert_eq!(narrow.button_size, 28.0);
+        assert_eq!(narrow.columns, 7);
+        assert_eq!(narrow.rows, 1);
+        assert_eq!(narrow.icon_size, 16.0);
+        assert!(!narrow.show_title);
+        assert!(!narrow.show_separator);
+
+        let tiny = pin_toolbar_layout(10.0);
+        assert_eq!(tiny.button_size, 10.0);
+        assert_eq!(tiny.columns, 1);
+        assert_eq!(tiny.rows, 7);
+        assert!(tiny.icon_size <= tiny.button_size);
     }
 }

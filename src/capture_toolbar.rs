@@ -9,19 +9,13 @@ use crate::{
     icons,
     panel_theme::{Palette, alpha, mix},
 };
-use rune::{Color, Cursor, El, Icon, Tx, el, icon, row};
+use rune::{Color, Cursor, El, Icon, Tx, el, icon};
 
 /// Alto de la barra de acciones, en puntos.
 pub const BAR_HEIGHT: f32 = 30.0;
 
 /// Lado de cada botón de icono de la barra, en puntos.
 pub const BUTTON_SIZE: f32 = 28.0;
-
-/// Radio de las esquinas de la tarjeta de captura, en puntos.
-pub const CAPTURE_CARD_RADIUS_PT: f32 = 8.0;
-
-/// Aire interior de la tarjeta alrededor de la captura, en puntos.
-pub const CARD_PADDING_PT: f32 = 3.0;
 
 /// Relleno de vidrio de una tarjeta de captura: translúcido y claro. En oscuro
 /// es un humo claro sobre el escritorio; en claro, un blanco cálido.
@@ -44,24 +38,12 @@ pub fn glass_sheen(p: &Palette) -> Color {
     alpha(Color::WHITE, if p.dark { 26 } else { 60 })
 }
 
-/// Barra superior de acciones: fila de la misma altura y radio que la barra
-/// de la interfaz de captura.
-pub fn bar(key: impl Into<String>, p: &Palette) -> El {
-    row()
-        .key(key)
-        .w_full()
-        .h(BAR_HEIGHT)
-        .center()
-        .radius(6.0)
-        .fill(toolbar_fill(p))
-}
-
-/// Botón de icono de la barra de captura.
-///
-/// `active` resalta el estado seleccionado (por ejemplo el pin cuando ya está
-/// fijado); `danger` pinta la papelera con el color de peligro; `enabled`
-/// permite mostrarlo deshabilitado sin perder el estilo.
-pub fn action_button<S: 'static>(
+/// Botón de icono de la barra de captura, con lado de botón y de icono
+/// variables para que la barra de una captura estrecha quepa sin ensanchar la
+/// tarjeta. `active` resalta el estado seleccionado (por ejemplo el pin cuando
+/// ya está fijado); `danger` pinta la papelera con el color de peligro;
+/// `enabled` permite mostrarlo deshabilitado sin perder el estilo.
+pub fn action_button_sized<S: 'static>(
     p: &Palette,
     key: impl Into<String>,
     glyph: &'static Icon,
@@ -69,15 +51,23 @@ pub fn action_button<S: 'static>(
     active: bool,
     danger: bool,
     enabled: bool,
+    size: f32,
+    icon_size: f32,
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
+    let size = if size.is_finite() { size.max(1.0) } else { BUTTON_SIZE };
+    let icon_size = if icon_size.is_finite() {
+        icon_size.max(4.0)
+    } else {
+        16.0
+    };
     let mut button = el()
         .key(key)
         .role("button")
         .label(label)
         .help(label)
         .focusable(enabled)
-        .size(BUTTON_SIZE, BUTTON_SIZE)
+        .size(size, size)
         .radius(5.0)
         .center()
         .disabled(!enabled);
@@ -99,7 +89,7 @@ pub fn action_button<S: 'static>(
     } else {
         p.text_tertiary
     };
-    button.child(icon(glyph, 16.0).color(ink))
+    button.child(icon(glyph, icon_size).color(ink))
 }
 
 /// Icono de arrastre de la barra (mismo catálogo que el panel).
