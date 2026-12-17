@@ -4,12 +4,12 @@
 use super::*;
 use std::io::Write;
 
-struct Reply(mpsc::SyncSender<bool>);
+struct Reply(mpsc::SyncSender<(bool, bool)>);
 
 #[zbus::interface(name = "com.capturador.ScrollFocus")]
 impl Reply {
-    fn focused(&self, ok: bool) {
-        let _ = self.0.try_send(ok);
+    fn focused(&self, ok: bool, excluded: bool) {
+        let _ = self.0.try_send((ok, excluded));
     }
 }
 
@@ -24,9 +24,9 @@ fn center(c: Crop, (x, y, w, h): (i32, i32, i32, i32)) -> (i64, i64) {
     )
 }
 
-pub(super) fn activate(crop: Crop, monitor: Option<(i32, i32, i32, i32)>) -> Result<()> {
+pub(super) fn activate(crop: Crop, monitor: Option<(i32, i32, i32, i32)>) -> Result<bool> {
     let Some(bounds) = monitor.filter(|_| crate::platform::is_kde_session()) else {
-        return Ok(());
+        return Ok(false);
     };
     let (x, y) = center(crop, bounds);
     let (tx, rx) = mpsc::sync_channel(1);
@@ -47,15 +47,22 @@ pub(super) fn activate(crop: Crop, monitor: Option<(i32, i32, i32, i32)>) -> Res
                     .unwrap_or_else(std::env::temp_dir),
             )?;
         let pid = std::process::id();
+        let (_, _, width, height) = bounds;
         writeln!(
             file,
             r#"
 const windows = workspace.windowAt({{x: {x}, y: {y}}}, -1);
+// En Plasma 6.8 la superficie layer-shell también es normalWindow.
+const selector = windows.find(w => w.pid === {pid} &&
+    Math.abs(w.frameGeometry.width - {width}) <= 1 &&
+    Math.abs(w.frameGeometry.height - {height}) <= 1);
+if (selector && typeof selector.excludeFromCapture === "boolean")
+    selector.excludeFromCapture = true;
 const target = windows.find(w => w.pid !== {pid} && (w.normalWindow || w.dialog));
 if (target && target.wantsInput && workspace.activeWindow !== target)
     workspace.activeWindow = target;
 callDBus("{destination}", "/ScrollFocus", "com.capturador.ScrollFocus", "Focused",
-         !!target && workspace.activeWindow === target);
+         !!target && workspace.activeWindow === target, !!selector && selector.excludeFromCapture === true);
 "#
         )?;
         let name = file
@@ -82,11 +89,12 @@ callDBus("{destination}", "/ScrollFocus", "com.capturador.ScrollFocus", "Focused
         drop(manager);
         Ok::<_, anyhow::Error>(bus)
     })?;
-    ensure!(
-        matches!(rx.recv_timeout(Duration::from_millis(350)), Ok(true)),
-        "No se pudo enfocar la ventana seleccionada / Could not focus the selected window"
-    );
-    Ok(())
+    match rx.recv_timeout(Duration::from_millis(350)) {
+        Ok((true, excluded)) => Ok(excluded),
+        _ => bail!(
+            "No se pudo enfocar la ventana seleccionada / Could not focus the selected window"
+        ),
+    }
 }
 
 #[cfg(test)]

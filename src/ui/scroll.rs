@@ -29,8 +29,8 @@ enum Command {
     Resize(Crop),
     Start(Crop),
     Live(Crop),
-    Advance,
-    Edge(bool),
+    Advance(Direction),
+    Edge(Option<Direction>),
     Unavailable,
     Finish,
     Cancel,
@@ -49,26 +49,34 @@ const GAP: f32 = 4.;
 const HOLD: Duration = Duration::from_millis(320);
 const STEP: Duration = Duration::from_millis(160);
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Direction {
+    Up,
+    Down,
+}
+
 #[derive(Default)]
 struct Extension {
     live: bool,
+    tinted: bool,
     edge: Option<Instant>,
-    repeating: bool,
+    zone: Option<Direction>,
     wheel: f32,
     anchor_y: Option<i32>,
     bottom_margin: i32,
 }
 
 impl Extension {
-    fn drag(&mut self, crop: Crop, at_edge: bool, send: &Sender<Command>) {
-        let active = at_edge && crop.width > 0 && crop.height > 0;
+    fn drag(&mut self, crop: Crop, zone: Option<Direction>, send: &Sender<Command>) {
+        let zone = zone.filter(|_| crop.width > 0 && crop.height > 0);
+        if zone == self.zone {
+            return;
+        }
+        self.zone = zone;
         if self.live {
-            if self.repeating != active {
-                self.repeating = active;
-                let _ = send.send(Command::Edge(active));
-            }
-        } else if active != self.edge.is_some() {
-            self.edge = active.then(|| Instant::now() + HOLD);
+            let _ = send.send(Command::Edge(zone));
+        } else {
+            self.edge = zone.map(|_| Instant::now() + HOLD);
             let _ = send.send(Command::Arm(self.edge));
         }
     }
@@ -76,17 +84,18 @@ impl Extension {
     fn fire(&mut self, deadline: Instant, crop: Crop, send: &Sender<Command>) {
         if self.edge == Some(deadline) && !self.live {
             self.begin(crop, send);
-            self.drag(crop, true, send);
+            let _ = send.send(Command::Edge(self.zone));
         }
     }
 
-    // Si el puntero toca el final del monitor, reservar espacio para
-    // las dos líneas. La captura fija conserva la selección exacta.
+    // Reservar sitio para ambas líneas al tocar los límites del monitor.
     fn viewport(&self, mut crop: Crop) -> Crop {
         if self.live {
-            crop.height = crop
-                .height
-                .min((crop.frame.1 - self.bottom_margin - crop.top).max(1));
+            let bottom = (crop.top + crop.height)
+                .min(crop.frame.1 - self.bottom_margin)
+                .max(crop.top + 1);
+            crop.top = crop.top.max(self.bottom_margin).min(bottom - 1);
+            crop.height = bottom - crop.top;
         }
         crop
     }
@@ -100,8 +109,7 @@ impl Extension {
     }
 
     fn turn(&mut self, e: rune::WheelEvent, crop: Crop, send: &Sender<Command>) {
-        // Un giro físico tras otra secuencia puede llegar marcado como inercia.
-        if e.dy >= 0.
+        if e.dy == 0.
             || (e.momentum && e.ticks.is_none())
             || e.mods.ctrl
             || e.mods.shift
@@ -110,24 +118,37 @@ impl Extension {
         {
             return;
         }
-        self.wheel += e
+        let amount = e
             .ticks
             .map(f32::abs)
-            .unwrap_or_else(|| if e.precise { -e.dy / 40. } else { 1. });
-        if self.wheel >= 1. {
-            let edge = self.edge.is_some();
+            .unwrap_or_else(|| if e.precise { e.dy.abs() / 40. } else { 1. });
+        if self.wheel.signum() != e.dy.signum() {
+            self.wheel = 0.;
+        }
+        self.wheel += amount.copysign(e.dy);
+        if self.wheel.abs() >= 1. {
+            let dir = if e.dy > 0. {
+                Direction::Up
+            } else {
+                Direction::Down
+            };
+            let starting = !self.live;
             self.begin(crop, send);
-            if edge {
-                self.drag(crop, true, send);
+            // La rueda en sentido contrario tiene prioridad hasta salir del borde.
+            if let Some(zone) = self.zone {
+                if zone != dir {
+                    let _ = send.send(Command::Edge(None));
+                } else if starting {
+                    let _ = send.send(Command::Edge(Some(zone)));
+                }
             }
-            for _ in 0..(self.wheel as u8).min(4) {
-                let _ = send.send(Command::Advance);
+            for _ in 0..(self.wheel.abs() as u8).min(4) {
+                let _ = send.send(Command::Advance(dir));
             }
         }
         self.wheel = self.wheel.fract();
     }
 }
-
 struct OverlayState {
     windows: Vec<kwin::Window>,
     preview: Option<Pixels>,
@@ -204,6 +225,16 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                         },
                     ),
             );
+        let outline = if s.extension.tinted {
+            outline.child(
+                el().key("live-tint")
+                    .absolute(GAP, GAP)
+                    .size(crop.width as f32 * scale, crop.height as f32 * scale)
+                    .fill(accent.alpha(0.18)),
+            )
+        } else {
+            outline
+        };
         let selector = el()
             .key("preview")
             .size(fw * scale, fh * scale)
@@ -228,7 +259,14 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                 let y = (d.y / d.h * s.crop.frame.1 as f32).round() as i32;
                 let edge = d.h - d.y <= edge_zone(d.h)
                     || s.windows.iter().any(|win| win.at_bottom(s.crop, y));
-                s.extension.drag(s.crop, edge, &s.send);
+                let zone = if d.y <= edge_zone(d.h) {
+                    Some(Direction::Up)
+                } else if edge {
+                    Some(Direction::Down)
+                } else {
+                    None
+                };
+                s.extension.drag(s.crop, zone, &s.send);
             })
             .on_wheel(|s: &mut OverlayState, e, _| {
                 if s.crop.width > 0 && s.crop.height > 0 {
@@ -273,8 +311,16 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                     || s.windows
                         .iter()
                         .any(|win| win.at_bottom(next, next.top + next.height));
-                s.extension
-                    .drag(next, at_edge && next.top >= anchor, &s.send);
+                let zone = if next.top < anchor
+                    && next.top as f32 * scale <= edge_zone(next.frame.1 as f32 * scale)
+                {
+                    Some(Direction::Up)
+                } else if at_edge && next.top >= anchor {
+                    Some(Direction::Down)
+                } else {
+                    None
+                };
+                s.extension.drag(next, zone, &s.send);
             }
         },
     )
@@ -490,32 +536,51 @@ fn period(idle: Duration, fast: bool) -> Duration {
 // aunque Rune no reciba más eventos mientras el ratón está quieto.
 #[derive(Default)]
 struct Motion {
-    wheel: u8,
-    edge: bool,
+    wheel: Option<(Direction, u8)>,
+    edge: Option<Direction>,
+    resume_before: Option<Instant>,
 }
+
+impl Motion {
+    fn next(&self) -> Option<Direction> {
+        self.wheel.map(|(dir, _)| dir).or(self.edge)
+    }
+    fn advance(&mut self, dir: Direction) {
+        self.resume_before = None;
+        let count = match self.wheel {
+            Some((old, n)) if old == dir => (n + 1).min(4),
+            _ => 1,
+        };
+        self.wheel = Some((dir, count));
+    }
+    fn sent(&mut self) {
+        self.wheel = self
+            .wheel
+            .and_then(|(dir, n)| (n > 1).then_some((dir, n - 1)));
+    }
+}
+
 fn extend(
     frames: &mut Frames,
     stitch: &mut Live,
     rx: &mpsc::Receiver<Command>,
-    mut scroll: impl FnMut() -> Result<()>,
+    mut scroll: impl FnMut(Direction) -> Result<()>,
 ) -> Result<bool> {
-    const STALL_STEPS: u32 = 8;
     let started = Instant::now();
     let mut next = started;
     let mut pending = Motion::default();
     // En KWin la confirmación de presentación de Rune puede quedar pendiente
     // incluso con el marco ya visible en PipeWire. Drenar la transición sin
-    // bloquear el primer impulso ni enviarlo si el usuario ya soltó el botón.
+    // enviar impulsos si el usuario ya soltó el botón.
     for _ in 0..4 {
         frames.poll_for(Duration::from_millis(16), |_, _, _| Ok(()))?;
     }
-    let mut sent = false;
-    let mut height = stitch.height();
+    let mut sent = None;
+    let mut position = stitch.position();
     let mut stalled = 0;
     loop {
         if let Some(finish) = live_commands(rx, &mut pending, &mut stitch.crop) {
             if finish {
-                // Recoger el último repintado sin generar más entradas.
                 let end = Instant::now() + Duration::from_millis(250);
                 while Instant::now() < end {
                     frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
@@ -527,47 +592,73 @@ fn extend(
             started.elapsed() < Duration::from_secs(180),
             "Scroll: timeout"
         );
-        if (pending.edge || pending.wheel > 0) && Instant::now() >= next {
-            // Un repintado intermedio de Chrome puede perder el solape.
-            // Seguir leyendo hasta recuperar contenido antes de avanzar.
-            if stitch.unmatched && next.elapsed() < Duration::from_millis(450) {
+        // Si un repintado largo ocultó las filas comunes, conservar el
+        // gesto sin enviar teclas hasta verificar que llegó el avance.
+        if let Some(deadline) = pending.resume_before {
+            if Instant::now() >= deadline {
+                pending = Motion::default();
+            } else if position != stitch.position() {
+                pending.resume_before = None;
+            } else {
                 frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
                 continue;
             }
-            if sent {
-                if stitch.height() == height {
-                    stalled += 1;
-                } else {
-                    stalled = 0;
-                }
+        }
+        if let Some(dir) = pending.next()
+            && Instant::now() >= next
+        {
+            let progressing = position != stitch.position();
+            let same = sent == Some(dir);
+            // Si ya avanzó, un repintado local posterior no frena el gesto.
+            // Para una muestra sin correspondencia esperar y reintentar con
+            // límite: nunca dar por buenas filas que no se han reconocido.
+            if same
+                && !progressing
+                && stitch.unmatched
+                && next.elapsed() < Duration::from_millis(300)
+            {
+                frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
+                continue;
             }
-            if stalled >= STALL_STEPS || stitch.unmatched {
+            if !same || progressing {
+                stalled = 0;
+            } else {
+                stalled += 1;
+            }
+            let limit = if stitch.unmatched {
+                (stitch.crop.height / 100).clamp(1, 3)
+            } else {
+                8
+            };
+            if stalled >= limit {
                 #[cfg(debug_assertions)]
                 eprintln!(
-                    "scroll: detenido; sin avance={stalled}, sin solape={}, altura={}",
+                    "scroll: pausa; dirección={dir:?}, sin avance={stalled}, sin solape={}, altura={}",
                     stitch.unmatched,
                     stitch.height()
                 );
-                pending.edge = false;
-                pending.wheel = 0;
-                stalled = 0;
-                sent = false;
+                if stitch.unmatched && pending.edge.is_some() {
+                    pending.wheel = None;
+                    pending.resume_before = Some(Instant::now() + Duration::from_secs(2));
+                } else {
+                    pending = Motion::default();
+                }
+                sent = None;
                 continue;
             }
-            height = stitch.height();
-            scroll()?;
+            position = stitch.position();
+            scroll(dir)?;
             #[cfg(debug_assertions)]
-            if !sent {
-                eprintln!("scroll: inicio; borde={}", pending.edge);
+            if !same {
+                eprintln!("scroll: inicio {dir:?}; borde={:?}", pending.edge);
             }
-            sent = true;
-            pending.wheel = pending.wheel.saturating_sub(1);
+            sent = Some(dir);
+            pending.sent();
             next = Instant::now() + STEP;
         }
         frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
     }
 }
-
 fn live_commands(
     rx: &mpsc::Receiver<Command>,
     pending: &mut Motion,
@@ -575,12 +666,15 @@ fn live_commands(
 ) -> Option<bool> {
     loop {
         match rx.try_recv() {
-            Ok(Command::Advance) => pending.wheel = (pending.wheel + 1).min(4),
+            Ok(Command::Advance(dir)) => pending.advance(dir),
             Ok(Command::Resize(next)) => {
                 crop.left = next.left;
                 crop.width = next.width;
             }
-            Ok(Command::Edge(active)) => pending.edge = active,
+            Ok(Command::Edge(active)) => {
+                pending.edge = active;
+                pending.resume_before = None;
+            }
             Ok(Command::Finish) => return Some(true),
             Err(TryRecvError::Empty) => return None,
             _ => return Some(false),
@@ -771,8 +865,15 @@ fn overlay_session(
             .with_rgba(|_, _, bytes| Live::new(crop, bytes))
             .context("Missing preview")??;
         drop(first);
-        focus::activate(crop, monitor)?;
-        if !extend(frames, &mut stitch, &rx, || remote.scroll_down())? {
+        let excluded = focus::activate(crop, monitor)?;
+        if excluded {
+            overlay.update(|s, _| s.extension.tinted = true);
+        }
+        #[cfg(debug_assertions)]
+        eprintln!("scroll: selector excluido={excluded}");
+        if !extend(frames, &mut stitch, &rx, |dir| {
+            remote.scroll(dir == Direction::Up)
+        })? {
             return Ok(None);
         }
         Ok(Some(stitch.finish()))
@@ -897,8 +998,14 @@ mod tests {
         rt.wheel_event(wheel(-40.));
         rt.frame(0.02);
         assert!(matches!(rx.try_recv(), Ok(Command::Live(c)) if c.width>0 && c.height>0));
-        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
-        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Command::Advance(Direction::Down))
+        ));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Command::Advance(Direction::Down))
+        ));
         let original = rt.state.crop;
         rt.pointer_move(x - 70., y - 50.);
         rt.frame(0.02);
@@ -919,6 +1026,62 @@ mod tests {
         );
     }
 
+    #[test]
+    fn top_edge_tint_and_wheel_reversal() {
+        let (send, rx) = mpsc::channel();
+        let state = OverlayState {
+            windows: Vec::new(),
+            preview: Some(Pixels::from_rgba(320, 200, vec![255; 320 * 200 * 4])),
+            crop: Crop {
+                frame: (320, 200),
+                ..Default::default()
+            },
+            extension: Extension::default(),
+            send,
+        };
+        let mut rt =
+            rune::Runtime::new(state, overlay_view, (320., 200.), rune::Env::new(false, 1.));
+        rt.frame(0.);
+        rt.pointer_down(30., 170.);
+        rt.pointer_move(250., 1.);
+        rt.frame(0.01);
+        let Command::Arm(Some(deadline)) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        rt.update(move |s, _| s.extension.fire(deadline, s.crop, &s.send));
+        rt.frame(0.01);
+        assert!(matches!(rx.try_recv(),Ok(Command::Live(c)) if c.top==4));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Command::Edge(Some(Direction::Up)))
+        ));
+        assert!(rt.find("live-tint").is_none());
+        rt.update(|s, _| s.extension.tinted = true);
+        rt.frame(0.01);
+        for key in ["live-outline", "live-inner", "live-tint"] {
+            assert!(rt.find(key).is_some());
+        }
+        let mut wheel = |dy: f32| {
+            rt.wheel_event(
+                rune::WheelEvent::new(0., dy)
+                    .at(160., 100.)
+                    .ticks(Some(dy.signum()))
+                    .phase(rune::GesturePhase::Began),
+            );
+            rt.frame(0.02);
+        };
+        wheel(40.);
+        wheel(-40.);
+        assert!(matches!(rx.try_recv(), Ok(Command::Advance(Direction::Up))));
+        assert!(matches!(rx.try_recv(), Ok(Command::Edge(None))));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Command::Advance(Direction::Down))
+        ));
+        rt.pointer_up(250., 1.);
+        rt.frame(0.01);
+        assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
+    }
     #[test]
     fn bottom_edge_starts_once_and_stops_when_pointer_leaves_zone() {
         let (send, rx) = mpsc::channel();
@@ -943,11 +1106,14 @@ mod tests {
         rt.update(move |s, _| s.extension.fire(deadline, s.crop, &s.send));
         rt.frame(0.01);
         assert!(matches!(rx.try_recv(), Ok(Command::Live(c)) if c.top+c.height==196));
-        assert!(matches!(rx.try_recv(), Ok(Command::Edge(true))));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Command::Edge(Some(Direction::Down)))
+        ));
         assert!(rt.find("live-inner").is_some());
         rt.pointer_move(260., 120.);
         rt.frame(0.01);
-        assert!(matches!(rx.try_recv(), Ok(Command::Edge(false))));
+        assert!(matches!(rx.try_recv(), Ok(Command::Edge(None))));
         assert!(rx.try_recv().is_err());
         rt.pointer_up(260., 120.);
         rt.frame(0.01);
@@ -969,11 +1135,11 @@ mod tests {
             height: 150,
         };
         let (send, rx) = mpsc::channel();
-        ext.drag(bottom, true, &send);
+        ext.drag(bottom, Some(Direction::Down), &send);
         let Command::Arm(Some(deadline)) = rx.try_recv().unwrap() else {
             panic!()
         };
-        ext.drag(bottom, false, &send);
+        ext.drag(bottom, None, &send);
         assert!(matches!(rx.try_recv(), Ok(Command::Arm(None))));
         ext.fire(deadline, bottom, &send);
         assert!(rx.try_recv().is_err());
@@ -1082,7 +1248,7 @@ mod tests {
         frames.first(|| false).unwrap().unwrap();
         let (send, rx) = mpsc::channel();
         // Un solo evento del borde; el ratón permanece inmóvil.
-        send.send(Command::Edge(true)).unwrap();
+        send.send(Command::Edge(Some(Direction::Down))).unwrap();
         let guard = send.clone();
         let (stop, timeout) = mpsc::channel::<()>();
         let watchdog = std::thread::spawn(move || {
@@ -1094,14 +1260,15 @@ mod tests {
         let mut delayed = None;
         let start = Instant::now();
         assert!(
-            extend(&mut frames, &mut stitch, &rx, || {
+            extend(&mut frames, &mut stitch, &rx, |dir| {
+                assert_eq!(dir, Direction::Down);
                 ticks += 1;
                 if ticks == 1 {
                     // Repintado ajeno al contenido al vencer el primer intervalo.
                     writer.write_all(&frame(120))?;
                     let mut paint = writer.try_clone()?;
                     delayed = Some(std::thread::spawn(move || {
-                        std::thread::sleep(STEP + Duration::from_millis(75));
+                        std::thread::sleep(STEP + Duration::from_millis(500));
                         paint.write_all(&frame(20)).unwrap();
                     }));
                 } else {
@@ -1109,7 +1276,7 @@ mod tests {
                     writer.write_all(&frame(20 * ticks))?;
                 }
                 if ticks == 4 {
-                    send.send(Command::Advance).unwrap();
+                    send.send(Command::Advance(Direction::Down)).unwrap();
                     send.send(Command::Finish).unwrap();
                 }
                 Ok(())

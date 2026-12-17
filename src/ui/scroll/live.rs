@@ -5,7 +5,9 @@ use crate::platform::capture::stitching::DEFAULT_MAX_STITCH_BYTES;
 
 pub(super) struct Live {
     pub crop: Crop,
-    rows: Vec<u8>,
+    rows: std::collections::VecDeque<u8>,
+    position: i64,
+    offset: usize,
     last: Vec<u8>,
     previous: Crop,
     pub unmatched: bool,
@@ -15,14 +17,16 @@ impl Live {
     pub fn new(crop: Crop, bytes: &[u8]) -> Result<Self> {
         let mut this = Self {
             crop,
-            rows: Vec::new(),
+            rows: Default::default(),
+            position: 0,
+            offset: 0,
             last: Vec::new(),
             previous: crop,
             unmatched: false,
         };
         let strip = this.strip(crop.frame.0, crop.frame.1, bytes)?;
         ensure!(strip.len() <= DEFAULT_MAX_STITCH_BYTES, "Scroll: 256 MiB");
-        this.rows.extend_from_slice(strip);
+        this.rows.extend(strip);
         this.last.extend_from_slice(strip);
         Ok(this)
     }
@@ -67,29 +71,50 @@ impl Live {
             ..c
         };
         let track = if common.width >= 16 { common } else { c };
-        let Some((dy, seam)) = movement(&self.last, strip, stride, track) else {
+        let Some(motion) = movement(&self.last, strip, stride, track) else {
             self.unmatched = true;
             return Ok(());
         };
         self.unmatched = false;
-
+        let delta = motion.delta;
+        if delta == 0 && c.left == prev.left && c.width == prev.width {
+            return Ok(());
+        }
+        let start = self.offset as isize + delta;
+        let prepend = (-start).max(0) as usize;
+        let offset = start.max(0) as usize;
+        let total = self.height();
+        let needed = (total + prepend).max(offset + n);
         ensure!(
-            self.rows.len() + dy * stride <= DEFAULT_MAX_STITCH_BYTES,
+            needed <= DEFAULT_MAX_STITCH_BYTES / stride,
             "Scroll: 256 MiB"
         );
-        // Cortar dentro del solape evita repetir barras, pies y cabeceras.
-        let offset = self.rows.len() - n * stride;
-        // Recuperar columnas que antes tapaban los bordes laterales con
-        // píxeles de la misma fila de la página en el nuevo fotograma.
+
+        // Posición de la vista dentro del intervalo ya visitado. Volver por
+        // él solo mueve el cursor; solo se amplía al superar un extremo.
+        if prepend > 0 {
+            let seam = motion.first.max(prepend);
+            self.rows.drain(..(seam - prepend) * stride);
+            self.rows.extend(&strip[..seam * stride]);
+            self.rows.rotate_right(seam * stride);
+        } else if offset + n > total {
+            let seam = motion.last.min(total - offset);
+            self.rows.truncate((offset + seam) * stride);
+            self.rows.extend(&strip[seam * stride..]);
+        }
+        self.offset = offset;
+        self.position += delta as i64;
+        debug_assert_eq!(self.height(), needed);
+        // En compositores sin exclusión de la capa, recuperar el borde
+        // anterior únicamente donde la fila de la página siga coincidiendo.
         if c.left < prev.left || c.left + c.width > prev.left + prev.width {
-            for y in 0..n - dy {
+            let rows = self.rows.make_contiguous();
+            for y in 0..n {
                 let src = y * stride;
-                let dst = offset + (y + dy) * stride;
-                // La cabecera fija ya no coincide con las filas que pasaron
-                // por debajo de ella. No copiarla en medio de la página.
+                let dst = (offset + y) * stride;
                 let a = track.left as usize * 4;
                 let b = a + track.width as usize * 4;
-                if self.rows[dst + a..dst + b] != strip[src + a..src + b] {
+                if rows[dst + a..dst + b] != strip[src + a..src + b] {
                     continue;
                 }
                 for (a, b) in [
@@ -98,59 +123,96 @@ impl Live {
                 ] {
                     if a < b {
                         let range = a as usize * 4..b as usize * 4;
-                        self.rows[dst + range.start..dst + range.end]
+                        rows[dst + range.start..dst + range.end]
                             .copy_from_slice(&strip[src + range.start..src + range.end]);
                     }
                 }
             }
         }
-        if dy == 0 && c.left == prev.left && c.width == prev.width {
-            return Ok(());
-        }
         self.previous = c;
         self.last.copy_from_slice(strip);
-        if dy == 0 {
-            return Ok(());
-        }
-        self.rows.truncate(offset + (seam + dy) * stride);
-        self.rows.extend_from_slice(&strip[seam * stride..]);
         Ok(())
     }
 
-    pub fn finish(mut self) -> Region {
+    pub fn position(&self) -> i64 {
+        self.position
+    }
+    pub fn finish(self) -> Region {
         let c = self.crop;
         let height = self.height();
         let stride = c.frame.0 as usize * 4;
         let width = c.width as usize * 4;
+        let mut rows: Vec<u8> = self.rows.into();
         for y in 0..height {
             let from = y * stride + c.left as usize * 4;
-            self.rows.copy_within(from..from + width, y * width);
+            rows.copy_within(from..from + width, y * width);
         }
-        self.rows.truncate(height * width);
-        self.rows.shrink_to_fit();
-        for p in self.rows.as_chunks_mut::<4>().0 {
+        rows.truncate(height * width);
+        rows.shrink_to_fit();
+        for p in rows.as_chunks_mut::<4>().0 {
             p[3] = 255;
         }
         Region {
             width: c.width as u32,
             height: height as u32,
-            rgba: self.rows,
+            rgba: rows,
         }
     }
 }
 
-// Votar por distancia entre filas únicas. Las filas quietas (panel del
-// escritorio, herramientas) no votan por un movimiento. Confirmar con los
-// píxeles de varias filas a ambos lados de la costura.
-fn movement(old: &[u8], new: &[u8], stride: usize, crop: Crop) -> Option<(usize, usize)> {
-    let n = old.len() / stride;
+struct Movement {
+    delta: isize,
+    first: usize,
+    last: usize,
+}
+
+// Primero comprobar filas completas. Una columna fija, una animación o una
+// barra lateral pueden cambiar todas las filas; en ese caso se exige acuerdo
+// entre bandas independientes y se omiten las que no se han movido.
+fn movement(old: &[u8], new: &[u8], stride: usize, crop: Crop) -> Option<Movement> {
     let margin = (crop.width as usize / 8).min(32);
-    let x = (crop.left as usize + margin) * 4;
-    let end = (crop.left as usize + crop.width as usize - margin) * 4;
-    let row = |y: usize| y * stride + x..y * stride + end;
+    let x = crop.left as usize + margin;
+    let width = crop.width as usize - 2 * margin;
+    let n = old.len() / stride;
+    let row = |y: usize| y * stride + x * 4..y * stride + (x + width) * 4;
     if (0..n).all(|y| old[row(y)] == new[row(y)]) {
-        return Some((0, 0));
+        return Some(Movement {
+            delta: 0,
+            first: 0,
+            last: n - 1,
+        });
     }
+    if let Some(m) = band(old, new, stride, x, width) {
+        return Some(m);
+    }
+    if width < 48 {
+        return None;
+    }
+    let mut candidates = Vec::new();
+    for i in 0..5 {
+        let start = width * i / 5;
+        let end = width * (i + 1) / 5;
+        if let Some(m) = band(old, new, stride, x + start, end - start) {
+            candidates.push(m);
+        }
+    }
+    for m in &candidates {
+        let same = candidates.iter().filter(|v| v.delta == m.delta);
+        let count = same.clone().count();
+        if count >= 2 && count * 2 > candidates.len() {
+            return Some(Movement {
+                delta: m.delta,
+                first: same.clone().map(|v| v.first).min()?,
+                last: same.map(|v| v.last).max()?,
+            });
+        }
+    }
+    None
+}
+
+fn band(old: &[u8], new: &[u8], stride: usize, x: usize, width: usize) -> Option<Movement> {
+    let n = old.len() / stride;
+    let row = |y: usize| y * stride + x * 4..y * stride + (x + width) * 4;
     let mut positions = std::collections::HashMap::with_capacity(n);
     for y in 0..n {
         positions
@@ -158,39 +220,116 @@ fn movement(old: &[u8], new: &[u8], stride: usize, crop: Crop) -> Option<(usize,
             .and_modify(|v| *v = None)
             .or_insert(Some(y));
     }
-    let mut votes = vec![0usize; n];
+    let mut votes = vec![0usize; 2 * n];
     let mut hits = Vec::new();
     for y in 0..n {
         if let Some(&Some(j)) = positions.get(&crc32fast::hash(&new[row(y)]))
-            && j > y
+            && j != y
             && old[row(j)] == new[row(y)]
         {
-            votes[j - y] += 1;
-            hits.push((j - y, y));
+            let index = n + j - y;
+            votes[index] += 1;
+            hits.push((index, y));
         }
     }
-    let (dy, &count) = votes.iter().enumerate().max_by_key(|(_, v)| *v)?;
-    if count < 4 || count * 2 <= hits.len() || n - dy < (n / 3).max(4) {
+    let (index, &count) = votes.iter().enumerate().max_by_key(|(_, v)| *v)?;
+    let delta = index as isize - n as isize;
+    if count < 4 || count * 2 <= hits.len() || n - delta.unsigned_abs() < (n / 3).max(4) {
         return None;
     }
-    let mut matched = hits.iter().filter_map(|&(d, y)| (d == dy).then_some(y));
+    let mut matched = hits.iter().filter_map(|&(d, y)| (d == index).then_some(y));
     let first = matched.next()?;
     let last = matched.next_back()?;
     if last - first < (n / 10).max(3) {
         return None;
     }
     let changed = (first..=last)
-        .filter(|&y| old[row(y + dy)] != new[row(y)])
+        .filter(|&y| old[row(y.checked_add_signed(delta).unwrap())] != new[row(y)])
         .count();
-    if changed * 10 > last - first + 1 {
+    if changed * 4 > last - first + 1 {
         return None;
     }
-    Some((dy, last))
+    Some(Movement { delta, first, last })
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn both_directions_keep_each_row_once_across_a_reversal() {
+        let c = Crop {
+            frame: (96, 96),
+            left: 8,
+            top: 0,
+            width: 80,
+            height: 96,
+        };
+        let frame = |start: u8| {
+            (0..96u8)
+                .flat_map(|y| {
+                    let row = if y < 6 {
+                        0
+                    } else if y >= 88 {
+                        255
+                    } else {
+                        start + y
+                    };
+                    (0..96u8).flat_map(move |x| [row, x, 31, 255])
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut live = Live::new(c, &frame(60)).unwrap();
+        for start in [40, 20, 45, 65, 90, 120, 105, 78, 50, 24, 0, 30, 60] {
+            live.fold(96, 96, &frame(start)).unwrap();
+            assert_eq!(live.position(), i64::from(start) - 60);
+        }
+        let result = live.finish();
+        assert_eq!((result.width, result.height), (80, 216));
+        for (i, p) in result.rgba.as_chunks::<4>().0.iter().enumerate() {
+            let y = i / 80;
+            let source = if y < 6 {
+                0
+            } else if y >= 208 {
+                255
+            } else {
+                y as u8
+            };
+            assert_eq!(*p, [source, (i % 80 + 8) as u8, 31, 255]);
+        }
+    }
+
+    #[test]
+    fn ignore_a_repainting_sidebar_in_both_directions() {
+        let c = Crop {
+            frame: (240, 100),
+            left: 0,
+            top: 0,
+            width: 240,
+            height: 100,
+        };
+        let frame = |start: u8| {
+            (0..100u8)
+                .flat_map(|y| {
+                    (0..240u8).flat_map(move |x| {
+                        if x < 95 {
+                            [y, start, x, 255]
+                        } else {
+                            [start + y, x, 22, 255]
+                        }
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut live = Live::new(c, &frame(50)).unwrap();
+        for start in [80, 110, 80, 40, 10] {
+            live.fold(240, 100, &frame(start)).unwrap();
+            assert_eq!(live.position(), i64::from(start) - 50);
+        }
+        let result = live.finish();
+        assert_eq!(result.height, 200);
+        for (y, row) in result.rgba.as_chunks::<{ 240 * 4 }>().0.iter().enumerate() {
+            assert_eq!(row[120 * 4], 10 + y as u8);
+        }
+    }
     #[test]
     fn resize_after_scrolling_keeps_the_first_rows_and_only_one_footer() {
         let crop = Crop {

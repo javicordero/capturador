@@ -7,7 +7,7 @@
   header { padding-left: 6vw; background: #222; color: white; }
   div { padding-left: 22vw; }
 </style>
-<header>Selecciona desde la fila 1 hasta abajo. Mantén dos segundos, ajusta el ancho y suelta.</header>
+<header>Arrastra hasta abajo, vuelve arriba sin soltar y ajusta el ancho.</header>
 <script>
   for (let i = 0; i < 200; i++) {
     const row = document.createElement("div");
@@ -15,15 +15,15 @@
     row.textContent = `Capturador · Prueba de desplazamiento · Fila ${i}`;
     document.body.append(row);
   }
-  let arrows = 0;
+  let down = 0, up = 0;
   function report() {
-    document.title = `Flechas: ${arrows} · Desplazamiento: ${scrollY} px · Escala: ${devicePixelRatio}`;
+    document.title = `↓ ${down} · ↑ ${up} · Desplazamiento: ${scrollY} px · Escala: ${devicePixelRatio}`;
   }
   addEventListener("keydown", event => {
-    if (event.key === "ArrowDown") {
-      arrows++;
-      report();
-    }
+    if (event.key === "ArrowDown") down++;
+    else if (event.key === "ArrowUp") up++;
+    else return;
+    report();
   });
   addEventListener("scroll", report);
   report();

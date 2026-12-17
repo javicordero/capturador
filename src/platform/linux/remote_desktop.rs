@@ -1,5 +1,5 @@
 //! Durante el arrastre Wayland retiene la rueda en el selector. El teclado
-//! permanece en la aplicación activa y solo se envían pulsaciones de flecha abajo.
+//! permanece en la aplicación activa y se envían pulsaciones de las flechas verticales.
 use anyhow::{Context, Result, bail, ensure};
 use ashpd::desktop::{
     PersistMode, ResponseError,
@@ -209,15 +209,15 @@ impl ScrollInjector {
         self.monitor
     }
 
-    pub fn scroll_down(&self) -> Result<()> {
-        const KEY_DOWN: i32 = 108; // Linux evdev, sin el desplazamiento XKB.
+    pub fn scroll(&self, up: bool) -> Result<()> {
+        let key = if up { 103 } else { 108 }; // Linux evdev, sin el desplazamiento XKB.
         ensure!(self.authorized, "Sin teclado");
         async_io::block_on(async {
             self.proxy
-                .notify_keyboard_keycode(&self.session.0, KEY_DOWN, KeyState::Pressed)
+                .notify_keyboard_keycode(&self.session.0, key, KeyState::Pressed)
                 .await?;
             self.proxy
-                .notify_keyboard_keycode(&self.session.0, KEY_DOWN, KeyState::Released)
+                .notify_keyboard_keycode(&self.session.0, key, KeyState::Released)
                 .await
         })?;
         Ok(())
