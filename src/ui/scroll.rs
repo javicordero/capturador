@@ -21,9 +21,19 @@ use std::{
 
 enum Command {
     Start(Crop, u32),
+    Unavailable,
     Finish,
     Cancel,
 }
+
+#[derive(Debug)]
+struct OverlayUnavailable;
+impl std::fmt::Display for OverlayUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("El overlay a pantalla completa no está disponible en este compositor")
+    }
+}
+impl std::error::Error for OverlayUnavailable {}
 
 const STEP: Duration = Duration::from_millis(320);
 const MAX_STEPS: u32 = 30;
@@ -95,7 +105,7 @@ fn overlay_key(s: &mut OverlayState, e: &rune::KeyEvent, _: &mut Tx) -> bool {
 
 fn overlay_unavailable(s: &mut OverlayState, availability: Availability, _: &mut Tx) {
     if availability == Availability::Unavailable {
-        let _ = s.send.send(Command::Cancel);
+        let _ = s.send.send(Command::Unavailable);
     }
 }
 
@@ -530,6 +540,7 @@ fn session(
     let run = || -> Result<Option<Region>> {
         let (crop, steps) = match rx.recv_timeout(Duration::from_secs(180)) {
             Ok(Command::Start(c, n)) => (c, n),
+            Ok(Command::Unavailable) => return Err(OverlayUnavailable.into()),
             Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
             _ => return Ok(None),
         };
@@ -618,9 +629,12 @@ fn overlay_session(
     frames: &mut Frames,
     remote: &crate::platform::PointerInjector,
 ) -> Result<Option<Region>> {
-    let Some((w, h, data)) = frames.first(|| false)? else {
+    let Some((w, h, mut data)) = frames.first(|| false)? else {
         return Ok(None);
     };
+    for px in data.as_chunks_mut::<4>().0 {
+        px[3] = 255;
+    }
     let (send, rx) = mpsc::channel();
     let first = Pixels::from_rgba(w as u32, h as u32, data);
     let preview = first.clone();
@@ -645,7 +659,7 @@ fn overlay_session(
         .options(OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
             display: overlay_display(monitor),
-            keys: KeyPolicy::OnDemand,
+            keys: KeyPolicy::Exclusive,
             input: OverlayInput::All,
             ..OverlayOptions::default()
         })
@@ -655,9 +669,16 @@ fn overlay_session(
     });
     overlay.show();
     overlay.request_keys();
+    let overlay_keys = overlay.clone();
+    overlay.after_presented(move |_, outcome, _| {
+        if outcome.is_presented() {
+            overlay_keys.request_keys();
+        }
+    });
     let run = || -> Result<Option<Region>> {
         let (crop, steps) = match rx.recv_timeout(Duration::from_secs(180)) {
             Ok(Command::Start(c, n)) => (c, n),
+            Ok(Command::Unavailable) => return Err(OverlayUnavailable.into()),
             Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
             _ => return Ok(None),
         };
@@ -698,7 +719,7 @@ pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String
         return result;
     }
     match capture(handle) {
-        Err(err) if err.is::<desktop_capture::Unavailable>() => {
+        Err(err) if err.is::<desktop_capture::Unavailable>() || err.is::<OverlayUnavailable>() => {
             crate::platform::capture::select_region()
         }
         result => result.map_err(|e| format!("{e:#}")),
