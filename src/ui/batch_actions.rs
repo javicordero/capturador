@@ -102,7 +102,15 @@ impl State {
     }
     pub(super) fn pin_path(&self, path: PathBuf) {
         if let Some(pins) = &self.pins {
-            pins.open_with_language(path, self.preferences.language);
+            pins.open_with_language(path.clone(), self.preferences.language);
+        }
+        // La fijada sustituye a la previsualización flotante: al pulsar fijar
+        // no debe quedar la misma captura dos veces en pantalla.
+        if let Some(toast) = &self.toast {
+            let target = path;
+            toast.update_if(move |stack, _| {
+                super::notices::dismiss_capture_toast_path(stack, &target)
+            });
         }
     }
     /// Acción emitida por la barra de una ventana fijada. Reutiliza los mismos

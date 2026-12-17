@@ -34,6 +34,30 @@ impl ToastHost {
     }
 }
 
+/// Quita del aviso la tarjeta de captura que corresponde a `path`.
+///
+/// Al fijar una captura no debe quedar también su previsualización abajo a la
+/// derecha: se retira solo esa tarjeta (y se oculta la ventana si la pila queda
+/// vacía) sin tocar otras capturas, avisos de texto ni las demás acciones.
+pub(super) fn dismiss_capture_toast_path(
+    stack: &mut toast::ToastStack,
+    path: &std::path::Path,
+) -> bool {
+    let ids: Vec<u64> = stack
+        .ids()
+        .into_iter()
+        .filter(|id| stack.path(*id) == Some(path))
+        .collect();
+    let mut changed = false;
+    for id in ids {
+        changed |= stack.dismiss(id);
+    }
+    if changed {
+        stack.sync_window();
+    }
+    changed
+}
+
 /// Finishing capture: push one card into the floating toast and show it
 /// (AVI-01). This replaces the automatic `show_gallery()` the panel used
 /// to call, so the workspace is not covered by a window after a capture.
@@ -250,5 +274,29 @@ mod tests {
         assert!(!stack.in_session());
         let id = stack.ids()[0];
         assert_eq!(stack.message_text(id), Some("Sesión finalizada"));
+    }
+
+    /// Fijar una captura retira exactamente su tarjeta del aviso y deja
+    /// intactas las demás; si no es la del aviso, no cambia nada.
+    #[test]
+    fn pinning_dismisses_only_the_matching_capture_toast() {
+        let mut stack = toast::ToastStack::default();
+        let first = PathBuf::from("/tmp/primera.png");
+        let second = PathBuf::from("/tmp/segunda.png");
+        let now = std::time::SystemTime::now();
+        stack.push(1, first.clone(), now, (640, 400), true);
+        stack.push(2, second.clone(), now, (640, 400), true);
+        assert_eq!(stack.ids(), vec![1, 2]);
+
+        assert!(!dismiss_capture_toast_path(
+            &mut stack,
+            std::path::Path::new("/tmp/otra.png")
+        ));
+        assert_eq!(stack.ids(), vec![1, 2]);
+
+        assert!(dismiss_capture_toast_path(&mut stack, &first));
+        assert_eq!(stack.ids(), vec![2], "solo se va la captura fijada");
+        assert!(dismiss_capture_toast_path(&mut stack, &second));
+        assert!(stack.is_empty(), "la pila queda vacía y el aviso se oculta");
     }
 }
