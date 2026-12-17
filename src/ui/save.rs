@@ -52,6 +52,14 @@ impl State {
         if self.busy || paths.is_empty() {
             return;
         }
+        // El diálogo nativo necesita una ventana visible: con el panel oculto
+        // (lo normal tras capturar, cuando la acción viene del aviso o de una
+        // fijada) la petición queda esperando y el botón parece no hacer nada.
+        if !self.panel_visibility.is_visible() {
+            self.apply_panel(crate::panel_state::Event::ShowRequested(
+                crate::panel_state::Reason::Action,
+            ));
+        }
         let Some(handle) = self.handle.clone() else {
             return;
         };

@@ -66,7 +66,9 @@ pub enum Reason {
     Tray,
     /// A user shortcut: capture, open panel or similar.
     Hotkey,
-    /// Any other explicit command issued by the user inside the app.
+    /// An explicit action on another surface: save from the toast or a pinned
+    /// capture, for example.
+    Action,
     /// The opt-in auto-hide after the panel loses focus.
     AutoHide,
     /// A capture just finished.
@@ -87,7 +89,12 @@ impl Reason {
     pub const fn is_explicit_user(self) -> bool {
         matches!(
             self,
-            Self::CloseButton | Self::Escape | Self::Toggle | Self::Tray | Self::Hotkey
+            Self::CloseButton
+                | Self::Escape
+                | Self::Toggle
+                | Self::Tray
+                | Self::Hotkey
+                | Self::Action
         )
     }
 
@@ -99,6 +106,7 @@ impl Reason {
             Self::Toggle => "toggle",
             Self::Tray => "tray",
             Self::Hotkey => "hotkey",
+            Self::Action => "action",
             Self::AutoHide => "auto-hide",
             Self::CaptureFinished => "capture-finished",
             Self::Settings => "settings",
@@ -466,6 +474,18 @@ mod tests {
         state.apply(Event::HideRequested(Reason::CloseButton));
         assert_eq!(
             state.apply(Event::ShowRequested(Reason::Hotkey)),
+            Effect::Show
+        );
+        assert!(state.is_visible());
+        assert!(!state.was_hidden_by_user());
+    }
+
+    #[test]
+    fn an_action_on_another_surface_reopens_a_panel_hidden_by_the_user() {
+        let mut state = panel();
+        state.apply(Event::HideRequested(Reason::CloseButton));
+        assert_eq!(
+            state.apply(Event::ShowRequested(Reason::Action)),
             Effect::Show
         );
         assert!(state.is_visible());
