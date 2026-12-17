@@ -28,6 +28,8 @@ mod hotkeys;
 #[cfg(any(windows, target_os = "linux"))]
 mod i18n;
 #[cfg(any(windows, target_os = "linux"))]
+mod capture_toolbar;
+#[cfg(any(windows, target_os = "linux"))]
 mod icons;
 #[cfg(any(windows, target_os = "linux"))]
 mod image_budget;

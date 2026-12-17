@@ -149,12 +149,17 @@ pub fn run() {
         let pins = pin_runtime::PinHost::new(main.clone(), {
             let ui = main.clone();
             Arc::new(move |event: pin_runtime::PinEvent| {
+                if let pin_runtime::PinEvent::Action { path, command, .. } = event {
+                    ui.update(move |s, tx| s.apply_pin_action(path, command, tx));
+                    return;
+                }
                 let text = match &event {
                     pin_runtime::PinEvent::Failed { error, .. } => {
                         format!("No se pudo fijar la captura: {error}")
                     }
                     pin_runtime::PinEvent::Opened { .. } => "Captura fijada en pantalla.".into(),
                     pin_runtime::PinEvent::Closed { .. } => "Captura desfijada.".into(),
+                    pin_runtime::PinEvent::Action { .. } => return,
                 };
                 ui.update(move |s, _| s.message = text);
             })

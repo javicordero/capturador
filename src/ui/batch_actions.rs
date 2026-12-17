@@ -102,7 +102,51 @@ impl State {
     }
     pub(super) fn pin_path(&self, path: PathBuf) {
         if let Some(pins) = &self.pins {
-            pins.open(path);
+            pins.open_with_language(path, self.preferences.language);
+        }
+    }
+    /// Acción emitida por la barra de una ventana fijada. Reutiliza los mismos
+    /// flujos que la barra de captura del aviso: guardar, copiar, copiar ruta,
+    /// abrir y quitar del lote.
+    pub(super) fn apply_pin_action(
+        &mut self,
+        path: PathBuf,
+        command: crate::pin::PinCommand,
+        tx: &mut Tx,
+    ) {
+        if self.busy {
+            return;
+        }
+        use crate::pin::PinCommand;
+        match command {
+            PinCommand::Save => {
+                let suggested = self
+                    .batch
+                    .entries()
+                    .find(|capture| capture.path == path)
+                    .and_then(|capture| self.suggested_name(capture));
+                self.save_paths(vec![path], suggested, tx);
+            }
+            PinCommand::Copy => {
+                let sequence = crate::clipboard::sequence();
+                self.publish_paths(vec![path.clone()], path, sequence);
+            }
+            PinCommand::CopyPath => self.copy_paths(vec![path]),
+            PinCommand::Open => {
+                self.open_capture(&path, toast::open_in_default_app);
+            }
+            PinCommand::Remove => {
+                let Some(id) = self
+                    .batch
+                    .entries()
+                    .find(|capture| capture.path == path)
+                    .map(|capture| capture.id)
+                else {
+                    return;
+                };
+                self.apply_gallery_action(gallery::Action::Remove(vec![id]), tx);
+            }
+            PinCommand::Unpin => {}
         }
     }
     /// Number of explicitly selected thumbnails in the panel.

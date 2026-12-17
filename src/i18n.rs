@@ -867,6 +867,36 @@ pub const LABELS: &[Label] = &[
         en: "Select {name}",
     },
     Label {
+        key: "pin.drag_help",
+        es: "Arrastra desde la barra o la imagen para mover la captura fijada.",
+        en: "Drag from the bar or the image to move the pinned capture.",
+    },
+    Label {
+        key: "pin.empty",
+        es: "Captura fijada",
+        en: "Pinned capture",
+    },
+    Label {
+        key: "pin.loading",
+        es: "Cargando vista previa…",
+        en: "Loading preview…",
+    },
+    Label {
+        key: "pin.pinned",
+        es: "Fijada en pantalla",
+        en: "Pinned to screen",
+    },
+    Label {
+        key: "pin.title",
+        es: "Fijada · {width} × {height}",
+        en: "Pinned · {width} × {height}",
+    },
+    Label {
+        key: "pin.unpin",
+        es: "Desfijar",
+        en: "Unpin",
+    },
+    Label {
         key: "session.active",
         es: "Sesión de capturas activa",
         en: "Capture session active",

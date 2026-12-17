@@ -293,3 +293,30 @@ Cobertura automática añadida:
 - Los píxeles del 100 % son físicos: en un monitor al 200 % de escalado, «100 %» mide la mitad en
   puntos lógicos que en un monitor al 100 %. Es la semántica «tamaño real» y está documentada en
   la UI/report, pero puede sorprender; no se ha añadido un modo «100 % lógico».
+
+---
+
+## Actualización 2026-12-17: overlay always-on-top y barra de captura
+
+La ventana fijada dejó de ser una `WindowSpec` normal y ahora la hospeda un
+`AppHandle::overlay` de Rune (`src/pin_runtime.rs`):
+
+- **Siempre encima de verdad**: en Wayland usa `zwlr_layer_shell_v1` en
+  `WaylandLayer::Overlay` con `ExclusiveZone::Ignore`; en Windows/X11 usa el
+  overlay topmost de Rune. Antes `WindowOptions::always_on_top` se ignoraba en
+  Wayland y el toplevel quedaba ordenado como una ventana normal.
+- **Arrastrable**: la raíz y la barra llaman a `El::on_drag` y actualizan la
+  posición lógica con `OverlayPlacement::Rect` (`PinWindow::move_to`). Los
+  botones conservan su pulsación y no arrastran. Las flechas siguen moviendo la
+  ficha en puntos lógicos.
+- **Mismo aspecto y opciones que la captura**: la barra superior reutiliza los
+  iconos (`icons`), la paleta (`panel_theme`) y los textos i18n de la barra de
+  captura del aviso, con guardar, copiar, copiar ruta, fijar (activo), abrir,
+  quitar del lote y «Desfijar». Las acciones se reenvían al hub con
+  `PinEvent::Action` y los flujos existentes (`State::apply_pin_action`); el
+  pin no duplica guardado, portapapeles ni lote. Se conservan opacidad y zoom en
+  una fila compacta.
+- **Límites**: el overlay no tiene redimensionado interactivo nativo; el zoom
+  Ajustar/100 %/200 % y la opacidad siguen disponibles. En Wayland el arrastre
+  usa el puntero local de la superficie (no hay posición global en el
+  protocolo); la validación manual en escritorio KDE Wayland queda pendiente.

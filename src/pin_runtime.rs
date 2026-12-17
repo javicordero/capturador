@@ -1,105 +1,54 @@
 //! Runtime para **fijar capturas en pantalla** con varias ventanas Rune a la vez.
 //!
-//! Cada ventana fijada es un [`rune::WindowSpec`] independiente con su propio estado
-//! [`crate::pin::Pin`] (y por tanto su propio [`crate::pin::PinContent`]). Reutiliza tal cual
-//! [`crate::pin::spec`], así que Escape y el botón «Desfijar» siguen siendo los de `pin.rs`.
+//! Cada captura fijada es un **overlay nativo de Rune** (`AppHandle::overlay`) con
+//! su propio estado [`crate::pin::Pin`] y su propio [`crate::pin::PinContent`].
+//! Reutiliza [`crate::pin::view`] y [`crate::pin::handle_key`], así que la barra
+//! de acciones, el zoom, la opacidad, Escape y las flechas viven en `pin.rs`.
 //!
-//! # Estrategia elegida (investigación del checkout de Rune)
+//! # Por qué overlay y no una ventana normal
 //!
-//! Rune (`rev a32440d3cf787e90bb9eafcf6618ea1b67eadfac`) ofrece tres vías para abrir una
-//! ventana extra:
+//! Una `WindowSpec` normal en Wayland es un `xdg_toplevel`: el compositor ignora
+//! `always_on_top` y decide la posición, así que la fijada no quedaba siempre
+//! encima ni se podía llevar libremente. El overlay de Rune:
 //!
-//! 1. `App::shared_window` / `SharedWindowSpec` (`crates/rune/src/window/spec/shared.rs`) y,
-//!    en caliente, `AppHandle::open_shared_window` (`crates/rune/src/app/handle.rs:220`) o
-//!    `Tx::open_shared_window` (`crates/rune/src/el/tx/window.rs:57`). Todas las ventanas
-//!    **comparten el mismo estado `S`** de una app primaria (documentado en la cabecera de
-//!    `shared.rs`: «Secondary native windows that share an existing app's state `S`»), con una
-//!    única `view: fn(&S, &mut Cx<S>) -> El`. Varias capturas fijadas distintas obligarían a
-//!    meter un mapa `clave de ventana -> contenido` en `S` y a reescribir la vista leyendo
-//!    `Cx::window_key`, duplicando la lógica de `pin.rs`; además el hueco de estado sería el
-//!    `State` del hub o una app compartida nueva (más superficie mutua). Se descarta.
-//! 2. `App::window` (`crates/rune/src/app.rs:380`): ventana secundaria con su propio estado,
-//!    pero exige `&mut App` en el hilo de UI; no hay equivalente roscado por `AppHandle`.
-//! 3. [`rune::open_window`] (`crates/rune/src/window/spec/erased.rs:19`, reexportado en
-//!    `crates/rune/src/lib.rs:754`): «Opens another window in the running app's event loop,
-//!    with its own state, retained tree, focus and clocks». Acepta un [`rune::WindowSpec`]
-//!    con cualquier estado, así que `pin::spec()` encaja sin cambios; debe llamarse **en el
-//!    hilo de UI** (handler, `update`, `on_ready`) y la ventana arranca al final del turno
-//!    (`crates/rune/src/window/startup.rs:176`, `open_requested`, sólo cuando el factory ya
-//!    se consumió). **Se elige esta vía.**
+//! * En Wayland usa `zwlr_layer_shell_v1` en la capa [`WaylandLayer::Overlay`]
+//!   (por encima de ventanas normales e incluso a pantalla completa) y
+//!   `ExclusiveZone::Ignore`, con posición lógica en
+//!   [`rune::OverlayPlacement::Rect`] que se actualiza al arrastrar o con las
+//!   flechas.
+//! * En Windows/X11 usa la ventana topmost de overlay de Rune, también fuera del
+//!   orden normal y con exclusión de captura.
+//! * Mantiene la transparencia para `El::layer_opacity` y el teclado bajo demanda
+//!   (`KeyPolicy::OnDemand`: Escape y flechas tras pulsar, sin robar foco al abrir).
 //!
-//! Para cumplir el contrato de hilos sin tocar `main.rs`/`ui.rs`/`view.rs`, este módulo
-//! expone dos piezas:
-//!
-//! * [`pinned_window`]: factoría pura que el hub puede usar desde el `factory` de
-//!   [`rune::run_windows_with`] (como `pinned_window(id, content).boxed()`), o pasársela a
-//!   [`open_pin_now`] desde un handler ya en el hilo de UI.
-//! * [`PinHost`]: runtime que decodifica el PNG en un hilo worker y programa la apertura en el
-//!   hilo de UI con [`rune::AppHandle::update`], gestiona identificadores/claves únicos y
-//!   permite cerrar ventanas o todas a la vez.
-//!
-//! # Propiedades de ventana
-//!
-//! * `borderless: true` y `always_on_top: true` ([`pinned_options`]).
-//! * `transparent: true` ([`pinned_window_options`]): la opacidad ajustable del pin es
-//!   `El::layer_opacity` sobre una ventana transparente, porque Rune no expone opacidad de
-//!   ventana (ver la limitación en `crate::pin`).
-//! * `WindowsWindowOptions::tool_window(true)`: no aparece en Alt+Tab ni en la barra de tareas.
-//! * `WindowsWindowOptions::exclude_from_capture(true)`: `WDA_EXCLUDEFROMCAPTURE`; las
-//!   ventanas fijadas no salen en las capturas del propio Capturador (ni en las de terceros).
-//! * Sin `no_activate`: el usuario puede pulsar «Desfijar» o arrastrar para recolocar.
-//! * Escape y el botón «Desfijar» los aporta `crate::pin::spec()` (`tx.close_window()`).
-//!   Las flechas mueven la ventana y `O`/`+`/`-`/`F`/`1`/`2` cambian opacidad y zoom (ver
-//!   `crate::pin`).
-//! * [`pinned_window`] enlaza el `WindowHandle` real con el estado `Pin` en `on_created`, así
-//!   que cada ventana mueve sólo la suya y el registro de IDs/claves no cambia.
+//! La factoría histórica [`pinned_window`] con `WindowSpec` se conserva para
+//! pruebas y compatibilidad de API, pero el host abre los pins con overlay.
 //!
 //! # Hilos
 //!
-//! * [`PinHost::open`] no lee ni decodifica en el hilo de UI: encola la tarea
-//!   en Rune, llama a [`crate::pin::PinContent::from_png`] allí y sólo mueve el
-//!   [`crate::pin::PinContent`] ya decodificado al hilo de UI.
-//! * La re-decodificación bajo demanda de una preview desalojada también ocurre en un hilo
-//!   del mismo grupo de workers: la vista sólo pide y dibuja un placeholder; el
-//!   resultado se aplica si su generación sigue vigente y el pin no se cerró (ver
-//!   `crate::pin`).
+//! * [`PinHost::open_with_language`] no lee ni decodifica en el hilo de UI: encola
+//!   la tarea en Rune, llama a [`crate::pin::PinContent::from_png`] allí y sólo
+//!   mueve el [`crate::pin::PinContent`] ya decodificado al hilo de UI.
+//! * La creación del overlay ocurre en `AppHandle::update`; el `OverlayHandle` se
+//!   guarda en el registro (el estado `Pin` conserva sólo un `Weak` para evitar
+//!   ciclos) y se enlaza con `PinWindow`, que aplica los movimientos.
+//! * La re-decodificación bajo demanda de una preview desalojada también ocurre en
+//!   un hilo worker: la vista pide y dibuja un placeholder; el resultado se aplica si
+//!   su generación sigue vigente y el pin no se cerró (ver `crate::pin`).
 //! * [`PinEvent`] se emite desde el hilo worker (`Failed`) o desde el hilo de UI
-//!   (`Opened`/`Closed`, vía `on_created`/`on_window_released`). El callback debe ser
-//!   `Send + Sync`; lo normal es reenviarlo con `AppHandle::update` al `State` del hub.
-//! * `PinContent` es `Send` (contiene `String`, `(u32, u32)` y
-//!   `rune::Pixels`, que Rune mueve entre hilos en sus propias pruebas:
-//!   `crates/rune-image/src/pixels_tests.rs:279`). La prueba
-//!   `pin_content_is_send_so_workers_can_hand_it_to_the_ui_thread` lo deja comprobado en
+//!   (`Opened` en `on_created`, `Action` desde la barra, `Closed` al desfijar o si el
+//!   overlay deja de estar disponible). El callback debe ser `Send + Sync`; lo normal
+//!   es reenviarlo con `AppHandle::update` al `State` del hub.
+//! * `PinContent` es `Send`; la prueba
+//!   `pin_content_is_send_so_workers_can_hand_it_to_the_ui_thread` lo comprueba en
 //!   tiempo de compilación.
 //!
-//! # Integración desde el hub (sin editar aquí)
+//! # Integración desde el hub
 //!
-//! ```ignore
-//! // main.rs (hub): registrar el módulo junto a los demás.
-//! #[cfg(windows)]
-//! mod pin_runtime;
-//!
-//! // ui.rs, dentro del factory de rune::run_windows_with:
-//! let pins = pin_runtime::PinHost::new(main.clone(), {
-//!     let ui = main.clone();
-//!     std::sync::Arc::new(move |event| {
-//!         let text = match &event {
-//!             pin_runtime::PinEvent::Failed { error, .. } => {
-//!                 format!("No se pudo fijar la captura: {error}")
-//!             }
-//!             pin_runtime::PinEvent::Opened { .. } => "Captura fijada en pantalla.".into(),
-//!             pin_runtime::PinEvent::Closed { .. } => "Captura desfijada.".into(),
-//!         };
-//!         ui.update(move |s, _| s.message = text);
-//!     })
-//! });
-//! // Guardarlo en `State` (igual que `handle`) y usarlo al fijar:
-//! // let _id = self.pins.open(path.clone());
-//! ```
-//!
-//! El hub decide dónde vive el `PinHost`; este módulo no asume ningún campo de `State`.
-//! No llames a [`open_pin_now`] desde dentro del `factory`: úsalo en handlers, `update` o
-//! `on_ready`, o deja que [`PinHost`] lo programe.
+//! `ui/run.rs` crea [`PinHost`] con el `AppHandle` del panel. Las acciones de la barra
+//! de la fijada (`Save`, `Copy`, `CopyPath`, `Open`, `Remove`) se reenvían como
+//! [`PinEvent::Action`] y el hub las resuelve con los mismos flujos que la barra de
+//! captura (`State::apply_pin_action`). «Desfijar» cierra el overlay y emite `Closed`.
 
 #![cfg_attr(
     not(test),
@@ -109,7 +58,7 @@
     )
 )]
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -118,13 +67,16 @@ use std::{
 };
 
 use rune::{
-    AppHandle, ConfiguredWindowOptions, WindowHandle, WindowOptions, WindowSpec,
-    WindowsWindowOptions, open_window,
+    AppHandle, Availability, ConfiguredWindowOptions, DisplayTarget, ExclusiveZone, KeyPolicy,
+    OverlayCreated, OverlayInput, OverlayOptions, OverlaySpec, Tx, WaylandLayer, WindowHandle,
+    WindowOptions, WindowSpec, WindowsWindowOptions,
 };
 
 use crate::pin::{
-    MAX_DECODED_PREVIEWS, Pin, PinContent, PinWindow, PreviewCache, spec as pin_spec,
+    MAX_DECODED_PREVIEWS, OnPinAction, Pin, PinCommand, PinContent, PinGeometry, PinOverlaySlot,
+    PinWindow, PreviewCache, handle_key as pin_handle_key, spec as pin_spec, view as pin_view,
 };
+use crate::preferences::Language;
 
 /// Prefijo de las claves de ventana fijada (`captura-fijada-<id>`).
 ///
@@ -162,9 +114,15 @@ pub enum PinEvent {
         path: PathBuf,
         error: String,
     },
-    /// La ventana se liberó (`on_window_released`), por «Desfijar», Escape, cierre del SO o
-    /// [`PinHost::close`]. El `id` queda retirado del registro.
+    /// La ventana se liberó (por «Desfijar», Escape, cierre del SO o
+    /// [`PinHost::close`]). El `id` queda retirado del registro.
     Closed { id: PinId, key: String },
+    /// Un botón de la barra de la ventana fijada pide una acción del hub.
+    Action {
+        id: PinId,
+        path: PathBuf,
+        command: PinCommand,
+    },
 }
 
 impl PinEvent {}
@@ -177,6 +135,79 @@ pub type OnPinEvent = Arc<dyn Fn(PinEvent) + Send + Sync + 'static>;
 /// Clave Rune de la ventana fijada `id`.
 pub fn key_for(id: PinId) -> String {
     format!("{KEY_PREFIX}{id}")
+}
+
+/// Nombre del overlay Wayland/Windows que hospeda cada captura fijada.
+pub const OVERLAY_NAME: &str = "capturador-fijada";
+
+/// Opciones del overlay de una captura fijada.
+///
+/// La ventana fijada es un overlay nativo de Rune, no una ventana normal:
+/// * `WaylandLayer::Overlay` la coloca por encima de todas las aplicaciones
+///   (layer-shell) en Wayland; en Windows/X11 el overlay es una ventana topmost
+///   de herramienta. Es el equivalente real a un z-index muy alto, fuera del
+///   orden normal de ventanas.
+/// * `ExclusiveZone::Ignore` permite moverla a cualquier punto de la pantalla,
+///   incluida la zona de paneles o la barra de tareas.
+/// * `placement` fija la posición lógica inicial y luego `El::on_drag` /
+///   las flechas actualizan `OverlayPlacement::Rect`.
+/// * `KeyPolicy::OnDemand` permite Escape y flechas tras pulsar, sin robar el
+///   foco al abrir.
+/// * `exclude_from_capture` evita que la fijada salga en las capturas propias.
+pub fn pinned_overlay_options(geometry: PinGeometry) -> OverlayOptions {
+    OverlayOptions {
+        placement: Some(geometry.placement()),
+        display: DisplayTarget::Primary,
+        exclude_from_capture: true,
+        keys: KeyPolicy::OnDemand,
+        input: OverlayInput::All,
+        ..OverlayOptions::default()
+    }
+}
+
+/// Geometría inicial centrada en la pantalla primaria, con un pequeño cascada
+/// por identificador para que varias fijadas no se tapen exactamente.
+pub fn initial_pin_geometry(display_size_pt: (f32, f32), id: PinId) -> PinGeometry {
+    let width = PIN_SIZE.0;
+    let height = PIN_SIZE.1;
+    let (display_w, display_h) = if display_size_pt.0.is_finite()
+        && display_size_pt.1.is_finite()
+        && display_size_pt.0 > 0.0
+        && display_size_pt.1 > 0.0
+    {
+        display_size_pt
+    } else {
+        (1280.0, 720.0)
+    };
+    let base_x = ((display_w - width) / 2.0).max(0.0);
+    let base_y = ((display_h - height) / 2.0).max(0.0);
+    let max_x = (display_w - width).max(0.0);
+    let max_y = (display_h - height).max(0.0);
+    let step = (id.saturating_sub(1) % 6) as f32 * 24.0;
+    PinGeometry {
+        x: (base_x + step).min(max_x),
+        y: (base_y + step).min(max_y),
+        width,
+        height,
+    }
+}
+
+/// Tamaño lógico de la pantalla primaria, consultado en el hilo de UI.
+fn primary_display_size_pt() -> Option<(f32, f32)> {
+    let displays = rune::displays();
+    let display = displays
+        .iter()
+        .find(|display| display.primary)
+        .or_else(|| displays.first())?;
+    let scale = if display.scale.is_finite() && display.scale > 0.0 {
+        display.scale as f32
+    } else {
+        1.0
+    };
+    Some((
+        display.size.0 as f32 / scale,
+        display.size.1 as f32 / scale,
+    ))
 }
 
 /// Opciones portables de toda ventana fijada.
@@ -255,10 +286,16 @@ fn pinned_window_with(
         })
 }
 
+/// Entrada viva de una ventana fijada: conserva el handle del overlay.
+struct PinEntry {
+    key: String,
+    overlay: PinOverlaySlot,
+}
+
 /// Ventanas fijadas abiertas y contador de identificadores del proceso.
 #[derive(Default)]
 struct Registry {
-    open: Mutex<BTreeSet<PinId>>,
+    open: Mutex<BTreeMap<PinId, PinEntry>>,
     next_id: AtomicU64,
 }
 
@@ -268,16 +305,31 @@ impl Registry {
         self.next_id.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    fn insert(&self, id: PinId) {
-        lock(&self.open).insert(id);
-    }
-
-    fn forget(&self, id: PinId) {
-        lock(&self.open).remove(&id);
+    fn insert(&self, id: PinId, entry: PinEntry) {
+        lock(&self.open).insert(id, entry);
     }
 
     fn len(&self) -> usize {
         lock(&self.open).len()
+    }
+}
+
+/// Cierra una ventana fijada y emite `Closed` una sola vez.
+fn close_pin(id: PinId, registry: &Registry, events: &OnPinEvent) {
+    let entry = lock(&registry.open).remove(&id);
+    if let Some(entry) = entry {
+        if let Some(handle) = lock(&entry.overlay).take() {
+            handle.close();
+        }
+        events(PinEvent::Closed { id, key: entry.key });
+    }
+}
+
+/// Si el overlay no se puede mostrar (compositor sin soporte, error de
+/// superficie), retira la fijada en vez de dejar un handle huérfano.
+fn pin_availability(state: &mut Pin, availability: Availability, tx: &mut Tx) {
+    if availability == Availability::Unavailable {
+        state.dispatch(PinCommand::Unpin, tx);
     }
 }
 
@@ -336,7 +388,14 @@ impl<H: 'static> PinHost<H> {
     /// Devuelve el `id` de inmediato (la ventana se abre cuando termina la decodificación).
     /// El resultado llega por `events` como [`PinEvent::Opened`] o [`PinEvent::Failed`].
     /// No hacer E/S ni decodificar aquí es deliberado: el hilo de UI queda libre.
+    #[allow(dead_code)]
     pub fn open(&self, path: impl Into<PathBuf>) -> PinId {
+        self.open_with_language(path, Language::default())
+    }
+
+    /// Como [`Self::open`], con el idioma de la interfaz para las etiquetas
+    /// accesibles de la barra de acciones.
+    pub fn open_with_language(&self, path: impl Into<PathBuf>, language: Language) -> PinId {
         let path = path.into();
         let id = self.registry.allocate();
         let host = self.clone();
@@ -344,7 +403,7 @@ impl<H: 'static> PinHost<H> {
         let previews = Arc::clone(&self.previews);
         let worker = crate::pin::enqueue_decode(&failure_path, move || {
             match crate::pin::guarded_decode(|| decode_pin(&path, &previews)) {
-                Ok(content) => host.schedule_open(id, content),
+                Ok(content) => host.schedule_open(id, path, content, language),
                 Err(error) => host.report(PinEvent::Failed { id, path, error }),
             }
         });
@@ -358,18 +417,78 @@ impl<H: 'static> PinHost<H> {
         id
     }
 
-    /// Programa en el hilo de UI la apertura de la ventana `id` con `content`.
+    /// Programa en el hilo de UI la apertura del overlay `id` con `content`.
     ///
-    /// Se puede llamar desde cualquier hilo: `AppHandle::update` ejecuta el cierre en el hilo
-    /// de UI y `rune::open_window` encola la ventana para el final del turno.
-    fn schedule_open(&self, id: PinId, content: PinContent) {
+    /// Se puede llamar desde cualquier hilo: `AppHandle::update` ejecuta la
+    /// creación en el hilo de UI y `AppHandle::overlay` encola el overlay para
+    /// el siguiente turno.
+    fn schedule_open(&self, id: PinId, path: PathBuf, content: PinContent, language: Language) {
         let ui = self.ui.clone();
+        let overlay_ui = self.ui.clone();
         let events = Arc::clone(&self.events);
         let registry = Arc::clone(&self.registry);
         ui.update(move |_, _| {
-            let _ = open_window(tracked_window(id, content, Arc::clone(&registry), events));
-            registry.insert(id);
+            let key = key_for(id);
+            let display_size = primary_display_size_pt().unwrap_or((1280.0, 720.0));
+            let geometry = initial_pin_geometry(display_size, id);
+            let overlay_slot: PinOverlaySlot = Arc::new(Mutex::new(None));
+            let window = PinWindow::default();
+            window.attach_overlay(Arc::downgrade(&overlay_slot), geometry);
+
+            let action_events = Arc::clone(&events);
+            let action_registry = Arc::clone(&registry);
+            let action_path = path.clone();
+            let on_action: OnPinAction = Arc::new(move |command: PinCommand| match command {
+                PinCommand::Unpin => close_pin(id, &action_registry, &action_events),
+                other => action_events(PinEvent::Action {
+                    id,
+                    path: action_path.clone(),
+                    command: other,
+                }),
+            });
+
+            let opened_events = Arc::clone(&events);
+            let opened_key = key.clone();
+            let overlay_window = window.clone();
+            let build = move || {
+                let state = Pin::with_window(content, overlay_window)
+                    .with_language(language)
+                    .with_action(on_action);
+                let mut announced = false;
+                let spec = OverlaySpec::new(OVERLAY_NAME, PIN_SIZE, pin_view)
+                    .options(pinned_overlay_options(geometry))
+                    .wayland_layer(WaylandLayer::Overlay)
+                    .exclusive_zone(ExclusiveZone::Ignore)
+                    .on_key(pin_handle_key)
+                    .on_availability(pin_availability)
+                    .on_created(move |_created: OverlayCreated| {
+                        if !announced {
+                            announced = true;
+                            opened_events(PinEvent::Opened {
+                                id,
+                                key: opened_key.clone(),
+                            });
+                        }
+                    });
+                (spec, state)
+            };
+            let handle = overlay_ui.overlay(build);
+            *lock(&overlay_slot) = Some(handle.clone());
+            registry.insert(
+                id,
+                PinEntry {
+                    key,
+                    overlay: overlay_slot,
+                },
+            );
+            handle.show();
         });
+    }
+
+    /// Cierra la ventana fijada `id`, si sigue abierta.
+    #[allow(dead_code)]
+    pub fn close(&self, id: PinId) {
+        close_pin(id, &self.registry, &self.events);
     }
 
     /// Cuántas ventanas fijadas hay registradas ahora mismo.
@@ -380,30 +499,6 @@ impl<H: 'static> PinHost<H> {
     fn report(&self, event: PinEvent) {
         (self.events)(event);
     }
-}
-
-/// `WindowSpec` interno que además retira el registro y emite `Opened`/`Closed`.
-fn tracked_window(
-    id: PinId,
-    content: PinContent,
-    registry: Arc<Registry>,
-    events: OnPinEvent,
-) -> WindowSpec<Pin> {
-    let opened_events = Arc::clone(&events);
-    let opened_key = key_for(id);
-    let closed_registry = registry;
-    let closed_events = events;
-    pinned_window_with(id, content, move |_| {
-        opened_events(PinEvent::Opened {
-            id,
-            key: opened_key,
-        });
-    })
-    .on_window_released(move |window| {
-        let key = window.key().to_owned();
-        closed_registry.forget(id);
-        closed_events(PinEvent::Closed { id, key });
-    })
 }
 
 /// Decodifica el PNG en el hilo llamante (nunca debe ser el de UI) y lo
@@ -424,6 +519,56 @@ mod tests {
             (440.0, 310.0),
             "debe seguir al AppSpec de pin::spec (src/pin.rs:374)"
         );
+        assert_eq!(PIN_SIZE, crate::pin::spec().size);
+    }
+
+    #[test]
+    fn pinned_overlay_options_request_real_always_on_top_and_capture_exclusion() {
+        let geometry = PinGeometry {
+            x: 10.0,
+            y: 20.0,
+            width: PIN_SIZE.0,
+            height: PIN_SIZE.1,
+        };
+        let options = pinned_overlay_options(geometry);
+        assert_eq!(
+            options.placement,
+            Some(rune::OverlayPlacement::Rect {
+                x: 10.0,
+                y: 20.0,
+                width: PIN_SIZE.0,
+                height: PIN_SIZE.1,
+            }),
+            "la posición se controla con OverlayPlacement::Rect para poder arrastrar"
+        );
+        assert_eq!(options.display, DisplayTarget::Primary);
+        assert!(
+            options.exclude_from_capture,
+            "la fijada no debe salir en las capturas propias"
+        );
+        assert_eq!(
+            options.keys,
+            KeyPolicy::OnDemand,
+            "Escape y flechas tras pulsar, sin robar el foco al abrir"
+        );
+        assert_eq!(options.input, OverlayInput::All);
+        assert!(!options.follow_pointer);
+        assert_eq!(OVERLAY_NAME, "capturador-fijada");
+    }
+
+    #[test]
+    fn initial_pin_geometry_centers_cascades_and_stays_in_bounds() {
+        let first = initial_pin_geometry((1920.0, 1080.0), 1);
+        assert_eq!((first.x, first.y), (740.0, 385.0));
+        assert_eq!((first.width, first.height), PIN_SIZE);
+        let second = initial_pin_geometry((1920.0, 1080.0), 2);
+        assert_eq!((second.x, second.y), (764.0, 409.0));
+        let tiny = initial_pin_geometry((320.0, 200.0), 1);
+        assert_eq!((tiny.x, tiny.y), (0.0, 0.0));
+        let fallback = initial_pin_geometry((f32::NAN, 0.0), 1);
+        assert!(fallback.x >= 0.0 && fallback.y >= 0.0);
+        assert!(fallback.x + fallback.width <= 1280.0);
+        assert!(fallback.y + fallback.height <= 720.0);
     }
 
     #[test]

@@ -2,10 +2,14 @@
 //!
 //! # Contrato de la ventana fijada
 //!
-//! * Escape y el botón «Desfijar» cierran la ventana (`Tx::close_window`).
-//! * Las flechas mueven la ventana del pin unos puntos lógicos (Shift: paso largo). El paso
-//!   físico lo decide el *scale* del monitor (`WindowHandle::placement().scale`), porque
-//!   `WindowHandle::set_position` trabaja en píxeles físicos del escritorio.
+//! * La raíz y la imagen son arrastrables con el ratón: actualizan la posición lógica
+//!   del overlay (`OverlayPlacement::Rect`) mediante `PinWindow::move_to`, sin depender
+//!   del gestor de ventanas. Los botones de la barra conservan su pulsación y no arrastran.
+//! * La barra superior reutiliza los iconos, la paleta y los textos de la interfaz de
+//!   captura: guardar, copiar, copiar ruta, fijar (activo), abrir, quitar del lote y
+//!   «Desfijar». Las acciones del hub se delegan con `OnPinAction`.
+//! * Escape y el botón «Desfijar» cierran la ventana (`Tx::close_window` si no hay hub).
+//! * Las flechas mueven la posición lógica unos puntos (Shift: paso largo).
 //! * `O` cicla la opacidad (100 → 75 → 50 → 25 %), `+`/`-` ciclan el zoom y `F`, `1`, `2`
 //!   seleccionan Ajustar / 100 % / 200 %.
 //! * El zoom conserva la proporción: Ajustar usa `SurfaceFit::Fit`, y 100 %/200 % dibujan la
@@ -58,8 +62,10 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 
+use crate::preferences::Language;
 use rune::{
-    AppSpec, Cx, El, Key, KeyEvent, Pixels, SurfaceFit, Tx, WindowHandle, col, el, row, text, tok,
+    AppSpec, Color, Cx, Drag, El, Key, KeyEvent, OverlayHandle, OverlayPlacement, Phase, Pixels,
+    SurfaceFit, TextStyle, Tx, WindowHandle, col, el, row, text,
 };
 
 /// Paso lógico (en puntos) de una pulsación de flecha.
@@ -822,47 +828,160 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// Posición y tamaño lógicos de una ventana fijada dentro de su pantalla.
+///
+/// En Wayland layer-shell las coordenadas de [`OverlayPlacement::Rect`] son
+/// puntos lógicos desde la esquina superior izquierda de la salida; en el
+/// resto de plataformas Rune hace la conversión a píxeles físicos.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PinGeometry {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl PinGeometry {
+    /// Colocación lista para `OverlayHandle::set_placement`.
+    pub fn placement(self) -> OverlayPlacement {
+        OverlayPlacement::Rect {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+        }
+    }
+}
+
+/// Hueco compartido con el registro de pins para conservar el `OverlayHandle`
+/// sin crear un ciclo de referencias: el estado `Pin` guarda un `Weak` a este
+/// `Arc` y el `PinHost` conserva el `Arc` fuerte.
+pub(crate) type PinOverlaySlot = Arc<Mutex<Option<OverlayHandle<Pin>>>>;
+
 /// Enlace de ida y vuelta con la ventana nativa de este pin.
 ///
-/// `pin_runtime` rellena el hueco en `on_created` (mismo `Arc` que el estado `Pin`), y la vista
-/// y el manejador de teclas lo leen. Es `Clone` y barato: compartir el hueco entre el estado y
-/// la factoría de ventanas no duplica estado ni rompe los IDs/claves de `pin_runtime`.
+/// `pin_runtime` rellena el hueco en `on_created`/`attach_overlay` (mismo `Arc`
+/// que el estado `Pin`), y la vista y el manejador de teclas lo leen. Es
+/// `Clone` y barato: compartir el hueco entre el estado y la factoría no
+/// duplica estado ni rompe los IDs/claves de `pin_runtime`.
 #[derive(Clone, Default)]
 pub struct PinWindow {
-    slot: Arc<Mutex<Option<WindowHandle>>>,
+    slot: Arc<Mutex<PinWindowSlot>>,
+}
+
+#[derive(Default)]
+struct PinWindowSlot {
+    /// Ventana nativa clásica (compatibilidad y pruebas de `WindowSpec`).
+    window: Option<WindowHandle>,
+    geometry: Option<PinGeometry>,
+    overlay: Option<std::sync::Weak<Mutex<Option<OverlayHandle<Pin>>>>>,
 }
 
 impl PinWindow {
-    /// La ventana nativa, si Rune ya la creó.
+    /// La ventana nativa clásica, si Rune ya la creó.
     pub fn handle(&self) -> Option<WindowHandle> {
-        lock(&self.slot).clone()
+        lock(&self.slot).window.clone()
     }
 
-    /// Guarda la ventana nativa. Idempotente; una segunda llamada reemplaza el handle.
+    /// Guarda la ventana nativa clásica. Idempotente.
     pub fn attach(&self, handle: WindowHandle) {
-        *lock(&self.slot) = Some(handle);
+        lock(&self.slot).window = Some(handle);
     }
 
-    /// `true` si la factoría ya enlazó la ventana.
+    /// Enlaza el handle de overlay (débil) y la geometría lógica inicial.
+    pub(crate) fn attach_overlay(
+        &self,
+        overlay: std::sync::Weak<Mutex<Option<OverlayHandle<Pin>>>>,
+        geometry: PinGeometry,
+    ) {
+        let mut state = lock(&self.slot);
+        state.overlay = Some(overlay);
+        state.geometry = Some(geometry);
+    }
+
+    /// Estado con geometría lógica conocida y sin handle, útil en pruebas headless.
+    pub fn with_geometry(geometry: PinGeometry) -> Self {
+        let window = Self::default();
+        lock(&window.slot).geometry = Some(geometry);
+        window
+    }
+
+    /// Geometría lógica actual.
+    pub fn geometry(&self) -> Option<PinGeometry> {
+        lock(&self.slot).geometry
+    }
+
+    /// Posición lógica actual `(x, y)`.
+    pub fn position(&self) -> Option<(f32, f32)> {
+        lock(&self.slot).geometry.map(|geometry| (geometry.x, geometry.y))
+    }
+
+    /// `true` si la factoría ya enlazó la ventana o el overlay.
     pub fn is_attached(&self) -> bool {
-        lock(&self.slot).is_some()
+        let state = lock(&self.slot);
+        state.window.is_some() || state.geometry.is_some()
+    }
+
+    /// Mueve la ventana a la posición lógica `(x, y)`.
+    ///
+    /// En overlay actualiza la geometría y pide `set_placement`; sin handle
+    /// (headless o antes de crear la ventana) solo conserva la geometría. Un
+    /// valor no finito se rechaza sin tocar nada.
+    pub fn move_to(&self, x: f32, y: f32) -> bool {
+        if !x.is_finite() || !y.is_finite() {
+            return false;
+        }
+        let (geometry, overlay) = {
+            let mut state = lock(&self.slot);
+            let Some(geometry) = &mut state.geometry else {
+                return false;
+            };
+            geometry.x = x;
+            geometry.y = y;
+            let geometry = *geometry;
+            (geometry, state.overlay.as_ref().and_then(std::sync::Weak::upgrade))
+        };
+        if let Some(slot) = overlay {
+            let handle = lock(&slot).clone();
+            if let Some(handle) = handle {
+                handle.set_placement(Some(geometry.placement()));
+            }
+        }
+        true
     }
 
     /// Mueve la ventana `step_points` puntos lógicos en `direction`.
     ///
-    /// Lee la posición física actual con `WindowHandle::placement` (hilo de UI) y escribe la
-    /// nueva con `WindowHandle::set_position`. Devuelve `false` cuando la ventana aún no existe
-    /// o no está colocada (headless, Wayland sin posición): el movimiento es un no-op seguro.
+    /// `false` cuando la ventana aún no tiene geometría (headless antes de
+    /// enlazar o `WindowSpec` sin `on_created`): es un no-op seguro.
     pub fn nudge(&self, direction: Nudge, step_points: f32) -> bool {
-        let Some(handle) = self.handle() else {
+        let Some(geometry) = self.geometry() else {
             return false;
         };
-        let Some(placement) = handle.placement() else {
-            return false;
+        // Compatibilidad con la ventana clásica: si solo hay WindowHandle,
+        // conserva el movimiento físico que ya existía.
+        let has_overlay = lock(&self.slot).overlay.is_some();
+        if let Some(handle) = self.handle().filter(|_| !has_overlay) {
+            let Some(placement) = handle.placement() else {
+                return false;
+            };
+            let next =
+                nudge_position(placement.position, direction, step_points, placement.scale);
+            handle.set_position(next);
+            return true;
+        }
+        let step = if step_points.is_finite() && step_points > 0.0 {
+            step_points
+        } else {
+            NUDGE_POINTS
         };
-        let next = nudge_position(placement.position, direction, step_points, placement.scale);
-        handle.set_position(next);
-        true
+        let (dx, dy) = match direction {
+            Nudge::Left => (-step, 0.0),
+            Nudge::Right => (step, 0.0),
+            Nudge::Up => (0.0, -step),
+            Nudge::Down => (0.0, step),
+        };
+        self.move_to(geometry.x + dx, geometry.y + dy)
     }
 
     /// `true` si ambos huecos son la misma ventana (mismo `Arc`).
@@ -871,14 +990,14 @@ impl PinWindow {
     }
 
     /// Pide un repintado sin cambiar foco, controles ni identidad de ventana.
-    ///
-    /// Rune (rev `a32440d`) no expone `request_redraw` en `WindowHandle`. El
-    /// único despertar público sin efecto visible es el estado de inhibición
-    /// de reposo: cambiarlo y restaurarlo encola dos `WakeEvent::KeepAwake`,
-    /// y el host pide redibujado cuando el estado cambia; el valor final es el
-    /// original. Sin ventana enlazada (headless, antes de `on_created`) no
-    /// hace nada. Es seguro desde cualquier hilo.
     pub fn wake(&self) {
+        let overlay = lock(&self.slot).overlay.as_ref().and_then(std::sync::Weak::upgrade);
+        if let Some(slot) = overlay {
+            if let Some(handle) = lock(&slot).clone() {
+                handle.update(|_, _| {});
+                return;
+            }
+        }
         let Some(handle) = self.handle() else {
             return;
         };
@@ -888,13 +1007,47 @@ impl PinWindow {
     }
 }
 
-#[derive(Default)]
+/// Acción que un botón de la ventana fijada pide al hub.
+///
+/// El pin no ejecuta por sí mismo el guardado, el portapapeles ni el lote: los
+/// reenvía al estado del hub con el mismo flujo que la barra de captura.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinCommand {
+    Save,
+    Copy,
+    CopyPath,
+    Open,
+    Remove,
+    Unpin,
+}
+
+/// Callback de acciones del pin. `Send + Sync` porque se guarda en el estado
+/// del overlay y se invoca en el hilo de UI.
+pub type OnPinAction = Arc<dyn Fn(PinCommand) + Send + Sync + 'static>;
+
 pub struct Pin {
     pub content: Option<PinContent>,
     pub opacity: Opacity,
     pub zoom: Zoom,
-    /// Ventana nativa de este pin; la rellena `pin_runtime::pinned_window` en `on_created`.
+    /// Ventana/overlay de este pin; lo rellena `pin_runtime` al crearlo.
     pub window: PinWindow,
+    /// Idioma de las etiquetas de la barra.
+    pub language: Language,
+    /// Acciones del hub; si falta (pruebas o `--snap`) «Desfijar» cierra con `Tx`.
+    pub on_action: Option<OnPinAction>,
+}
+
+impl Default for Pin {
+    fn default() -> Self {
+        Self {
+            content: None,
+            opacity: Opacity::default(),
+            zoom: Zoom::default(),
+            window: PinWindow::default(),
+            language: Language::default(),
+            on_action: None,
+        }
+    }
 }
 
 impl Pin {
@@ -902,9 +1055,30 @@ impl Pin {
     pub fn with_window(content: PinContent, window: PinWindow) -> Self {
         Self {
             content: Some(content),
-            opacity: Opacity::default(),
-            zoom: Zoom::default(),
             window,
+            ..Self::default()
+        }
+    }
+
+    /// Idioma de las etiquetas de la barra.
+    pub fn with_language(mut self, language: Language) -> Self {
+        self.language = language;
+        self
+    }
+
+    /// Callback de acciones del hub.
+    pub fn with_action(mut self, action: OnPinAction) -> Self {
+        self.on_action = Some(action);
+        self
+    }
+
+    /// Ejecuta una acción de la barra. En producción la atiende el hub; si no
+    /// hay callback, «Desfijar» conserva el cierre directo de `WindowSpec`.
+    pub fn dispatch(&self, command: PinCommand, tx: &mut Tx) {
+        if let Some(action) = &self.on_action {
+            action(command);
+        } else if command == PinCommand::Unpin {
+            tx.close_window();
         }
     }
 
@@ -933,6 +1107,64 @@ impl Pin {
     }
 }
 
+/// Calcula la posición lógica nueva del pin durante un arrastre.
+///
+/// En hosts con ventana real que notifican `window_moved` (Windows/X11/macOS),
+/// `travel` es el desplazamiento total del puntero en puntos y se suma al
+/// origen inicial. En Wayland layer-shell no hay posición global del puntero:
+/// el puntero local se mide contra la superficie, así que se aplica su delta
+/// local al origen actual.
+pub fn drag_position(
+    window_backed: bool,
+    start: (f32, f32),
+    current: (f32, f32),
+    start_pointer: (f32, f32),
+    current_pointer: (f32, f32),
+    travel: (f32, f32),
+) -> (f32, f32) {
+    if window_backed {
+        (start.0 + travel.0, start.1 + travel.1)
+    } else {
+        (
+            current.0 + (current_pointer.0 - start_pointer.0),
+            current.1 + (current_pointer.1 - start_pointer.1),
+        )
+    }
+}
+
+/// Arrastre manual de la ventana fijada: mueve la posición lógica desde la
+/// barra o desde la imagen sin depender del gestor de ventanas.
+fn drag_handler(s: &mut Pin, d: &mut Drag, _: &mut Tx) {
+    match d.phase {
+        Phase::Down => {
+            if let Some((x, y)) = s.window.position() {
+                let pointer = d.window_point();
+                d.set_data_rect([pointer[0], pointer[1], x, y]);
+                d.data = 1.0;
+            }
+        }
+        Phase::Move => {
+            if d.data == 0.0 {
+                return;
+            }
+            let data = d.data_rect();
+            let start = (data[2], data[3]);
+            let current = s.window.position().unwrap_or(start);
+            let pointer = d.window_point();
+            let next = drag_position(
+                d.screen_point().is_some(),
+                start,
+                current,
+                (data[0], data[1]),
+                (pointer[0], pointer[1]),
+                (d.dx, d.dy),
+            );
+            s.window.move_to(next.0, next.1);
+        }
+        Phase::Up => {}
+    }
+}
+
 fn scene_pinned(pin: &mut Pin) {
     let rgba = crate::screenshots::sample_rgba(640, 400, 3);
     pin.content = Some(PinContent::from_pixels(
@@ -955,10 +1187,10 @@ pub fn spec() -> AppSpec<Pin> {
 ///
 /// Las flechas se consumen siempre en esta ventana: el pin no tiene foco navegable que mover y
 /// reposeer la ventana es la acción esperada. Escape se conserva tal cual.
-fn handle_key(state: &mut Pin, event: &KeyEvent, tx: &mut Tx) -> bool {
+pub(crate) fn handle_key(state: &mut Pin, event: &KeyEvent, tx: &mut Tx) -> bool {
     match &event.key {
         Key::Escape => {
-            tx.close_window();
+            state.dispatch(PinCommand::Unpin, tx);
             true
         }
         Key::Left => state.nudge_once(Nudge::Left, event.mods.shift),
@@ -1002,105 +1234,189 @@ fn handle_key(state: &mut Pin, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-fn control(theme: &tok::Theme, key: &str, label: &str, selected: bool) -> El {
+fn control(p: &crate::panel_theme::Palette, key: &str, label: &str, selected: bool) -> El {
     let (fill, color) = if selected {
-        (theme.text, theme.bg)
+        (p.accent, p.on_accent)
     } else {
-        (theme.control_off, theme.text)
+        (p.surface, p.text_secondary)
     };
     el().key(key)
         .role("button")
         .label(label)
         .focusable(true)
+        .cursor(rune::Cursor::Pointer)
         .center()
-        .padding(5.0)
+        .h(22.0)
+        .px(8.0)
         .radius(5.0)
         .fill(fill)
-        .child(text(label).color(color))
+        .hover_fill(if selected {
+            p.accent_hover
+        } else {
+            p.surface_hover
+        })
+        .child(text(label).font(TextStyle::new(11.0, 500.0)).color(color))
 }
 
-fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
-    let theme = tok::theme(cx.system_dark());
+pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
+    use crate::{capture_toolbar, i18n, icons, panel_theme};
+    let palette = panel_theme::palette(cx.system_dark());
+    let lang = s.language;
     let title = match &s.content {
         Some(c) => {
             let (width, height) = c.original_size();
-            format!("Fijada · {width} × {height}")
+            i18n::trf(
+                lang,
+                "pin.title",
+                &[("width", &width.to_string()), ("height", &height.to_string())],
+            )
         }
-        None => "Captura fijada".into(),
+        None => i18n::tr(lang, "pin.empty").to_owned(),
     };
-    let bar = row()
-        .w_full()
-        .gap(8.0)
-        .center()
-        .child(
-            el().grow(1.0)
-                .window_drag()
-                .padding(4.0)
-                .child(text(title).color(theme.text)),
-        )
-        .child(
-            el().key("pin-opacity")
-                .role("button")
-                .label(format!(
-                    "Opacidad {} %. Pulsa para cambiar entre 100, 75, 50 y 25 por ciento.",
-                    s.opacity.percent()
-                ))
-                .focusable(true)
-                .center()
-                .padding(6.0)
-                .radius(5.0)
-                .fill(theme.control_off)
-                .on_press_tx(|s: &mut Pin, _: &mut Tx| {
-                    s.opacity = s.opacity.next();
-                    s.touch_content();
-                })
-                .child(text(s.opacity.label()).color(theme.text)),
-        )
-        .child(
-            el().key("unpin")
-                .role("button")
-                .label("Desfijar")
-                .focusable(true)
-                .padding(6.0)
-                .radius(5.0)
-                .fill(theme.control_off)
-                .on_press_tx(|_: &mut Pin, tx: &mut Tx| tx.close_window())
-                .child(text("Desfijar").color(theme.text)),
-        );
 
-    let mut zoom = row().w_full().gap(6.0).center();
+    let toolbar = capture_toolbar::bar("pin-toolbar", &palette)
+        .child(capture_toolbar::drag_grip(&palette))
+        .child(
+            el().key("pin-title")
+                .help(i18n::tr(lang, "pin.drag_help"))
+                .grow(1.0)
+                .px(4.0)
+                .child(
+                text(title)
+                    .font(TextStyle::new(11.5, 550.0))
+                    .color(palette.text_secondary),
+            ),
+        )
+        .child(capture_toolbar::action_button(
+            &palette,
+            "pin-save",
+            &icons::SAVE,
+            i18n::tr(lang, "action.save"),
+            false,
+            false,
+            true,
+            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Save, tx),
+        ))
+        .child(capture_toolbar::action_button(
+            &palette,
+            "pin-copy",
+            &icons::COPY,
+            i18n::tr(lang, "toast.copy"),
+            false,
+            false,
+            true,
+            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Copy, tx),
+        ))
+        .child(capture_toolbar::action_button(
+            &palette,
+            "pin-copy-path",
+            &icons::FOLDER,
+            i18n::tr(lang, "toast.path"),
+            false,
+            false,
+            true,
+            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::CopyPath, tx),
+        ))
+        .child(capture_toolbar::action_button(
+            &palette,
+            "pin-pin",
+            &icons::PIN,
+            i18n::tr(lang, "pin.pinned"),
+            true,
+            false,
+            false,
+            |_: &mut Pin, _: &mut Tx| {},
+        ))
+        .child(capture_toolbar::action_button(
+            &palette,
+            "pin-open",
+            &icons::WINDOW,
+            i18n::tr(lang, "toast.open"),
+            false,
+            false,
+            true,
+            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Open, tx),
+        ))
+        .child(capture_toolbar::action_button(
+            &palette,
+            "pin-remove",
+            &icons::TRASH,
+            i18n::tr(lang, "toast.remove"),
+            false,
+            true,
+            true,
+            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Remove, tx),
+        ))
+        .child(el().size(1.0, 16.0).fill(palette.border))
+        .child(capture_toolbar::action_button(
+            &palette,
+            "unpin",
+            &icons::CLOSE,
+            i18n::tr(lang, "pin.unpin"),
+            false,
+            false,
+            true,
+            |s: &mut Pin, tx: &mut Tx| s.dispatch(PinCommand::Unpin, tx),
+        ));
+
+    let mut controls = row().w_full().h(22.0).gap(4.0).center();
+    controls = controls.child(
+        control(
+            &palette,
+            "pin-opacity",
+            &format!("Opacidad {} %", s.opacity.percent()),
+            false,
+        )
+        .label(format!(
+            "Opacidad {} %. Pulsa para cambiar entre 100, 75, 50 y 25 por ciento.",
+            s.opacity.percent()
+        ))
+        .on_press_tx(|s: &mut Pin, _: &mut Tx| {
+            s.opacity = s.opacity.next();
+            s.touch_content();
+        }),
+    );
     for mode in Zoom::ALL {
         let selected = s.zoom == mode;
-        let mut button = control(&theme, mode.key(), mode.label(), selected).grow(1.0);
-        button = button.on_press_tx(move |s: &mut Pin, _: &mut Tx| {
-            s.zoom = mode;
-            s.touch_content();
-        });
-        zoom = zoom.child(button);
+        controls = controls.child(
+            control(&palette, mode.key(), mode.label(), selected)
+                .grow(1.0)
+                .on_press_tx(move |s: &mut Pin, _: &mut Tx| {
+                    s.zoom = mode;
+                    s.touch_content();
+                }),
+        );
     }
 
     let mut panel = col()
         .key("pin-root")
         .w_full()
         .h_full()
-        .padding(9.0)
-        .gap(6.0)
+        .padding(capture_toolbar::CARD_PADDING_PT)
+        .gap(3.0)
         .radius(WINDOW_RADIUS)
         // El relleno de la raíz es la única superficie opaca de una ventana
         // translúcida: el clip redondeado deja transparentes las esquinas (el
         // radio solo no basta en todos los caminos de pintado).
         .clip_rounded(WINDOW_RADIUS)
-        .fill(theme.bg)
+        .fill(capture_toolbar::glass_fill(&palette))
+        .gradient(capture_toolbar::glass_sheen(&palette), Color::TRANSPARENT)
+        .cursor(rune::Cursor::Grab)
         .layer_opacity(s.opacity.alpha())
-        .child(bar)
-        .child(zoom);
+        .on_drag(drag_handler)
+        .child(toolbar)
+        .child(controls);
     if let Some(content) = &s.content {
         let viewport = el()
             .key("pin-viewport")
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .clip_soft(0.0);
+            .radius(capture_toolbar::CAPTURE_CARD_RADIUS_PT)
+            .clip_rounded(capture_toolbar::CAPTURE_CARD_RADIUS_PT)
+            .clip_soft(0.0)
+            .fill(capture_toolbar::glass_fill(&palette))
+            .border(0.5, panel_theme::alpha(palette.border, 120));
         // `image_for_window` nunca bloquea: si el presupuesto desalojó la
         // preview, pide la re-decodificación al worker y aquí se dibuja un
         // placeholder hasta que llegue (la ventana se repinta al aterrizar).
@@ -1112,8 +1428,7 @@ fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
                     .pixels_fit(&pixels, SurfaceFit::Fit)
                     .surface_unscaled(s.zoom.unscaled())
                     .scale(s.zoom.scale())
-                    .label(content.name().to_owned())
-                    .window_drag(),
+                    .label(content.name().to_owned()),
             )
         } else {
             viewport.child(
@@ -1121,7 +1436,7 @@ fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
                     .w_full()
                     .h_full()
                     .center()
-                    .child(text("Cargando vista previa…").color(theme.text)),
+                    .child(text(i18n::tr(lang, "pin.loading")).color(palette.text)),
             )
         };
         panel = panel.child(viewport);
@@ -1829,5 +2144,206 @@ mod tests {
         assert_eq!(second.opacity, Opacity::FULL);
         assert_eq!(second.zoom, Zoom::Fit);
         assert!(!first.window.is_attached() && !second.window.is_attached());
+    }
+
+    fn sample_pin(window: PinWindow) -> Pin {
+        Pin::with_window(
+            PinContent::from_pixels(
+                "Captura fijada.png",
+                (640, 400),
+                Pixels::from_rgba(640, 400, vec![24; 640 * 400 * 4]),
+            ),
+            window,
+        )
+    }
+
+    fn pin_window_at(x: f32, y: f32) -> PinWindow {
+        PinWindow::with_geometry(PinGeometry {
+            x,
+            y,
+            width: crate::pin_runtime::PIN_SIZE.0,
+            height: crate::pin_runtime::PIN_SIZE.1,
+        })
+    }
+
+    #[test]
+    fn pin_toolbar_reuses_capture_actions_and_dispatches_commands() {
+        let seen: Arc<Mutex<Vec<PinCommand>>> = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let pin = sample_pin(pin_window_at(100.0, 100.0))
+            .with_action(Arc::new(move |command| sink.lock().unwrap().push(command)));
+        let presentation = spec();
+        let mut runtime = rune::Runtime::new(
+            pin,
+            presentation.view,
+            presentation.size,
+            rune::Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+
+        for key in [
+            "pin-root",
+            "pin-toolbar",
+            "pin-save",
+            "pin-copy",
+            "pin-copy-path",
+            "pin-pin",
+            "pin-open",
+            "pin-remove",
+            "unpin",
+            "pin-opacity",
+            "pin-zoom-fit",
+            "pin-zoom-100",
+            "pin-zoom-200",
+            "pin-viewport",
+            "pin-image",
+        ] {
+            assert!(runtime.find(key).is_some(), "falta el control {key}");
+        }
+
+        for key in [
+            "pin-save",
+            "pin-copy",
+            "pin-copy-path",
+            "pin-open",
+            "pin-remove",
+            "unpin",
+        ] {
+            runtime.click(key);
+            runtime.frame(0.0);
+        }
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![
+                PinCommand::Save,
+                PinCommand::Copy,
+                PinCommand::CopyPath,
+                PinCommand::Open,
+                PinCommand::Remove,
+                PinCommand::Unpin,
+            ]
+        );
+    }
+
+    #[test]
+    fn dragging_the_image_or_toolbar_moves_the_pinned_window() {
+        let presentation = spec();
+        let mut runtime = rune::Runtime::new(
+            sample_pin(pin_window_at(100.0, 100.0)),
+            presentation.view,
+            presentation.size,
+            rune::Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let (image_x, image_y) = runtime.find("pin-image").expect("imagen visible");
+
+        runtime.pointer_move(image_x, image_y);
+        runtime.pointer_down(image_x, image_y);
+        runtime.frame(0.0);
+        runtime.pointer_move(image_x + 40.0, image_y - 25.0);
+        runtime.frame(0.0);
+        runtime.pointer_up(image_x + 40.0, image_y - 25.0);
+        runtime.frame(0.0);
+        assert_eq!(
+            runtime.state.window.position(),
+            Some((140.0, 75.0)),
+            "arrastrar la imagen mueve el pin en puntos lógicos"
+        );
+
+        let (title_x, title_y) = runtime.find("pin-title").expect("título arrastrable");
+        runtime.pointer_move(title_x, title_y);
+        runtime.pointer_down(title_x, title_y);
+        runtime.frame(0.0);
+        runtime.pointer_move(title_x + 20.0, title_y + 10.0);
+        runtime.frame(0.0);
+        runtime.pointer_up(title_x + 20.0, title_y + 10.0);
+        runtime.frame(0.0);
+        assert_eq!(
+            runtime.state.window.position(),
+            Some((160.0, 85.0)),
+            "arrastrar desde la barra también mueve el pin"
+        );
+
+        let before = runtime.state.window.position();
+        let (button_x, button_y) = runtime.find("pin-copy").expect("botón copiar");
+        runtime.pointer_move(button_x, button_y);
+        runtime.pointer_down(button_x, button_y);
+        runtime.frame(0.0);
+        runtime.pointer_move(button_x + 30.0, button_y + 20.0);
+        runtime.frame(0.0);
+        runtime.pointer_up(button_x + 30.0, button_y + 20.0);
+        runtime.frame(0.0);
+        assert_eq!(
+            runtime.state.window.position(),
+            before,
+            "pulsar un botón de la barra no arrastra la ventana"
+        );
+    }
+
+    #[test]
+    fn drag_position_covers_window_backed_and_wayland_layer_hosts() {
+        // Host con ventana real: el viaje total del puntero es independiente
+        // del movimiento de la ventana.
+        assert_eq!(
+            drag_position(
+                true,
+                (100.0, 100.0),
+                (130.0, 110.0),
+                (10.0, 10.0),
+                (10.0, 10.0),
+                (30.0, 10.0),
+            ),
+            (130.0, 110.0)
+        );
+        // Wayland layer-shell: el puntero local se mide contra la superficie;
+        // tras moverla, el punto local vuelve al de pulsación.
+        assert_eq!(
+            drag_position(
+                false,
+                (100.0, 100.0),
+                (100.0, 100.0),
+                (10.0, 10.0),
+                (40.0, 20.0),
+                (0.0, 0.0),
+            ),
+            (130.0, 110.0)
+        );
+        assert_eq!(
+            drag_position(
+                false,
+                (100.0, 100.0),
+                (130.0, 110.0),
+                (10.0, 10.0),
+                (10.0, 10.0),
+                (0.0, 0.0),
+            ),
+            (130.0, 110.0)
+        );
+    }
+
+    #[test]
+    fn arrow_keys_nudge_logical_geometry_and_reject_invalid_positions() {
+        let window = pin_window_at(100.0, 100.0);
+        let mut pin = sample_pin(window.clone());
+        let mut tx = Tx::default();
+        assert_eq!(window.position(), Some((100.0, 100.0)));
+        for (key, mods, expected) in [
+            (Key::Right, Mods::default(), (108.0, 100.0)),
+            (Key::Left, Mods::default(), (100.0, 100.0)),
+            (Key::Up, Mods::default(), (100.0, 92.0)),
+            (
+                Key::Down,
+                Mods {
+                    shift: true,
+                    ..Mods::default()
+                },
+                (100.0, 124.0),
+            ),
+        ] {
+            assert!(handle_key(&mut pin, &KeyEvent { key, mods }, &mut tx));
+            assert_eq!(pin.window.position(), Some(expected));
+        }
+        assert!(!pin.window.move_to(f32::NAN, 0.0));
+        assert_eq!(pin.window.position(), Some((100.0, 124.0)));
     }
 }
