@@ -102,15 +102,6 @@ struct OverlayState {
     send: Sender<Command>,
 }
 
-fn overlay_key(s: &mut Sender<Command>, e: &rune::KeyEvent, _: &mut Tx) -> bool {
-    if e.key == rune::Key::Escape {
-        let _ = s.send(Command::Cancel);
-        true
-    } else {
-        false
-    }
-}
-
 fn overlay_unavailable(s: &mut OverlayState, availability: Availability, _: &mut Tx) {
     if availability == Availability::Unavailable {
         let _ = s.send.send(Command::Unavailable);
@@ -142,6 +133,51 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
     let theme = crate::panel_theme::palette(cx.system_dark());
     let accent = theme.accent;
     let crop = s.crop;
+    if s.extension.live {
+        let (fw, fh) = (crop.frame.0 as f32, crop.frame.1 as f32);
+        let scale = (w / fw).min(h / fh).max(0.);
+        // El borde queda fuera del recorte: sigue visible en pantalla y no
+        // contamina los píxeles del PNG que se está cosiendo.
+        const GAP: f32 = 4.;
+        let outline = el()
+            .key("live-outline")
+            .absolute(
+                crop.left as f32 * scale - GAP,
+                crop.top as f32 * scale - GAP,
+            )
+            .size(
+                crop.width as f32 * scale + GAP * 2.,
+                crop.height as f32 * scale + GAP * 2.,
+            )
+            .border(2., accent);
+        let selector = el()
+            .key("preview")
+            .size(fw * scale, fh * scale)
+            .on_drag(|s: &mut OverlayState, d, tx| {
+                if d.cancelled() {
+                    let _ = s.send.send(Command::Cancel);
+                    return;
+                }
+                if d.phase == rune::Phase::Up {
+                    let _ = s.send.send(Command::Finish);
+                    return;
+                }
+                if let Some(delay) = s.extension.drag(s.crop, Instant::now(), &s.send) {
+                    tx.drag_repeat_after(delay);
+                }
+            })
+            .on_wheel(|s: &mut OverlayState, e, _| {
+                if s.crop.width > 0 && s.crop.height > 0 {
+                    s.extension.turn(e, s.crop, &s.send);
+                }
+                true
+            })
+            .on_secondary_press(|s: &mut OverlayState, _, _| {
+                let _ = s.send.send(Command::Cancel);
+            })
+            .child(outline);
+        return row().w_full().h_full().center().child(selector);
+    }
     let selector = desktop_region::select_pixels(
         pixels,
         crop,
@@ -163,9 +199,11 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                 let _ = s.send.send(Command::Cancel);
                 return;
             }
-            s.crop = next;
-            if let Some(delay) = s.extension.drag(next, Instant::now(), &s.send) {
-                tx.drag_repeat_after(delay);
+            if !live {
+                s.crop = next;
+                if let Some(delay) = s.extension.drag(next, Instant::now(), &s.send) {
+                    tx.drag_repeat_after(delay);
+                }
             }
         },
     )
@@ -175,14 +213,11 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
             s.extension.turn(e, s.crop, &s.send);
         }
         true
+    })
+    .on_secondary_press(|s: &mut OverlayState, _, _| {
+        let _ = s.send.send(Command::Cancel);
     });
-    // Conservar la clave y la geometría del selector para recibir el Up real.
-    let live = s.extension.live;
-    row()
-        .w_full()
-        .h_full()
-        .center()
-        .child(selector.opacity(if live { 0. } else { 1. }))
+    row().w_full().h_full().center().child(selector)
 }
 
 pub(super) struct Controls {
@@ -380,67 +415,26 @@ fn period(idle: Duration, fast: bool) -> Duration {
     }
 }
 
-// Nunca reproducir una cola al soltar. El primer fotograma limpio confirma
-// que ya no hay recuadro; cada impulso posterior requiere un arrastre vivo.
+// El recuadro visible queda fuera del recorte, así que el flujo es limpio
+// desde el primer fotograma. Los impulsos solo existen mientras dura el arrastre.
 fn extend(
     frames: &mut Frames,
     stitch: &mut ScrollCapture,
     rx: &mpsc::Receiver<Command>,
     mut scroll: impl FnMut() -> Result<()>,
 ) -> Result<bool> {
-    let c = stitch.crop;
-    let deadline = Instant::now() + Duration::from_secs(2);
-
-    let mut pending = false;
-    // Descartar la última muestra: puede ser anterior a la apertura del selector.
-    frames.poll_for(Duration::ZERO, |_, _, _| Ok(()))?;
-    loop {
-        if let Some(finish) = live_commands(rx, &mut pending) {
-            return Ok(finish);
-        }
-        ensure!(
-            Instant::now() < deadline,
-            "No se pudo verificar el recorte / Could not verify selection"
-        );
-        if frames.poll(|w, h, b| {
-            ensure!(
-                (w, h) == c.frame,
-                "La fuente cambió de tamaño / Source resized"
-            );
-            // Ignorar el alfa del compositor y tolerar pequeñas animaciones.
-            let rows = b.chunks_exact(w as usize * 4).skip(c.top as usize);
-            let start = c.left as usize * 4;
-            let mut changed = 0;
-            for (row, original) in rows.zip(stitch.rgba.chunks_exact(c.width as usize * 4)) {
-                let src = &row[start..start + original.len()];
-                if src != original {
-                    changed += src
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .zip(original.as_chunks::<4>().0)
-                        .filter(|(a, b)| a[..3] != b[..3])
-                        .count();
-                    if changed > stitch.rgba.len() / 400 {
-                        return Ok(false);
-                    }
-                }
-            }
-            Ok(true)
-        })? == Some(true)
-        {
-            break;
-        }
-    }
+    const STALL_STEPS: u32 = 8;
     let started = Instant::now();
     let mut next = started;
+    let mut pending = false;
+    let mut sent = false;
     let mut height = stitch.image.height();
     let mut stalled = 0;
     loop {
         if let Some(finish) = live_commands(rx, &mut pending) {
             if finish {
-                // Dar margen al último repintado, sin generar más entradas.
-                let end = next.min(Instant::now() + Duration::from_millis(150));
+                // Recoger el último repintado sin generar más entradas.
+                let end = Instant::now() + Duration::from_millis(250);
                 while Instant::now() < end {
                     frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
                 }
@@ -452,17 +446,20 @@ fn extend(
             "Scroll: timeout"
         );
         if pending && Instant::now() >= next {
-            if next != started && stitch.image.height() == height {
-                stalled += 1;
-            } else {
-                stalled = 0;
+            if sent {
+                if stitch.image.height() == height {
+                    stalled += 1;
+                } else {
+                    stalled = 0;
+                }
             }
-            if stalled >= 2 || stitch.unmatched {
-                // No seguir enviando teclas a un control que no desplaza la página.
+            if stalled >= STALL_STEPS || stitch.unmatched {
+                // La página ya no avanza: esperar a que suelte sin más teclas.
                 return wait_release(rx);
             }
             height = stitch.image.height();
             scroll()?;
+            sent = true;
             pending = false;
             next = Instant::now() + STEP;
         }
@@ -610,22 +607,6 @@ fn overlay_session(
     let (send, rx) = mpsc::channel();
     let first = Pixels::from_rgba(w as u32, h as u32, data);
     let preview = first.clone();
-    // Rune cancela el arrastre al perder el foco. Separar teclado y puntero.
-    let cancel = send.clone();
-    let keys = handle.overlay(move || {
-        let spec = OverlaySpec::new(
-            "capturador-scroll-esc",
-            (1., 1.),
-            |_: &Sender<Command>, _| el().size(1., 1.),
-        )
-        .options(OverlayOptions {
-            keys: KeyPolicy::Exclusive,
-            input: OverlayInput::None,
-            ..Default::default()
-        })
-        .on_key(overlay_key);
-        (spec, cancel)
-    });
     let monitor = remote.monitor_bounds();
     let overlay: OverlayHandle<OverlayState> = handle.overlay(move || {
         let state = OverlayState {
@@ -652,14 +633,6 @@ fn overlay_session(
         (spec, state)
     });
     overlay.show();
-    keys.show();
-    keys.request_keys();
-    let focus = keys.clone();
-    keys.after_presented(move |_, outcome, _| {
-        if outcome.is_presented() {
-            focus.request_keys();
-        }
-    });
     let run = || -> Result<Option<Region>> {
         let (crop, live) = match rx.recv_timeout(Duration::from_secs(180)) {
             Ok(Command::Start(c)) => (c, false),
@@ -673,8 +646,6 @@ fn overlay_session(
             .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
             .context("Missing preview")??;
         drop(first);
-        keys.release_keys();
-        keys.hide();
         if live && !extend(frames, &mut stitch, &rx, || remote.scroll_down())? {
             return Ok(None);
         }
@@ -686,8 +657,6 @@ fn overlay_session(
         }))
     };
     let result = run();
-    keys.release_keys();
-    keys.close();
     overlay.close();
     result
 }
@@ -797,11 +766,19 @@ mod tests {
         rt.frame(0.02);
         rt.wheel_event(wheel(-40.));
         rt.frame(0.02);
+        assert!(rt.find("live-outline").is_some());
         rt.wheel_event(wheel(-40.));
         rt.frame(0.02);
         assert!(matches!(rx.try_recv(), Ok(Command::Live(c)) if c.width>0 && c.height>0));
         assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
         assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
+        let frozen = rt.state.crop;
+        rt.pointer_move(x - 70., y - 50.);
+        rt.frame(0.02);
+        assert_eq!(rt.state.crop.top, frozen.top);
+        assert_eq!(rt.state.crop.left, frozen.left);
+        assert_eq!(rt.state.crop.height, frozen.height);
+        assert_eq!(rt.state.crop.width, frozen.width);
         rt.pointer_up(x + 80., y + 60.);
         rt.frame(0.02);
         let mut pending = false;
@@ -975,13 +952,8 @@ mod tests {
         };
         let mut stitch = ScrollCapture::new(crop);
         stitch.fold(64, 96, &frame(0)).unwrap();
-        writer.write_all(&frame(120)).unwrap();
+        writer.write_all(&frame(0)).unwrap();
         frames.first(|| false).unwrap().unwrap();
-        let mut ready = writer.try_clone().unwrap();
-        let paint = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(100));
-            ready.write_all(&frame(0)).unwrap();
-        });
         let (send, rx) = mpsc::channel();
         send.send(Command::Advance).unwrap();
         let mut ticks = 0;
@@ -997,7 +969,6 @@ mod tests {
             })
             .unwrap()
         );
-        paint.join().unwrap();
         assert_eq!(ticks, 2);
         let result = stitch.image.finish();
         assert_eq!((result.width, result.height), (48, 120));
