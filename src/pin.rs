@@ -8,9 +8,10 @@
 //! * La barra superior reutiliza los iconos, la paleta y los textos de la interfaz de
 //!   captura: guardar, copiar, copiar ruta, fijar (activo), abrir, quitar del lote y
 //!   «Desfijar». Las acciones del hub se delegan con `OnPinAction`.
-//! * La tarjeta se ciñe al ancho real de la captura (sin padding lateral ni bandas de
-//!   fondo): la imagen ocupa todo el ancho y la barra se compacta o envuelve en filas si
-//!   no cabe, manteniendo todas las acciones accesibles. No hay fila de opacidad/zoom.
+//! * La barra de acciones queda siempre en una sola fila con las 7 acciones y su aspecto
+//!   normal de tarjeta de captura. La tarjeta mantiene un ancho mínimo (`MIN_CARD_WIDTH_PT`)
+//!   suficiente para esa barra: si la captura es más estrecha, el fondo de la tarjeta se ve
+//!   como bandas laterales alrededor de la imagen. No hay fila de opacidad/zoom.
 //! * Escape y el botón «Desfijar» cierran la ventana (`Tx::close_window` si no hay hub).
 //! * Las flechas mueven la posición lógica unos puntos (Shift: paso largo).
 //!
@@ -621,6 +622,11 @@ impl Drop for PinContent {
 /// reducen proporcionalmente para no cubrir la pantalla.
 pub const MAX_CARD_WIDTH_PT: f32 = 440.0;
 
+/// Ancho mínimo de la tarjeta para que la barra de acciones quepa en una sola
+/// fila con asa, título, las 7 acciones y el separador. Una captura más
+/// estrecha ocupa el centro y deja bandas de fondo a los lados.
+pub const MIN_CARD_WIDTH_PT: f32 = 360.0;
+
 /// Alto lógico máximo de la imagen fijada (la barra de acciones se suma).
 pub const MAX_IMAGE_HEIGHT_PT: f32 = 280.0;
 
@@ -628,18 +634,9 @@ pub const MAX_IMAGE_HEIGHT_PT: f32 = 280.0;
 /// guardar, copiar, copiar ruta, fijar, abrir, quitar del lote y desfijar.
 pub const PIN_TOOLBAR_ACTIONS: usize = 7;
 
-/// Ancho mínimo en el que la barra muestra también el asa y el título.
-pub const FULL_TOOLBAR_WIDTH_PT: f32 = 300.0;
-
-/// Lado mínimo del botón cuando la barra se envuelve en varias filas.
-pub const MIN_TOOLBAR_BUTTON_PT: f32 = 22.0;
-
-/// Distribución adaptativa de la barra de acciones para el ancho de la tarjeta.
-///
-/// En tarjetas anchas conserva el asa, el título, el separador y los botones de
-/// 28 pt. En tarjetas estrechas oculta el título y reduce el botón lo justo para
-/// que quepan todos en una fila o los reparte en filas sucesivas **sin ensanchar
-/// la tarjeta más allá de la imagen**.
+/// Distribución de la barra de acciones: siempre una sola fila con el aspecto
+/// normal de la tarjeta de captura. El ancho mínimo de la tarjeta garantiza
+/// que los botones no se envuelvan.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PinToolbarLayout {
     pub button_size: f32,
@@ -658,8 +655,7 @@ impl PinToolbarLayout {
     }
 }
 
-/// Geometría lógica de la tarjeta fijada: imagen ajustada y barra encima,
-/// sin padding horizontal ni bandas laterales.
+/// Geometría lógica de la tarjeta fijada: imagen ajustada y barra encima.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PinCardLayout {
     pub width: f32,
@@ -669,48 +665,23 @@ pub struct PinCardLayout {
     pub toolbar: PinToolbarLayout,
 }
 
-/// Calcula la barra adaptativa a partir del ancho lógico de la tarjeta.
-pub fn pin_toolbar_layout(width_pt: f32) -> PinToolbarLayout {
-    let width = if width_pt.is_finite() && width_pt > 0.0 {
-        width_pt
-    } else {
-        1.0
-    };
-    let show_title = width >= FULL_TOOLBAR_WIDTH_PT;
-    if show_title {
-        return PinToolbarLayout {
-            button_size: crate::capture_toolbar::BUTTON_SIZE,
-            icon_size: 16.0,
-            columns: PIN_TOOLBAR_ACTIONS,
-            rows: 1,
-            row_height: crate::capture_toolbar::BAR_HEIGHT,
-            show_title: true,
-            show_separator: true,
-        };
-    }
-    let button_size = if width >= PIN_TOOLBAR_ACTIONS as f32 * MIN_TOOLBAR_BUTTON_PT {
-        (width / PIN_TOOLBAR_ACTIONS as f32).min(crate::capture_toolbar::BUTTON_SIZE)
-    } else if width >= MIN_TOOLBAR_BUTTON_PT {
-        MIN_TOOLBAR_BUTTON_PT
-    } else {
-        width
-    };
-    let columns = ((width / button_size).floor() as usize).clamp(1, PIN_TOOLBAR_ACTIONS);
-    let rows = PIN_TOOLBAR_ACTIONS.div_ceil(columns);
-    let icon_size = (button_size * 0.62).clamp(6.0, 16.0).min(button_size);
+/// Barra de acciones fija en una fila, igual para cualquier ancho de tarjeta.
+pub fn pin_toolbar_layout(_width_pt: f32) -> PinToolbarLayout {
     PinToolbarLayout {
-        button_size,
-        icon_size,
-        columns,
-        rows,
-        row_height: button_size,
-        show_title: false,
-        show_separator: false,
+        button_size: crate::capture_toolbar::BUTTON_SIZE,
+        icon_size: 16.0,
+        columns: PIN_TOOLBAR_ACTIONS,
+        rows: 1,
+        row_height: crate::capture_toolbar::BAR_HEIGHT,
+        show_title: true,
+        show_separator: true,
     }
 }
 
-/// Calcula la tarjeta fijada ceñida a la imagen: ancho igual al de la captura
-/// ajustada (sin bandas laterales) y alto de imagen más la barra.
+/// Calcula la tarjeta fijada: la imagen se ajusta dentro de los máximos y la
+/// tarjeta nunca queda más estrecha que [`MIN_CARD_WIDTH_PT`], para que la
+/// barra de acciones quepa en una sola fila. En capturas estrechas el fondo de
+/// la tarjeta queda visible como bandas laterales alrededor de la imagen.
 ///
 /// `scale` es el factor de DPI del monitor: los píxeles del PNG se convierten a
 /// puntos lógicos para conservar su tamaño real. Nunca se amplía una captura
@@ -734,9 +705,10 @@ pub fn pin_card_layout(original_size: Option<(u32, u32)>, scale: f32) -> PinCard
         .min(1.0);
     let image_width = (natural_w * fit).max(1.0);
     let image_height = (natural_h * fit).max(1.0);
-    let toolbar = pin_toolbar_layout(image_width);
+    let width = image_width.max(MIN_CARD_WIDTH_PT);
+    let toolbar = pin_toolbar_layout(width);
     PinCardLayout {
-        width: image_width,
+        width,
         height: image_height + toolbar.height(),
         image_width,
         image_height,
@@ -1170,11 +1142,9 @@ fn toolbar_action(
     active: bool,
     danger: bool,
     enabled: bool,
-    size: f32,
-    icon_size: f32,
     command: PinCommand,
 ) -> El {
-    crate::capture_toolbar::action_button_sized(
+    crate::capture_toolbar::action_button(
         palette,
         key,
         glyph,
@@ -1182,8 +1152,6 @@ fn toolbar_action(
         active,
         danger,
         enabled,
-        size,
-        icon_size,
         move |s: &mut Pin, tx: &mut Tx| s.dispatch(command, tx),
     )
 }
@@ -1206,8 +1174,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
         }
         None => i18n::tr(lang, "pin.empty").to_owned(),
     };
-    let button_size = toolbar_layout.button_size;
-    let icon_size = toolbar_layout.icon_size;
 
     let main_buttons = vec![
         toolbar_action(
@@ -1218,8 +1184,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             false,
             true,
-            button_size,
-            icon_size,
             PinCommand::Save,
         ),
         toolbar_action(
@@ -1230,8 +1194,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             false,
             true,
-            button_size,
-            icon_size,
             PinCommand::Copy,
         ),
         toolbar_action(
@@ -1242,8 +1204,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             false,
             true,
-            button_size,
-            icon_size,
             PinCommand::CopyPath,
         ),
         toolbar_action(
@@ -1254,8 +1214,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             true,
             false,
             false,
-            button_size,
-            icon_size,
             PinCommand::Unpin,
         ),
         toolbar_action(
@@ -1266,8 +1224,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             false,
             true,
-            button_size,
-            icon_size,
             PinCommand::Open,
         ),
         toolbar_action(
@@ -1278,8 +1234,6 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             false,
             true,
             true,
-            button_size,
-            icon_size,
             PinCommand::Remove,
         ),
     ];
@@ -1291,62 +1245,35 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
         false,
         false,
         true,
-        button_size,
-        icon_size,
         PinCommand::Unpin,
     );
 
-    let toolbar = if toolbar_layout.show_title {
-        let mut row = row()
-            .key("pin-toolbar")
-            .w_full()
-            .h(toolbar_layout.height())
-            .center()
-            .radius(6.0)
-            .fill(capture_toolbar::toolbar_fill(&palette))
-            .child(capture_toolbar::drag_grip(&palette))
-            .child(
-                el().key("pin-title")
-                    .help(i18n::tr(lang, "pin.drag_help"))
-                    .grow(1.0)
-                    .px(4.0)
-                    .child(
-                        text(title)
-                            .font(TextStyle::new(11.5, 550.0))
-                            .color(palette.text_secondary),
-                    ),
-            );
-        for button in main_buttons {
-            row = row.child(button);
-        }
-        if toolbar_layout.show_separator {
-            row = row.child(el().size(1.0, 16.0).fill(palette.border));
-        }
-        row.child(unpin)
-    } else {
-        let mut buttons = main_buttons;
-        buttons.push(unpin);
-        let mut toolbar = col()
-            .key("pin-toolbar")
-            .w_full()
-            .h(toolbar_layout.height())
-            .gap(0.0)
-            .radius(6.0)
-            .fill(capture_toolbar::toolbar_fill(&palette));
-        let mut rest = buttons.into_iter();
-        loop {
-            let chunk: Vec<El> = rest.by_ref().take(toolbar_layout.columns).collect();
-            if chunk.is_empty() {
-                break;
-            }
-            let mut line = row().w_full().h(toolbar_layout.row_height).center();
-            for button in chunk {
-                line = line.child(button);
-            }
-            toolbar = toolbar.child(line);
-        }
-        toolbar
-    };
+    let mut toolbar_row = row()
+        .key("pin-toolbar")
+        .w_full()
+        .h(toolbar_layout.height())
+        .center()
+        .radius(6.0)
+        .fill(capture_toolbar::toolbar_fill(&palette))
+        .child(capture_toolbar::drag_grip(&palette))
+        .child(
+            el().key("pin-title")
+                .help(i18n::tr(lang, "pin.drag_help"))
+                .grow(1.0)
+                .px(4.0)
+                .child(
+                    text(title)
+                        .font(TextStyle::new(11.5, 550.0))
+                        .color(palette.text_secondary),
+                ),
+        );
+    for button in main_buttons {
+        toolbar_row = toolbar_row.child(button);
+    }
+    if toolbar_layout.show_separator {
+        toolbar_row = toolbar_row.child(el().size(1.0, 16.0).fill(palette.border));
+    }
+    let toolbar = toolbar_row.child(unpin);
 
     let mut panel = col()
         .key("pin-root")
@@ -2188,17 +2115,35 @@ mod tests {
     }
 
     #[test]
-    fn narrow_capture_card_matches_image_width_without_side_bands_or_padding() {
+    fn narrow_capture_card_keeps_single_row_toolbar_and_side_bands() {
         for scale in [1.0_f32, 1.25, 2.0] {
             let (pin, layout) = pin_with_size(196, 158, scale);
-            assert_eq!(layout.width, layout.image_width);
-            assert!(
-                (layout.width - 196.0 / scale).abs() < 0.01,
-                "el ancho lógico sigue al de la captura: {} vs {}",
-                layout.width,
-                196.0 / scale
+            assert_eq!(
+                layout.width, MIN_CARD_WIDTH_PT,
+                "la tarjeta crece hasta el ancho mínimo de la barra"
             );
-            assert_eq!(layout.height, layout.image_height + layout.toolbar.height());
+            assert!(
+                layout.width > layout.image_width + 0.01,
+                "una captura estrecha deja bandas laterales visibles"
+            );
+            assert!(
+                layout.width
+                    >= PIN_TOOLBAR_ACTIONS as f32 * crate::capture_toolbar::BUTTON_SIZE,
+                "los 7 botones caben en una fila"
+            );
+            assert_eq!(layout.toolbar.rows, 1);
+            assert_eq!(layout.toolbar.columns, PIN_TOOLBAR_ACTIONS);
+            assert_eq!(
+                layout.toolbar.button_size,
+                crate::capture_toolbar::BUTTON_SIZE
+            );
+            assert!(layout.toolbar.show_title);
+            assert!(layout.toolbar.show_separator);
+            assert_eq!(
+                layout.height,
+                layout.image_height + crate::capture_toolbar::BAR_HEIGHT
+            );
+
             let presentation = spec();
             let mut runtime = rune::Runtime::new(
                 pin,
@@ -2215,28 +2160,79 @@ mod tests {
                 (root[2] - layout.width).abs() < 0.5 && (root[3] - layout.height).abs() < 0.5,
                 "la tarjeta mide lo calculado: {root:?}"
             );
-            for (name, rect) in [("viewport", viewport), ("imagen", image)] {
-                assert!(
-                    (rect[0] - root[0]).abs() < 0.5,
-                    "{name} no tiene margen izquierdo: {rect:?} vs {root:?}"
-                );
-                assert!(
-                    (rect[2] - root[2]).abs() < 0.5,
-                    "{name} ocupa todo el ancho de la tarjeta: {rect:?} vs {root:?}"
-                );
-            }
+            assert!(
+                (viewport[0] - root[0]).abs() < 0.5
+                    && (viewport[2] - root[2]).abs() < 0.5
+                    && (image[0] - root[0]).abs() < 0.5
+                    && (image[2] - root[2]).abs() < 0.5,
+                "el área de imagen ocupa el ancho de la tarjeta y deja bandas dentro: {viewport:?} {image:?}"
+            );
             assert!(
                 (viewport[3] - layout.image_height).abs() < 0.5
                     && (image[3] - layout.image_height).abs() < 0.5,
                 "la imagen no deja banda inferior: {viewport:?} {image:?}"
             );
             assert!(
-                (viewport[1] - (root[1] + layout.toolbar.height())).abs() < 0.5,
+                (viewport[1] - (root[1] + crate::capture_toolbar::BAR_HEIGHT)).abs() < 0.5,
                 "la imagen empieza justo bajo la barra"
             );
 
-            for key in [
+            let keys = [
                 "pin-save",
+                "pin-copy",
+                "pin-copy-path",
+                "pin-pin",
+                "pin-open",
+                "pin-remove",
+                "unpin",
+            ];
+            let row_y = rect_of(&runtime, keys[0])[1];
+            for key in keys {
+                let button = rect_of(&runtime, key);
+                assert!(
+                    (button[1] - row_y).abs() < 0.5,
+                    "{key} debe estar en la misma fila de la barra: {button:?} vs {row_y}"
+                );
+                assert!(
+                    button[0] >= root[0] - 0.5
+                        && button[0] + button[2] <= root[0] + root[2] + 0.5,
+                    "{key} se sale del ancho de la tarjeta: {button:?} vs {root:?}"
+                );
+            }
+            assert!(
+                runtime.find("pin-title").is_some(),
+                "la barra normal conserva asa y título"
+            );
+        }
+    }
+
+    #[test]
+    fn toolbar_never_wraps_even_for_very_narrow_or_wide_captures() {
+        for (width, height) in [(60, 40), (196, 158), (1920, 1080)] {
+            let layout = pin_card_layout(Some((width, height)), 1.0);
+            assert!(layout.width >= MIN_CARD_WIDTH_PT);
+            assert!(layout.width >= layout.image_width);
+            let bar = pin_toolbar_layout(layout.width);
+            assert_eq!(bar.rows, 1);
+            assert_eq!(bar.columns, PIN_TOOLBAR_ACTIONS);
+            assert_eq!(bar.button_size, 28.0);
+            assert_eq!(bar.icon_size, 16.0);
+            assert!(bar.show_title);
+            assert!(bar.show_separator);
+            assert_eq!(bar.height(), 30.0);
+
+            let (pin, layout) = pin_with_size(width, height, 1.0);
+            let presentation = spec();
+            let mut runtime = rune::Runtime::new(
+                pin,
+                presentation.view,
+                (layout.width, layout.height),
+                rune::Env::new(true, 1.0),
+            );
+            runtime.frame(0.0);
+            let root = rect_of(&runtime, "pin-root");
+            let row_y = rect_of(&runtime, "pin-save")[1];
+            for key in [
                 "pin-copy",
                 "pin-copy-path",
                 "pin-pin",
@@ -2246,48 +2242,17 @@ mod tests {
             ] {
                 let button = rect_of(&runtime, key);
                 assert!(
+                    (button[1] - row_y).abs() < 0.5,
+                    "{key} no debe envolverse a otra fila para {width}x{height}"
+                );
+                assert!(
                     button[0] >= root[0] - 0.5
                         && button[0] + button[2] <= root[0] + root[2] + 0.5,
-                    "{key} se sale del ancho de la tarjeta: {button:?} vs {root:?}"
+                    "{key} queda dentro de la tarjeta: {button:?} vs {root:?}"
                 );
             }
+            assert!(runtime.find("pin-title").is_some());
         }
-    }
-
-    #[test]
-    fn toolbar_wraps_all_actions_inside_very_narrow_cards() {
-        let (pin, layout) = pin_with_size(60, 40, 1.0);
-        assert_eq!(layout.width, 60.0);
-        assert!(layout.toolbar.rows >= 2, "la barra estrecha envuelve filas");
-        assert_eq!(layout.toolbar.columns, 2);
-        assert_eq!(layout.toolbar.rows, 4);
-        let presentation = spec();
-        let mut runtime = rune::Runtime::new(
-            pin,
-            presentation.view,
-            (layout.width, layout.height),
-            rune::Env::new(true, 1.0),
-        );
-        runtime.frame(0.0);
-        let root = rect_of(&runtime, "pin-root");
-        assert!((root[2] - 60.0).abs() < 0.5);
-        for key in [
-            "pin-save",
-            "pin-copy",
-            "pin-copy-path",
-            "pin-pin",
-            "pin-open",
-            "pin-remove",
-            "unpin",
-        ] {
-            let button = rect_of(&runtime, key);
-            assert!(
-                button[0] >= root[0] - 0.5
-                    && button[0] + button[2] <= root[0] + root[2] + 0.5,
-                "{key} queda dentro de la tarjeta estrecha: {button:?} vs {root:?}"
-            );
-        }
-        assert!(runtime.find("pin-title").is_none());
     }
 
     #[test]
@@ -2295,23 +2260,11 @@ mod tests {
         let layout = pin_card_layout(Some((1920, 1080)), 1.0);
         assert!(layout.width <= MAX_CARD_WIDTH_PT + 0.01);
         assert!(layout.image_height <= MAX_IMAGE_HEIGHT_PT + 0.01);
-        assert!((layout.width / layout.image_height - 1920.0 / 1080.0).abs() < 0.01);
+        assert!((layout.image_width / layout.image_height - 1920.0 / 1080.0).abs() < 0.01);
         assert!(layout.toolbar.show_title);
         assert_eq!(layout.toolbar.columns, PIN_TOOLBAR_ACTIONS);
         assert_eq!(layout.toolbar.rows, 1);
-
-        let narrow = pin_toolbar_layout(196.0);
-        assert_eq!(narrow.button_size, 28.0);
-        assert_eq!(narrow.columns, 7);
-        assert_eq!(narrow.rows, 1);
-        assert_eq!(narrow.icon_size, 16.0);
-        assert!(!narrow.show_title);
-        assert!(!narrow.show_separator);
-
-        let tiny = pin_toolbar_layout(10.0);
-        assert_eq!(tiny.button_size, 10.0);
-        assert_eq!(tiny.columns, 1);
-        assert_eq!(tiny.rows, 7);
-        assert!(tiny.icon_size <= tiny.button_size);
+        assert_eq!(layout.toolbar.button_size, 28.0);
+        assert_eq!(layout.height, layout.image_height + layout.toolbar.height());
     }
 }

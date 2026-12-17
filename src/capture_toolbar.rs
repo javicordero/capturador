@@ -38,12 +38,11 @@ pub fn glass_sheen(p: &Palette) -> Color {
     alpha(Color::WHITE, if p.dark { 26 } else { 60 })
 }
 
-/// Botón de icono de la barra de captura, con lado de botón y de icono
-/// variables para que la barra de una captura estrecha quepa sin ensanchar la
-/// tarjeta. `active` resalta el estado seleccionado (por ejemplo el pin cuando
-/// ya está fijado); `danger` pinta la papelera con el color de peligro;
-/// `enabled` permite mostrarlo deshabilitado sin perder el estilo.
-pub fn action_button_sized<S: 'static>(
+/// Botón de icono de la barra de captura. `active` resalta el estado
+/// seleccionado (por ejemplo el pin cuando ya está fijado); `danger` pinta la
+/// papelera con el color de peligro; `enabled` permite mostrarlo deshabilitado
+/// sin perder el estilo.
+pub fn action_button<S: 'static>(
     p: &Palette,
     key: impl Into<String>,
     glyph: &'static Icon,
@@ -51,23 +50,15 @@ pub fn action_button_sized<S: 'static>(
     active: bool,
     danger: bool,
     enabled: bool,
-    size: f32,
-    icon_size: f32,
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
-    let size = if size.is_finite() { size.max(1.0) } else { BUTTON_SIZE };
-    let icon_size = if icon_size.is_finite() {
-        icon_size.max(4.0)
-    } else {
-        16.0
-    };
     let mut button = el()
         .key(key)
         .role("button")
         .label(label)
         .help(label)
         .focusable(enabled)
-        .size(size, size)
+        .size(BUTTON_SIZE, BUTTON_SIZE)
         .radius(5.0)
         .center()
         .disabled(!enabled);
@@ -89,7 +80,7 @@ pub fn action_button_sized<S: 'static>(
     } else {
         p.text_tertiary
     };
-    button.child(icon(glyph, icon_size).color(ink))
+    button.child(icon(glyph, 16.0).color(ink))
 }
 
 /// Icono de arrastre de la barra (mismo catálogo que el panel).

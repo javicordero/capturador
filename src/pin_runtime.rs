@@ -21,8 +21,9 @@
 //! * Conserva la superficie transparente del overlay y el teclado bajo demanda
 //!   (`KeyPolicy::OnDemand`: Escape y flechas tras pulsar, sin robar foco al abrir).
 //! * El tamaño inicial del overlay se calcula con `pin::pin_card_layout` a partir
-//!   del PNG y de la escala del monitor: la tarjeta mide exactamente el ancho de
-//!   la imagen ajustada (sin bandas laterales) más la barra de acciones.
+//!   del PNG y de la escala del monitor: la tarjeta nunca baja de
+//!   `pin::MIN_CARD_WIDTH_PT` para que la barra quepa en una sola fila; las
+//!   capturas estrechas dejan bandas de fondo a los lados de la imagen.
 //!
 //! La factoría histórica [`pinned_window`] con `WindowSpec` se conserva para
 //! pruebas y compatibilidad de API, pero el host abre los pins con overlay.
@@ -172,8 +173,8 @@ pub fn pinned_overlay_options(geometry: PinGeometry) -> OverlayOptions {
 /// por identificador para que varias fijadas no se tapen exactamente.
 ///
 /// `card_size` es el tamaño lógico calculado por `pin_card_layout`: el ancho
-/// del overlay es exactamente el de la imagen fijada (sin bandas laterales) y
-/// el alto suma la barra de acciones.
+/// es al menos el mínimo de la barra en una fila (`MIN_CARD_WIDTH_PT`) y el
+/// alto suma la imagen ajustada y la barra de acciones.
 pub fn initial_pin_geometry(
     display_size_pt: (f32, f32),
     card_size: (f32, f32),
@@ -595,11 +596,12 @@ mod tests {
     }
 
     #[test]
-    fn narrow_capture_geometry_uses_image_width_for_the_overlay() {
+    fn narrow_capture_geometry_uses_the_toolbar_minimum_width_for_the_overlay() {
         let layout = crate::pin::pin_card_layout(Some((196, 158)), 1.0);
-        assert_eq!(layout.width, 196.0);
+        assert_eq!(layout.width, crate::pin::MIN_CARD_WIDTH_PT);
+        assert!(layout.width > layout.image_width);
         let geometry = initial_pin_geometry((1920.0, 1080.0), (layout.width, layout.height), 1);
-        assert_eq!(geometry.width, 196.0);
+        assert_eq!(geometry.width, crate::pin::MIN_CARD_WIDTH_PT);
         assert_eq!(geometry.height, layout.height);
         assert!(geometry.x >= 0.0 && geometry.x + geometry.width <= 1920.0);
         assert_eq!(
@@ -607,7 +609,7 @@ mod tests {
             rune::OverlayPlacement::Rect {
                 x: geometry.x,
                 y: geometry.y,
-                width: 196.0,
+                width: crate::pin::MIN_CARD_WIDTH_PT,
                 height: layout.height,
             }
         );

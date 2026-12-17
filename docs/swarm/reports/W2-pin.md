@@ -325,13 +325,12 @@ La ventana fijada dejó de ser una `WindowSpec` normal y ahora la hospeda un
 
 ## Actualización 2026-12-17 (correcciones de uso): tarjeta ceñida, sin fila de zoom, aviso retirado y HUD arriba
 
-- **Capturas estrechas sin bandas**: `pin_card_layout` calcula el ancho lógico a partir de
-  los píxeles reales del PNG y la escala del monitor (sin ampliar capturas pequeñas; las
-  grandes se ajustan a 440×280 máx. conservando proporción). La tarjeta mide exactamente el
-  ancho de la imagen, sin padding lateral ni borde de viewport; la imagen ocupa todo el ancho.
-  La barra adapta el tamaño de botón (`action_button_sized`, 22–28 pt), oculta título/asa si
-  no cabe y reparte los 7 botones en filas si hace falta, siempre dentro del ancho de la
-  tarjeta.
+- **Capturas estrechas con barra de una fila**: `pin_card_layout` ajusta la imagen a
+  440×280 máx. conservando proporción y aplica un ancho mínimo de tarjeta
+  (`MIN_CARD_WIDTH_PT` = 360 pt) suficiente para la barra normal de captura (asa, título,
+  7 acciones de 28 pt y separador). La barra queda siempre en una sola fila; en capturas
+  estrechas la imagen se centra a su tamaño real y el fondo de la tarjeta queda visible como
+  bandas laterales, comportamiento aceptado por el usuario frente a envolver botones.
 - **Sin fila de opacidad/zoom**: se retiraron la fila, los estados `Opacity`/`Zoom`, el
   atajo `O`/`+`/`-`/`F`/`1`/`2`, las claves `pin-opacity`/`pin-zoom-*` y sus pruebas. Quedan
   la barra de captura, el arrastre, el always-on-top, las flechas y Escape para desfijar.
