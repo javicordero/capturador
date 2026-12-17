@@ -20,10 +20,10 @@ Windows only. No real package has been built or installed on Linux, and the CI
 | Flatpak | Later | - | Needs app id wiring and vendored Rune first |
 | Snap | Not planned | - | Strict confinement fights X11 grabs and the tray; no WSL validation |
 
-Flatpak is deliberately not created here: the window does not set
-`app_id`, autostart uses
-XDG directly instead of the Background portal, and the tray has no SNI portal.
-A manifest now would be a sandbox that cannot run the app properly.
+Flatpak is deliberately not created here: autostart uses XDG directly
+instead of the Background portal, the tray has no SNI portal, and the Rune
+sources are not vendored for a sandboxed build. A manifest now would be a
+sandbox that cannot run the app properly.
 
 ## Files
 
@@ -157,18 +157,22 @@ packaging/linux/build-tarball.sh --skip-build
 
 Output `Capturador-<version>-<uname -m>.tar.gz` (plus `.sha256`): the
 binary, `install.sh` (per-user install into `${PREFIX:-$HOME/.local}`),
-`README.txt`, desktop entry, icons, metainfo and docs.
+`README.txt`, desktop entry, icons, metainfo and docs. `install.sh` rewrites
+the installed desktop entry's `Exec=` to the absolute `${prefix}/bin/capturador`
+path so xdg-desktop-portal can resolve the desktop entry during app-id
+registration even when its service `PATH` lacks `~/.local/bin`.
 
 ## Desktop metadata
 
 - **Application id:** `com.capturador.Capturador` everywhere: the desktop
   file, the AppStream metainfo, `common.sh` (`APP_ID`),
-  `src/platform/linux/lifecycle.rs` (single-instance) and the package paths.
+  `src/platform/linux/lifecycle.rs` and `rune::set_app_id` called by
+  `src/main.rs` (single-instance, Wayland `app_id`, X11 `WM_CLASS` and the
+  portal `Registry.Register` id for GlobalShortcuts) and the package paths.
   The icon name remains `capturador`. All of them must stay in sync.
-- **StartupWMClass:** `capturador`, because the app does not call
-  `rune::set_app_id`: winit derives `WM_CLASS` from `argv[0]` (verified in
-  the vendored winit source). If `rune::set_app_id(...)` is added, this key
-  must change to that id, or window-to-menu association breaks on Wayland.
+- **StartupWMClass:** `com.capturador.Capturador`, matching
+  `rune::set_app_id(APP_ID)`: Wayland `app_id` and X11 `WM_CLASS` use that
+  id, so the window-to-menu association stays correct.
 - **MimeType:** intentionally absent. The app does not open files passed as
   arguments; captures are produced internally and saved through a dialog.
 - **Screenshots:** intentionally absent from AppStream. The images in

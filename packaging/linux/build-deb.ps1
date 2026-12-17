@@ -147,6 +147,7 @@ function Assert-DesktopEntry {
     if ($entries['Terminal'] -ne 'false') { throw 'desktop Terminal is not false' }
     if ($entries['Exec'] -ne $AppName) { throw "desktop Exec is $($entries['Exec'])" }
     if ($entries['Icon'] -ne $AppName) { throw "desktop Icon is $($entries['Icon'])" }
+    if ($entries['StartupWMClass'] -ne $AppId) { throw "desktop StartupWMClass is $($entries['StartupWMClass']), expected $AppId" }
 }
 
 # Desktop entry.

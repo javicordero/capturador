@@ -85,6 +85,28 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 prefix=${PREFIX:-$HOME/.local}
 install -Dm755 "$here/capturador" "$prefix/bin/capturador"
 cp -R "$here/usr/." "$prefix/"
+# xdg-desktop-portal resolves the desktop entry while registering the app id
+# for portal calls; its service PATH may not include ~/.local/bin. Use the
+# absolute installed path so GDesktopAppInfo always finds it.
+exec_path="$prefix/bin/capturador"
+case "$exec_path" in
+    *[!A-Za-z0-9_./-]*)
+        escaped=$(printf '%s' "$exec_path" | sed 's/[\\"`$]/\\&/g')
+        exec_field="\"$escaped\""
+        ;;
+    *) exec_field=$exec_path ;;
+esac
+exec_field=$(printf '%s' "$exec_field" | sed 's/%/%%/g')
+desktop="$prefix/share/applications/com.capturador.Capturador.desktop"
+if [ -f "$desktop" ]; then
+    EXEC_LINE=$exec_field awk '
+        BEGIN { done = 0 }
+        /^Exec=/ { print "Exec=" ENVIRON["EXEC_LINE"]; done = 1; next }
+        { print }
+        END { if (!done) print "Exec=" ENVIRON["EXEC_LINE"] }
+    ' "$desktop" > "$desktop.tmp"
+    mv "$desktop.tmp" "$desktop"
+fi
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q "$prefix/share/applications" 2>/dev/null || true
 fi
