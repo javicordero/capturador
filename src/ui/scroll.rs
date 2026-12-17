@@ -9,7 +9,11 @@ use crate::preferences::{self, Language};
 use anyhow::{Context, Result, bail, ensure};
 use desktop_capture::{Frames, Source, with_sources};
 use desktop_region::Crop;
-use rune::{App, AppHandle, AppSpec, Cx, El, Pixels, SharedWindowSpec, Tx, col, row, text};
+use rune::{
+    App, AppHandle, AppSpec, Availability, Cx, DisplayTarget, El, KeyPolicy, OverlayHandle,
+    OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, Pixels, SharedWindowSpec, Tx, col,
+    el, row, text,
+};
 use std::{
     sync::mpsc::{self, Sender, TryRecvError},
     time::{Duration, Instant},
@@ -70,6 +74,112 @@ impl Extension {
             .min(MAX_STEPS);
         self.wheel = self.wheel.fract();
     }
+}
+
+struct OverlayState {
+    en: bool,
+    preview: Option<Pixels>,
+    crop: Crop,
+    extension: Option<Extension>,
+    send: Sender<Command>,
+}
+
+fn overlay_key(s: &mut OverlayState, e: &rune::KeyEvent, _: &mut Tx) -> bool {
+    if e.key == rune::Key::Escape {
+        let _ = s.send.send(Command::Cancel);
+        true
+    } else {
+        false
+    }
+}
+
+fn overlay_unavailable(s: &mut OverlayState, availability: Availability, _: &mut Tx) {
+    if availability == Availability::Unavailable {
+        let _ = s.send.send(Command::Cancel);
+    }
+}
+
+fn overlay_display(monitor: Option<(i32, i32, i32, i32)>) -> DisplayTarget {
+    if let Some((x, y, w, h)) = monitor {
+        for display in rune::displays() {
+            let b = display.native_bounds();
+            if b[0].round() as i32 == x
+                && b[1].round() as i32 == y
+                && b[2].round() as i32 == w
+                && b[3].round() as i32 == h
+                && let Some(id) = display.id.clone()
+            {
+                return DisplayTarget::Id(id);
+            }
+        }
+    }
+    DisplayTarget::UnderPointer
+}
+
+fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
+    let Some(pixels) = &s.preview else {
+        return col().w_full().h_full();
+    };
+    let (w, h) = cx.window_size();
+    let theme = crate::panel_theme::palette(cx.system_dark());
+    let accent = theme.accent;
+    let ink = theme.text;
+    let crop = s.crop;
+    let selector = desktop_region::select_pixels(
+        pixels,
+        crop,
+        (w, h),
+        accent,
+        |s: &mut OverlayState, next, released, tx| {
+            s.crop = next;
+            let valid = next.width > 0 && next.height > 0;
+            if let Some(ext) = &mut s.extension
+                && let Some(delay) = ext.drag(next, Instant::now())
+                && !released
+            {
+                tx.drag_repeat_after(delay);
+            }
+            if released && valid && s.preview.take().is_some() {
+                let steps = s.extension.as_ref().map_or(0, |ext| ext.steps);
+                let _ = s.send.send(Command::Start(next, steps));
+            }
+        },
+    )
+    .cursor(rune::Cursor::Crosshair)
+    .on_wheel(|s: &mut OverlayState, e, _| {
+        let Some(ext) = &mut s.extension else {
+            return false;
+        };
+        if s.crop.width > 0 && s.crop.height > 0 && s.preview.is_some() {
+            ext.turn(e);
+        }
+        true
+    });
+    let hint = if s.en {
+        "Drag to select · wheel or bottom edge to extend · Esc"
+    } else {
+        "Arrastra para seleccionar · rueda o borde inferior para ampliar · Esc"
+    };
+    let info = format!(
+        "{} × {} px{}   {hint}",
+        crop.width,
+        crop.height,
+        s.extension
+            .as_ref()
+            .filter(|ext| ext.steps > 0)
+            .map(|ext| format!("  ↓ {}", ext.steps))
+            .unwrap_or_default()
+    );
+    row().w_full().h_full().center().child(
+        selector.child(
+            el().absolute(18., 16.)
+                .px(12.)
+                .py(7.)
+                .radius(8.)
+                .fill(theme.window_opaque)
+                .child(text(info).color(ink).font(rune::TextStyle::new(14., 550.))),
+        ),
+    )
 }
 
 pub(super) struct Controls {
@@ -495,6 +605,91 @@ fn session(
     result
 }
 
+fn prefers_english(handle: &AppHandle<State>) -> bool {
+    let (tx, rx) = mpsc::channel();
+    handle.update(move |s, _| {
+        let _ = tx.send(s.preferences.language == Language::En);
+    });
+    rx.recv_timeout(Duration::from_secs(2)).unwrap_or(false)
+}
+
+fn overlay_session(
+    handle: &AppHandle<State>,
+    frames: &mut Frames,
+    remote: &crate::platform::PointerInjector,
+) -> Result<Option<Region>> {
+    let Some((w, h, data)) = frames.first(|| false)? else {
+        return Ok(None);
+    };
+    let (send, rx) = mpsc::channel();
+    let first = Pixels::from_rgba(w as u32, h as u32, data);
+    let preview = first.clone();
+    let extension = remote.can_scroll().then(Extension::default);
+    let en = prefers_english(handle);
+    let monitor = remote.monitor_bounds();
+    let overlay: OverlayHandle<OverlayState> = handle.overlay(move || {
+        let state = OverlayState {
+            en,
+            preview: Some(preview),
+            crop: Crop {
+                frame: (w, h),
+                ..Default::default()
+            },
+            extension,
+            send,
+        };
+        let spec = OverlaySpec {
+            interactive: true,
+            ..OverlaySpec::new("capturador-scroll", (1., 1.), overlay_view)
+        }
+        .options(OverlayOptions {
+            placement: Some(OverlayPlacement::FullScreen),
+            display: overlay_display(monitor),
+            keys: KeyPolicy::OnDemand,
+            input: OverlayInput::All,
+            ..OverlayOptions::default()
+        })
+        .on_key(overlay_key)
+        .on_availability(overlay_unavailable);
+        (spec, state)
+    });
+    overlay.show();
+    overlay.request_keys();
+    let run = || -> Result<Option<Region>> {
+        let (crop, steps) = match rx.recv_timeout(Duration::from_secs(180)) {
+            Ok(Command::Start(c, n)) => (c, n),
+            Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
+            _ => return Ok(None),
+        };
+        let mut stitch = ScrollCapture::new(crop);
+        first
+            .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
+            .context("Missing preview")??;
+        drop(first);
+        overlay.release_keys();
+        overlay.close();
+        if steps > 0 && remote.can_scroll() {
+            extend(
+                frames,
+                &mut stitch,
+                |x, y| remote.point_at(x, y),
+                || remote.wheel_down(),
+                steps,
+            )?;
+        }
+        let result = stitch.image.finish();
+        Ok(Some(Region {
+            width: result.width,
+            height: result.height,
+            rgba: result.rgba,
+        }))
+    };
+    let result = run();
+    overlay.release_keys();
+    overlay.close();
+    result
+}
+
 pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String> {
     // X11 nativo: overlay real con auto-scroll por el borde inferior (sin portal).
     // En Wayland se negocia una sesión conjunta de pantalla y puntero.
@@ -515,7 +710,9 @@ fn capture(handle: &AppHandle<State>) -> Result<Option<Region>> {
         && desktop_capture::require_plugins(&["pipewiresrc", "videoconvert"]).is_ok()
     {
         match crate::platform::PointerInjector::open() {
-            Ok(Some(rd)) => return session(handle, &mut Frames::start(&rd.pipeline())?, Some(&rd)),
+            Ok(Some(rd)) => {
+                return overlay_session(handle, &mut Frames::start(&rd.pipeline())?, &rd);
+            }
             Ok(None) => {}
             Err(e) if crate::platform::PointerInjector::cancelled(&e) => return Ok(None),
             Err(e) => return Err(e),
@@ -568,6 +765,47 @@ pub(crate) fn standalone() -> Result<Option<Region>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn overlay_selection_queues_wheel_steps_and_uses_fullscreen_preview() {
+        let (send, rx) = mpsc::channel();
+        let pixels = Pixels::new();
+        pixels.set(320, 200, vec![255; 320 * 200 * 4]);
+        let s = OverlayState {
+            en: false,
+            preview: Some(pixels),
+            crop: Crop {
+                frame: (320, 200),
+                ..Default::default()
+            },
+            extension: Some(Extension::default()),
+            send,
+        };
+        let mut rt = rune::Runtime::new(s, overlay_view, (320., 200.), rune::Env::new(false, 1.25));
+        rt.frame(0.);
+        let (x, y) = rt.find("preview").unwrap();
+        let wheel = |dy: f32| {
+            rune::WheelEvent::new(0., dy)
+                .at(x, y)
+                .ticks(Some(dy.signum()))
+                .phase(rune::GesturePhase::Began)
+        };
+        rt.wheel_event(wheel(-40.));
+        rt.pointer_down(x - 80., y - 60.);
+        rt.pointer_move(x + 80., y + 60.);
+        rt.frame(0.02);
+        rt.wheel_event(wheel(-40.));
+        rt.frame(0.02);
+        rt.wheel_event(wheel(-40.));
+        rt.frame(0.02);
+        rt.pointer_up(x + 80., y + 60.);
+        rt.frame(0.02);
+        let Command::Start(c, steps) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(steps, 2);
+        assert!(c.width > 0 && c.height > 0);
+    }
+
     #[test]
     fn wheel_during_drag_queues_only_downward_steps_and_finishes_on_release() {
         for prior in [false, true] {

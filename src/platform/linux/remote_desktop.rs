@@ -31,6 +31,7 @@ pub struct PointerInjector {
     session: PortalSession,
     node: u32,
     logical: Option<(i32, i32)>,
+    monitor: Option<(i32, i32, i32, i32)>,
     fd: OwnedFd,
 }
 
@@ -54,8 +55,7 @@ impl PointerInjector {
                 "Sin puntero"
             );
             let cast = Screencast::new().await?;
-            let sources =
-                cast.available_source_types().await? & (SourceType::Monitor | SourceType::Window);
+            let sources = cast.available_source_types().await? & SourceType::Monitor;
             ensure!(
                 sources.contains(SourceType::Monitor)
                     && cast
@@ -98,15 +98,16 @@ impl PointerInjector {
         let node = stream.pipe_wire_node_id();
         let monitor = stream.source_type() == Some(SourceType::Monitor)
             || (stream.source_type().is_none() && stream.position().is_some());
-        let logical = stream.size().filter(|&(w, h)| {
-            monitor && selected.devices().contains(DeviceType::Pointer) && w > 0 && h > 0
-        });
+        let size = stream.size().filter(|&(w, h)| monitor && w > 0 && h > 0);
+        let logical = size.filter(|_| selected.devices().contains(DeviceType::Pointer));
+        let monitor_bounds = size.and_then(|(w, h)| stream.position().map(|(x, y)| (x, y, w, h)));
         let fd = cast.open_pipe_wire_remote(&session.0).await?;
         Ok(Some(Self {
             proxy,
             session,
             node,
             logical,
+            monitor: monitor_bounds,
             fd,
         }))
     }
@@ -128,6 +129,12 @@ impl PointerInjector {
 
     pub fn can_scroll(&self) -> bool {
         self.logical.is_some()
+    }
+
+    /// Rectángulo lógico (x, y, ancho, alto) del monitor compartido, para
+    /// colocar el overlay fullscreen en esa misma salida.
+    pub fn monitor_bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        self.monitor
     }
 
     pub fn point_at(&self, x: f64, y: f64) -> Result<()> {
