@@ -455,10 +455,27 @@ fn handle_runtime_settings_action(
             panel_handle.update(move |s, _| {
                 s.message = match crate::startup::set_enabled(enabled) {
                     Ok(true) => {
-                        "Inicio con Windows activado para este usuario (HKCU\\...\\Run).".into()
+                        if cfg!(target_os = "linux") {
+                            "Inicio al iniciar sesión activado (autostart XDG).".to_owned()
+                        } else {
+                            "Inicio con Windows activado para este usuario (HKCU\\...\\Run)."
+                                .to_owned()
+                        }
                     }
-                    Ok(false) => "Inicio con Windows desactivado para este usuario.".into(),
-                    Err(error) => format!("No se pudo cambiar el inicio con Windows: {error}"),
+                    Ok(false) => {
+                        if cfg!(target_os = "linux") {
+                            "Inicio al iniciar sesión desactivado.".to_owned()
+                        } else {
+                            "Inicio con Windows desactivado para este usuario.".to_owned()
+                        }
+                    }
+                    Err(error) => {
+                        if cfg!(target_os = "linux") {
+                            format!("No se pudo cambiar el inicio al iniciar sesión: {error}")
+                        } else {
+                            format!("No se pudo cambiar el inicio con Windows: {error}")
+                        }
+                    }
                 };
                 s.sync_settings_status();
             });

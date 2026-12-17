@@ -3,9 +3,9 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
+use super::texts::{base_row, button_label, card, catalog_row, language_choice, theme_choice};
 use super::*;
 use crate::settings::{Settings, SettingsAction};
-use super::texts::{base_row, button_label, card, catalog_row, language_choice, theme_choice};
 
 pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card> {
     let prefs = s.preferences();
@@ -30,12 +30,11 @@ pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             "Tema",
         )
         .choice(theme_items, theme_current),
-        base_row(
+        catalog_row(
             state,
             "inicio-sesion",
             "settings.general.startup",
             IconRef::Session,
-            "Iniciar con Windows",
         )
         .toggle(
             status.startup_enabled,

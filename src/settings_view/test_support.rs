@@ -77,7 +77,7 @@ pub(super) const LONG_HOTKEY_STATUS: &str = "Registro aceptado por Windows: 4/4 
 /// Preferencias mínimas para pintar un interruptor en un estado dado.
 ///
 /// Queda un único interruptor persistido en General (auto-ocultar) tras
-/// retirar «Empezar en sesión»; «Iniciar con Windows» depende del estado del
+/// retirar «Empezar en sesión»; el inicio automático depende del estado del
 /// anfitrión, no de las preferencias.
 pub(super) fn settings_with(auto_hide_panel: bool, theme: Theme) -> Settings {
     let prefs = Preferences {

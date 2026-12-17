@@ -497,11 +497,21 @@ mod tests {
     fn a11y_labels_use_the_catalog_and_the_section_name() {
         let general = model_of(Section::General);
         let row = find(&general, "inicio-sesion");
-        assert_eq!(row.a11y_label(Lang::Es), "Iniciar con Windows: desactivado");
+        let expected_es = if cfg!(target_os = "linux") {
+            "Iniciar al iniciar sesión: desactivado"
+        } else {
+            "Iniciar con Windows: desactivado"
+        };
+        assert_eq!(row.a11y_label(Lang::Es), expected_es);
 
         let english = model_in(Section::General, Lang::En);
         let row = find(&english, "inicio-sesion");
-        assert_eq!(row.a11y_label(Lang::En), "Start with Windows: off");
+        let expected_en = if cfg!(target_os = "linux") {
+            "Launch at login: off"
+        } else {
+            "Start with Windows: off"
+        };
+        assert_eq!(row.a11y_label(Lang::En), expected_en);
         assert_eq!(english.title.as_ref(), "General");
     }
 

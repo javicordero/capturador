@@ -115,6 +115,36 @@ impl SettingText {
     }
 }
 
+// El inicio automático usa un mecanismo distinto en cada plataforma: en
+// Windows es la clave Run y en Linux el autostart XDG de la sesión. La
+// etiqueta y la pista visibles cambian con ella.
+#[cfg(target_os = "linux")]
+const STARTUP_LABEL_ES: &str = "Iniciar al iniciar sesión";
+#[cfg(not(target_os = "linux"))]
+const STARTUP_LABEL_ES: &str = "Iniciar con Windows";
+
+#[cfg(target_os = "linux")]
+const STARTUP_LABEL_EN: &str = "Launch at login";
+#[cfg(not(target_os = "linux"))]
+const STARTUP_LABEL_EN: &str = "Start with Windows";
+
+#[cfg(target_os = "linux")]
+const STARTUP_HINT_ES: &str = "Abre Capturador al iniciar sesión.";
+#[cfg(not(target_os = "linux"))]
+const STARTUP_HINT_ES: &str = "Abre Capturador al entrar en Windows.";
+
+const STARTUP_HINT_EN: &str = "Opens Capturador when you sign in.";
+
+#[cfg(target_os = "linux")]
+const STARTUP_DETAIL_ES: &str = "Escribe solo la entrada de inicio de tu cuenta ($XDG_CONFIG_HOME/autostart/capturador.desktop, ~/.config/autostart por defecto), sin administrador, y comprueba que quedó legible. Se desactiva aquí mismo y nunca se activa sola al arrancar.";
+#[cfg(not(target_os = "linux"))]
+const STARTUP_DETAIL_ES: &str = "Escribe solo la entrada de inicio de tu cuenta (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Capturador), sin administrador, y comprueba que quedó legible. Se desactiva aquí mismo y nunca se activa sola al arrancar.";
+
+#[cfg(target_os = "linux")]
+const STARTUP_DETAIL_EN: &str = "Writes only your account's startup entry ($XDG_CONFIG_HOME/autostart/capturador.desktop, ~/.config/autostart by default), with no administrator rights, and verifies it is readable. It is disabled here and never enabled by itself at launch.";
+#[cfg(not(target_os = "linux"))]
+const STARTUP_DETAIL_EN: &str = "Writes only your account's startup entry (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Capturador), with no administrator rights, and verifies it is readable. It is disabled here and never enabled by itself at launch.";
+
 /// Catálogo completo, **ordenado por clave** (orden de bytes). La búsqueda es
 /// binaria: no desordenar al añadir entradas (una prueba lo comprueba).
 pub const TEXTS: &[SettingText] = &[
@@ -273,12 +303,12 @@ pub const TEXTS: &[SettingText] = &[
     },
     SettingText {
         key: "settings.general.startup",
-        label_es: "Iniciar con Windows",
-        label_en: "Start with Windows",
-        hint_es: "Abre Capturador al entrar en Windows.",
-        hint_en: "Opens Capturador when you sign in.",
-        detail_es: "Escribe solo la entrada de inicio de tu cuenta (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Capturador), sin administrador, y comprueba que quedó legible. Se desactiva aquí mismo y nunca se activa sola al arrancar.",
-        detail_en: "Writes only your account's startup entry (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Capturador), with no administrator rights, and verifies it is readable. It is disabled here and never enabled by itself at launch.",
+        label_es: STARTUP_LABEL_ES,
+        label_en: STARTUP_LABEL_EN,
+        hint_es: STARTUP_HINT_ES,
+        hint_en: STARTUP_HINT_EN,
+        detail_es: STARTUP_DETAIL_ES,
+        detail_en: STARTUP_DETAIL_EN,
     },
     SettingText {
         key: "settings.history.confirm",
@@ -844,8 +874,8 @@ pub const TEXTS: &[SettingText] = &[
         label_en: "General",
         hint_es: "Idioma, inicio y valores predeterminados.",
         hint_en: "Language, startup and defaults.",
-        detail_es: "Reúne idioma, inicio con Windows, ocultado automático, estado de los atajos y el restablecimiento. El panel no escribe nada: emite acciones a la app, que confirma o revierte.",
-        detail_en: "Groups language, start with Windows, auto-hide, shortcut status and reset. The panel writes nothing: it emits actions to the app, which confirms or reverts.",
+        detail_es: "Reúne idioma, inicio automático, ocultado automático, estado de los atajos y el restablecimiento. El panel no escribe nada: emite acciones a la app, que confirma o revierte.",
+        detail_en: "Groups language, startup, auto-hide, shortcut status and reset. The panel writes nothing: it emits actions to the app, which confirms or reverts.",
     },
     SettingText {
         key: "settings.status.hotkey_conflict",
@@ -1198,9 +1228,23 @@ mod tests {
 
         // El contenido retirado de la UI sigue disponible en el detalle.
         let startup = get("settings.general.startup").expect("inicio");
-        assert!(startup.detail_es.contains("HKCU"));
-        assert!(startup.detail_en.contains("HKCU"));
         assert!(!startup.hint_es.contains("HKCU"));
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(startup.label(Lang::Es), "Iniciar al iniciar sesión");
+            assert_eq!(startup.label(Lang::En), "Launch at login");
+            assert!(startup.detail_es.contains("autostart"));
+            assert!(startup.detail_en.contains("autostart"));
+            assert!(!startup.label(Lang::Es).contains("Windows"));
+            assert!(!startup.hint_es.contains("Windows"));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert_eq!(startup.label(Lang::Es), "Iniciar con Windows");
+            assert_eq!(startup.label(Lang::En), "Start with Windows");
+            assert!(startup.detail_es.contains("HKCU"));
+            assert!(startup.detail_en.contains("HKCU"));
+        }
 
         let language = get("settings.general.language").expect("idioma");
         assert!(!language.hint_es.contains("preferences"));

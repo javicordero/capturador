@@ -20,12 +20,13 @@ abrir código.
 |---|---|---|
 | Ajustes | `%LOCALAPPDATA%\Capturador\preferences.json` | JSON versionado (`version` = 1), escrito de forma atómica. Un archivo ilegible o de una versión más nueva **no se sobrescribe**: la app avisa y conserva el original. |
 | Historial | Carpeta local de datos del usuario (por defecto bajo `%LOCALAPPDATA%\Capturador`) | Copias gestionadas, con metadatos e identificadores estables. Independiente del portapapeles. |
-| Inicio con Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, valor `Capturador` | Solo tu cuenta. Desactivarlo borra únicamente ese valor. |
+| Inicio automático | Windows: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, valor `Capturador`. Linux: `$XDG_CONFIG_HOME/autostart/capturador.desktop` (`~/.config/autostart` por defecto) | Solo tu cuenta. Desactivarlo borra únicamente esa entrada. |
 | Impr Pant | `HKCU\Control Panel\Keyboard`, DWORD `PrintScreenKeyForSnippingEnabled` | `1` o ausente: Impr Pant abre Recortes. `0`: la tecla queda disponible para Capturador. Solo cambia con tu aprobación (tarea del instalador o acción en Ajustes), nunca al arrancar por su cuenta. Para deshacerlo sin la app, usa Configuración de Windows (Accesibilidad → Teclado). |
 | Respaldo de Impr Pant | `HKCU\Software\Capturador\PrintScreen` (registro de propiedad) y espejo en `preferences.json` | Guarda el valor anterior, el valor que escribió Capturador y quién lo cambió. Es el respaldo canónico: sobrevive al borrado de `%LOCALAPPDATA%\Capturador`. Solo se restaura si el valor actual sigue siendo el escrito por Capturador. |
 
 Ninguna opción escribe en `HKLM` ni cambia ajustes del sistema fuera de tu
-cuenta: Inicio con Windows (`HKCU\...\Run`), el interruptor de Impr Pant
+cuenta: el inicio automático (la clave `Run` en Windows o el autostart XDG en
+Linux), el interruptor de Impr Pant
 (`HKCU\Control Panel\Keyboard`) y su respaldo
 (`HKCU\Software\Capturador\PrintScreen`). La política de equipo de Impr Pant se
 lee, nunca se escribe. Si un archivo de preferencias está dañado, la app no lo
@@ -41,13 +42,17 @@ usa el de la interfaz de Windows: español si el locale primario es `es`
 y no se migra. Las secciones que aún no estén traducidas conservan el texto en
 español hasta completarse; no hay recarga ni reinicio.
 
-### Iniciar con Windows
-Añade o quita la entrada de inicio de tu cuenta
-(`HKCU\...\Run\Capturador`, cadena `REG_SZ` con la ruta del ejecutable). La
-app relee el valor tras escribir para verificar y, si falla, revierte el estado
-visible. **No** se activa sola al arrancar ni en el primer inicio; el instalador
-puede ofrecerla, pero solo con consentimiento explícito. Desactivar borra solo
-ese valor; si no existía, la operación termina correctamente.
+### Inicio automático (Windows y Linux)
+En Windows la opción se llama «Iniciar con Windows» / *Start with Windows* y
+añade o quita la entrada de inicio de tu cuenta
+(`HKCU\...\Run\Capturador`, cadena `REG_SZ` con la ruta del ejecutable). En
+Linux se llama «Iniciar al iniciar sesión» / *Launch at login* y escribe o borra
+`$XDG_CONFIG_HOME/autostart/capturador.desktop` (`~/.config/autostart` por
+defecto) con `Exec` apuntando al ejecutable actual. La app relee la entrada
+tras escribir para verificar y, si falla, revierte el estado visible. **No** se
+activa sola al arrancar ni en el primer inicio; el instalador puede ofrecerla,
+pero solo con consentimiento explícito. Desactivar borra solo esa entrada; si no
+existía, la operación termina correctamente.
 
 ### Ocultar al perder foco
 Oculta el panel cuando otra ventana recibe el foco. Nunca se oculta mientras hay
