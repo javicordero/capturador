@@ -231,9 +231,16 @@ instalador puede pedir permisos si eliges una carpeta protegida como destino.
 | Cierre de sesión pendiente | Windows puede seguir usando la tecla hasta una sesión nueva | Cierra sesión y vuelve a entrar si Impr Pant no llega a Capturador |
 | Cambio revertido por la app | El anfitrión no pudo aplicar o guardar | Revisa el aviso; el valor anterior sigue activo |
 
-El aviso flotante de cada captura se oculta solo a los **4,5 s**, también
-durante una sesión de capturas: cada tarjeta (miniatura o texto) caduca por su
-cuenta. Las tarjetas se apilan hasta cuatro y el hueco entre ellas se mantiene.
+El aviso flotante de cada captura suelta se oculta solo a los **4,5 s** y las
+tarjetas de texto también caducan por su cuenta. Durante una sesión de
+capturas las capturas **no caducan por tiempo**: se apilan hasta cuatro y solo
+se retira la más antigua cuando una nueva supera ese tope. Al iniciar cualquier
+captura (en sesión o fuera de ella) el aviso se oculta momentáneamente y su
+reloj se congela; al terminar o cancelar reaparece con el tiempo restante
+exacto. El hueco entre tarjetas se mantiene.
+La barra de acciones de cada captura solo aparece al mover el puntero por
+encima, superpuesta a la miniatura y sin agrandar la tarjeta; si el aviso
+aparece bajo un puntero quieto, no se muestra hasta que este se mueve.
 
 ## Contrato de claves (para la vista y ui.rs)
 

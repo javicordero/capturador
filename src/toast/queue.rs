@@ -61,12 +61,12 @@ impl ToastStack {
     /// **En sesión se apila** al final (las anteriores no se mueven) con el
     /// tope de [`MAX_VISIBLE`]: al llegar a él se descarta la más antigua. La
     /// pila se considera en sesión si ya lo estaba o si esta captura llega con
-    /// `session`.
+    /// `session`. Las capturas de sesión **no caducan por tiempo**: se quedan
+    /// hasta que el tope desaloja la más antigua o se retiran explícitamente.
     ///
     /// **Fuera de sesión no se apila**: la nueva captura reemplaza a la
     /// anterior y reinicia su plazo de [`AUTO_DISMISS_MS`], así que nunca hay
-    /// más de una tarjeta suelta. Toda tarjeta, también en sesión, recibe su
-    /// plazo de [`AUTO_DISMISS_MS`] al llegar.
+    /// más de una tarjeta suelta.
     ///
     /// Una captura **nunca convive con una tarjeta de texto**: si había un
     /// aviso de sesión, se retira antes de empujar.
@@ -81,7 +81,8 @@ impl ToastStack {
         self.reset_clock_if_idle();
         // Un aviso de texto es exclusivo: la captura lo sustituye.
         self.cards.retain(Card::is_capture);
-        if !(self.session || session) {
+        let in_session = self.session || session;
+        if !in_session {
             // Fuera de sesión el aviso no acumula: la nueva captura sustituye
             // a la anterior y su plazo vuelve a empezar.
             self.cards.clear();
@@ -95,7 +96,11 @@ impl ToastStack {
             },
             selected: false,
             pending_poll: true,
-            deadline_ms: self.now_ms.saturating_add(AUTO_DISMISS_MS),
+            deadline_ms: if in_session {
+                None
+            } else {
+                Some(self.now_ms.saturating_add(AUTO_DISMISS_MS))
+            },
             fade_started_ms: None,
         });
         if session {
@@ -116,8 +121,8 @@ impl ToastStack {
     ///
     /// Es **exclusivo**: sustituye la pila actual en vez de apilarse, así que un
     /// aviso de sesión nunca se mezcla con miniaturas. Lleva el mismo plazo
-    /// ([`AUTO_DISMISS_MS`]) que cualquier tarjeta, también en sesión: es
-    /// efímero por naturaleza y no se queda fijo.
+    /// ([`AUTO_DISMISS_MS`]) que cualquier tarjeta efímera: es un vistazo por
+    /// naturaleza y no se queda fijo, ni siquiera en sesión.
     pub fn push_message(&mut self, text: impl Into<String>) -> u64 {
         self.reset_clock_if_idle();
         self.message_seq = self.message_seq.wrapping_add(1);
@@ -129,7 +134,7 @@ impl ToastStack {
             content: CardContent::Message { text: text.into() },
             selected: false,
             pending_poll: true,
-            deadline_ms: self.now_ms.saturating_add(AUTO_DISMISS_MS),
+            deadline_ms: Some(self.now_ms.saturating_add(AUTO_DISMISS_MS)),
             fade_started_ms: None,
         });
         id
@@ -137,12 +142,27 @@ impl ToastStack {
 
     /// Activa o desactiva el modo sesión.
     ///
-    /// Es solo metadato de la pila: decide si las capturas siguientes se
-    /// apilan o sustituyen a la anterior. No toca plazos ni desvanecidos: cada
-    /// tarjeta caduca a los [`AUTO_DISMISS_MS`] de haber llegado, también en
-    /// sesión.
+    /// Decide si las capturas se apilan y si se conservan sin caducar: al
+    /// entrar en sesión las capturas visibles pierden su plazo; al salir, las
+    /// que seguían persistentes reciben un plazo nuevo de [`AUTO_DISMISS_MS`].
+    /// Las tarjetas de texto siempre conservan el suyo.
     pub fn set_session(&mut self, session: bool) {
+        if self.session == session {
+            return;
+        }
         self.session = session;
+        for card in &mut self.cards {
+            if !card.is_capture() {
+                continue;
+            }
+            if session {
+                card.deadline_ms = None;
+                card.fade_started_ms = None;
+            } else if card.deadline_ms.is_none() {
+                card.pending_poll = true;
+                card.deadline_ms = Some(self.now_ms.saturating_add(AUTO_DISMISS_MS));
+            }
+        }
     }
 
     /// Idioma actual de las etiquetas accesibles y ayudas de las tarjetas.
@@ -171,13 +191,16 @@ impl ToastStack {
         }
     }
 
-    /// Reinicia el plazo de `id` (lo usan las acciones: usar una tarjeta vuelve
-    /// a darle [`AUTO_DISMISS_MS`]). También en sesión.
+    /// Reinicia el plazo de `id` si es una tarjeta efímera (lo usan las
+    /// acciones: usar una tarjeta vuelve a darle [`AUTO_DISMISS_MS`]). Las
+    /// capturas de sesión no tienen plazo y siguen sin caducar.
     pub fn restart_timer(&mut self, id: u64) {
         if let Some(card) = self.cards.iter_mut().find(|card| card.id == id) {
             card.fade_started_ms = None;
             card.pending_poll = true;
-            card.deadline_ms = self.now_ms.saturating_add(AUTO_DISMISS_MS);
+            if card.deadline_ms.is_some() {
+                card.deadline_ms = Some(self.now_ms.saturating_add(AUTO_DISMISS_MS));
+            }
         }
     }
 
@@ -305,7 +328,8 @@ mod tests {
         );
     }
 
-    /// En sesión sí se apila, hasta [`MAX_VISIBLE`] (cae la más antigua).
+    /// En sesión sí se apila, hasta [`MAX_VISIBLE`] (cae la más antigua), y
+    /// las capturas no caducan por tiempo.
     #[test]
     fn session_captures_stack_up_to_max_visible() {
         let mut s = stack();
@@ -315,11 +339,9 @@ mod tests {
         assert!(s.in_session());
         assert_eq!(s.ids(), vec![3, 4, 5, 6]);
         assert_eq!(s.count(), MAX_VISIBLE);
-        assert_eq!(
-            s.next_deadline(),
-            Some(AUTO_DISMISS_MS),
-            "toda tarjeta conserva su plazo"
-        );
+        assert_eq!(s.next_deadline(), None, "ninguna tarjeta caduca por tiempo");
+        s.tick(60_000, false);
+        assert_eq!(s.ids(), vec![3, 4, 5, 6]);
     }
 
     /// El aviso de texto es una tarjeta sola, siempre efímera (también en
@@ -361,29 +383,30 @@ mod tests {
         assert!(!s.is_message(7));
         assert_eq!(
             s.next_deadline(),
-            Some(AUTO_DISMISS_MS),
-            "la captura de sesión también caduca"
+            None,
+            "la captura de sesión no caduca por tiempo"
         );
     }
 
     /// La regla de `push`: apila si la pila ya está en sesión o si la captura
-    /// entrante es de sesión; si no, deja solo la nueva.
+    /// entrante es de sesión; si no, deja solo la nueva. En ambos casos la
+    /// pila queda en sesión y sus capturas dejan de caducar por tiempo.
     #[test]
     fn push_stacks_when_the_stack_or_the_capture_is_in_session() {
-        // Pila en sesión + captura suelta: se apila; ambas caducan.
+        // Pila en sesión + captura suelta: se apila y ambas se conservan.
         let mut s = stack();
         push(&mut s, 1, true);
         push(&mut s, 2, false);
         assert_eq!(s.ids(), vec![1, 2]);
-        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+        assert_eq!(s.next_deadline(), None);
 
-        // Pila suelta + captura de sesión: se apila; ambas caducan.
+        // Pila suelta + captura de sesión: se apila y ambas se conservan.
         let mut s = stack();
         push(&mut s, 1, false);
         push(&mut s, 2, true);
         assert_eq!(s.ids(), vec![1, 2]);
         assert!(s.in_session());
-        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+        assert_eq!(s.next_deadline(), None);
 
         // Ambas sueltas: reemplazo, nunca dos tarjetas.
         let mut s = stack();

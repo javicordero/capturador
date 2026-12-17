@@ -848,8 +848,8 @@ pub const LABELS: &[Label] = &[
     },
     Label {
         key: "panel.session_start_help",
-        es: "Iniciar sesión: agrupa capturas; los avisos se apilan y caducan solos.",
-        en: "Start session: groups captures; notices stack and expire on their own.",
+        es: "Iniciar sesión: agrupa capturas; los avisos se apilan y se conservan hasta el máximo.",
+        en: "Start session: groups captures; notices stack and stay up to the maximum.",
     },
     Label {
         key: "panel.start_session",

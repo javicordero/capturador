@@ -721,6 +721,10 @@ fn settings_is_capturable_while_the_other_own_windows_stay_excluded() {
         !arguments.contains("settings"),
         "Ajustes no debe ocultarse al capturar: {arguments}"
     );
+    assert!(
+        arguments.contains("toast"),
+        "el aviso flotante debe ocultarse al capturar: {arguments}"
+    );
 }
 
 /// REV-09: al crecer, el panel crece hacia arriba y sigue dentro del área
@@ -983,10 +987,10 @@ fn own_windows_measure_the_expected_client_at_175_percent() {
 }
 
 /// AVI-01: la decisión que toma `ui.rs` al terminar una captura
-/// (`session = batch.in_session()`) deja **una** tarjeta en modo suelto y
-/// otra en sesión; las dos se desvanecen solas con el mismo plazo.
+/// (`session = batch.in_session()`) deja **una** tarjeta efímera en modo
+/// suelto, mientras que en sesión la captura se conserva sin plazo.
 #[test]
-fn a_lone_capture_shows_one_card_that_fades_in_session_too() {
+fn a_lone_capture_fades_and_a_session_capture_stays() {
     let mut lone = State::default();
     lone.batch.complete(test_item(1), false);
     let mut stack = toast::ToastStack::default();
@@ -1018,8 +1022,8 @@ fn a_lone_capture_shows_one_card_that_fades_in_session_too() {
     assert_eq!(stack.count(), 1);
     assert_eq!(
         stack.next_deadline(),
-        Some(toast::AUTO_DISMISS_MS),
-        "en sesión la tarjeta también caduca"
+        None,
+        "en sesión la captura no caduca por tiempo"
     );
     assert!(stack.in_session());
 }
@@ -1121,6 +1125,39 @@ fn gallery_opens_only_on_request_and_closes_without_mutating_the_batch() {
     state.sync_gallery();
     assert!(!state.gallery_open);
     assert!(state.panel_selected.is_empty());
+}
+
+/// Guardar desde el aviso o una captura fijada con el panel oculto (lo normal
+/// tras capturar) pide mostrar el panel antes del diálogo nativo: con la
+/// ventana oculta Rune deja la petición esperando y el botón parece no hacer
+/// nada.
+#[test]
+fn saving_from_a_toast_or_pin_with_the_panel_hidden_reveals_the_panel() {
+    let mut toast_state = State::default();
+    toast_state.batch.complete(test_item(7), true);
+    toast_state.hide_panel();
+    assert!(!toast_state.panel_visibility.is_visible());
+    toast_state.apply_toast_action(
+        toast::Action {
+            command: toast::Command::Save,
+            ids: vec![7],
+        },
+        &mut Tx::default(),
+    );
+    assert!(toast_state.panel_visibility.is_visible());
+    assert!(!toast_state.panel_visibility.was_hidden_by_user());
+    assert!(toast_state.panel_activation.keyboard_pending());
+
+    let mut pin_state = State::default();
+    pin_state.batch.complete(test_item(9), true);
+    pin_state.hide_panel();
+    pin_state.apply_pin_action(
+        pin_state.batch.last().unwrap().path.clone(),
+        crate::pin::PinCommand::Save,
+        &mut Tx::default(),
+    );
+    assert!(pin_state.panel_visibility.is_visible());
+    assert!(pin_state.panel_activation.keyboard_pending());
 }
 
 #[test]
@@ -1240,7 +1277,7 @@ fn a_capture_leaves_one_toast_card_and_n_captures_a_stack() {
         "el plazo se reinicia desde la última"
     );
 
-    // En sesión se apila hasta el tope; cada tarjeta conserva su plazo.
+    // En sesión se apila hasta el tope y las capturas no caducan por tiempo.
     let mut session = toast::ToastStack::default();
     for id in 1..=5 {
         toast_capture(
@@ -1254,7 +1291,7 @@ fn a_capture_leaves_one_toast_card_and_n_captures_a_stack() {
     }
     assert!(session.in_session());
     assert_eq!(session.ids(), vec![2, 3, 4, 5]);
-    assert_eq!(session.next_deadline(), Some(toast::AUTO_DISMISS_MS));
+    assert_eq!(session.next_deadline(), None);
 }
 
 /// Push inmediato tras pedir la creación de la ventana: la intención ya

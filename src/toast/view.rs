@@ -1053,8 +1053,12 @@ mod tests {
         let mut state = (spec.init)();
         (spec.scenes[4].1)(&mut state);
         assert!(state.in_session());
-        assert_eq!(state.next_deadline(), Some(AUTO_DISMISS_MS));
-        // `sesion-claro`: misma pila que `sesion` en tema claro y efímera.
+        assert_eq!(
+            state.next_deadline(),
+            None,
+            "las capturas de sesión no caducan"
+        );
+        // `sesion-claro`: misma pila que `sesion` en tema claro y persistente.
         let mut state = (spec.init)();
         (spec.scenes[5].1)(&mut state);
         assert_eq!(state.count(), 3);

@@ -127,6 +127,7 @@ impl State {
     /// not stay set, or the panel ignores toggles/tray clicks and disables
     /// auto-hide until another capture is attempted (REV-01).
     pub(super) fn end_capture_without_worker(&mut self, message: Option<String>) {
+        self.resume_toast_after_capture();
         self.busy = false;
         self.retry_pending_history_refresh();
         if let Some(message) = message {
@@ -153,6 +154,7 @@ impl State {
     }
     /// Libera una captura colgada y desautoriza sus actualizaciones tardías.
     fn recover_stale_capture(&mut self) {
+        self.resume_toast_after_capture();
         let ended = self.capture_run.take();
         self.capture_generation = self.capture_generation.wrapping_add(1);
         self.busy = false;
@@ -212,9 +214,13 @@ impl State {
         let expected_sequence = crate::clipboard::sequence();
         let hud = self.hud_native.as_ref().filter(|_| self.batch.in_session());
         let gallery = self.gallery_native.as_ref();
+        let toast = self.toast_native.as_ref();
+        // El aviso de capturas también desaparece durante la captura y su
+        // reloj se congela hasta que termine o se cancele.
+        self.pause_toast_for_capture();
         crate::platform::capture::diag_mark_external("t_hide_start");
         let visibility = match platform::CaptureVisibility::hide_windows(
-            std::iter::once(panel).chain(hud).chain(gallery),
+            std::iter::once(panel).chain(hud).chain(gallery).chain(toast),
         ) {
             Ok(visibility) => visibility,
             Err(e) => {
@@ -284,6 +290,7 @@ impl State {
                                 s.batch.in_session(),
                             )
                         });
+                        s.resume_toast_after_capture();
                     });
                     result.and_then(|selected| {
                         selected
@@ -358,6 +365,7 @@ impl State {
                                         s.batch.in_session(),
                                     )
                                 });
+                                s.resume_toast_after_capture();
                             });
                         if !current {
                             return;
@@ -418,9 +426,9 @@ mod tests {
     }
 
     #[test]
-    fn gallery_hud_and_pins_always_return() {
+    fn gallery_hud_pins_and_toast_always_return() {
         let panel = PanelState::new(false);
-        for key in ["gallery", "hud", "pin"] {
+        for key in ["gallery", "hud", "pin", "toast"] {
             assert!(restore_permitted(key, &panel, false), "{key}");
         }
     }

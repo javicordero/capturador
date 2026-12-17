@@ -35,13 +35,16 @@ impl ToastStack {
     }
 
     /// Milisegundos hasta el próximo cambio automático (empezar a desvanecer
-    /// o retirar). `None` solo con la pila vacía. Nunca devuelve 0.
+    /// o retirar). `None` con la pila vacía o solo con capturas de sesión
+    /// persistentes. Nunca devuelve 0.
     pub fn next_deadline(&self) -> Option<u64> {
         self.cards
             .iter()
-            .map(|card| match card.fade_started_ms {
-                Some(start) => start.saturating_add(FADE_MS).saturating_sub(self.now_ms),
-                None => card.deadline_ms.saturating_sub(self.now_ms),
+            .filter_map(|card| match card.fade_started_ms {
+                Some(start) => Some(start.saturating_add(FADE_MS).saturating_sub(self.now_ms)),
+                None => card
+                    .deadline_ms
+                    .map(|deadline| deadline.saturating_sub(self.now_ms)),
             })
             .map(|remaining| remaining.max(1))
             .min()
@@ -81,14 +84,18 @@ impl ToastStack {
                 changed = true;
             }
         }
-        let advanced = !paused && delta_ms > 0;
+        let advanced = !paused && !self.capture_paused && delta_ms > 0;
         if advanced {
             self.now_ms = self.now_ms.saturating_add(delta_ms);
         }
         for card in &mut self.cards {
             card.pending_poll = false;
-            if card.fade_started_ms.is_none() && self.now_ms >= card.deadline_ms {
-                card.fade_started_ms = Some(card.deadline_ms);
+            if card.fade_started_ms.is_none()
+                && card
+                    .deadline_ms
+                    .is_some_and(|deadline| self.now_ms >= deadline)
+            {
+                card.fade_started_ms = card.deadline_ms;
                 changed = true;
             }
         }
@@ -146,14 +153,16 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
     }
 
     let inside = s.hovered || s.pointer_inside();
-    let paused = inside || s.dragging;
+    let paused = inside || s.dragging || s.capture_paused;
     let cards_before = s.cards.len();
     // Rune puede dormir entre dos altas. Solo las tarjetas que ya estaban
     // en el poll anterior consumen ese intervalo.
     if !paused && delta > 0 {
         for card in &mut s.cards {
             if card.pending_poll {
-                card.deadline_ms = card.deadline_ms.saturating_add(delta);
+                if let Some(deadline) = &mut card.deadline_ms {
+                    *deadline = deadline.saturating_add(delta);
+                }
             }
         }
     }
@@ -176,7 +185,10 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
         s.sync_window();
     }
 
-    if inside {
+    if s.capture_paused {
+        // Mientras la captura congela el aviso no hay alarma que seguir:
+        // reanudar reinicia la base del reloj y no se pierde el hueco oculto.
+    } else if inside {
         tx.wake_after(Duration::from_millis(HOVER_POLL_MS));
     } else if s.has_fading() {
         tx.wake_after(Duration::from_millis(FADE_FRAME_MS));
@@ -300,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn new_capture_does_not_inherit_the_previous_cards_elapsed_time() {
+    fn new_session_capture_stays_without_a_deadline() {
         let mut s = stack();
         let mut tx = Tx::default();
         push(&mut s, 1, true);
@@ -308,8 +320,10 @@ mod tests {
         push(&mut s, 2, true);
         poll(&mut s, 2.0, &mut tx);
         poll(&mut s, 5.75, &mut tx);
-        assert_eq!(s.ids(), [2]);
-        assert_eq!(s.next_deadline(), Some(750));
+        poll(&mut s, 600.0, &mut tx);
+        assert_eq!(s.ids(), [1, 2]);
+        assert_eq!(s.next_deadline(), None);
+        assert!((1..=2).all(|id| !s.is_fading(id) && s.opacity(id) == 1.0));
     }
 
     /// FULL-13-03: cada poll que avanza el desvanecido declara cambio para que
@@ -378,78 +392,142 @@ mod tests {
         );
     }
 
-    /// Usar una tarjeta también reinicia su plazo en sesión (antes se ignoraba).
+    /// Usar una tarjeta de sesión no le añade un plazo: sigue siendo persistente.
     #[test]
-    fn an_action_restarts_the_timer_in_session_too() {
+    fn an_action_keeps_a_session_card_persistent() {
         let mut s = stack();
         push(&mut s, 1, true);
         s.tick(4_400, false);
-        assert_eq!(s.next_deadline(), Some(100));
+        assert_eq!(s.next_deadline(), None);
         s.act(Command::Copy, Some(1));
-        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+        assert_eq!(s.next_deadline(), None);
+        s.tick(60_000, false);
+        assert!(s.contains(1));
+        assert!(!s.is_fading(1));
     }
 
-    /// En sesión cada tarjeta caduca a los 4,5 s, no antes, igual que suelta.
+    /// En sesión las capturas no caducan por tiempo: siguen visibles tras 4,5 s
+    /// y tras un intervalo largo, sin desvanecerse.
     #[test]
-    fn session_cards_expire_at_4500_and_not_before() {
+    fn session_cards_stay_visible_without_expiring() {
         let mut s = stack();
         for id in 1..=3 {
             push(&mut s, id, true);
         }
-        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+        assert_eq!(s.next_deadline(), None);
 
         assert!(!s.tick(AUTO_DISMISS_MS - 1, false));
-        assert_eq!(s.count(), 3, "a 4499 ms ninguna se ha ido");
+        assert_eq!(s.count(), 3, "ninguna se ha ido");
         assert!((1..=3).all(|id| !s.is_fading(id)));
 
-        assert!(s.tick(1, false), "a 4500 ms empiezan los desvanecidos");
-        assert!((1..=3).all(|id| s.is_fading(id)));
-
-        assert!(s.tick(FADE_MS, false));
-        assert!(s.is_empty(), "a 4720 ms se van todas");
+        assert!(!s.tick(AUTO_DISMISS_MS, false));
+        assert!(!s.tick(60_000, false));
+        assert_eq!(s.ids(), [1, 2, 3]);
+        assert!((1..=3).all(|id| !s.is_fading(id) && s.opacity(id) == 1.0));
     }
 
-    /// El plazo es de cada tarjeta: la que llega después expira después y la
-    /// retirada de la primera no toca el plazo de la segunda.
+    /// El tope de la pila es lo único que retira capturas de sesión: al superar
+    /// `MAX_VISIBLE` desaparece la más antigua, y las demás siguen sin plazo.
     #[test]
-    fn session_cards_expire_individually() {
+    fn session_cards_only_disappear_when_evicted_at_the_cap() {
         let mut s = stack();
-        push(&mut s, 1, true);
-        s.tick(1_000, false);
-        push(&mut s, 2, true);
+        for id in 1..=MAX_VISIBLE as u64 {
+            push(&mut s, id, true);
+        }
+        s.tick(60_000, false);
+        assert_eq!(s.count(), MAX_VISIBLE);
+        assert_eq!(s.next_deadline(), None);
 
-        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS - 1_000));
-        s.tick(AUTO_DISMISS_MS - 1_000, false); // now = 4500
-        assert!(s.is_fading(1));
-        assert!(!s.is_fading(2), "la segunda aún tiene 1000 ms");
-        assert_eq!(
-            s.next_deadline(),
-            Some(FADE_MS),
-            "el siguiente cambio es terminar el desvanecido de la 1"
-        );
-
-        s.tick(FADE_MS, false); // now = 4720
-        assert!(
-            !s.contains(1),
-            "la primera se retira al acabar su desvanecido"
-        );
-        assert_eq!(s.next_deadline(), Some(1_000 - FADE_MS));
-
-        s.tick(1_000 - FADE_MS, false); // now = 5500
-        assert!(s.is_fading(2));
+        push(&mut s, MAX_VISIBLE as u64 + 1, true);
+        assert_eq!(s.count(), MAX_VISIBLE);
+        assert!(!s.contains(1), "desaparece la más antigua");
+        assert!(s.contains(MAX_VISIBLE as u64 + 1));
+        assert_eq!(s.next_deadline(), None);
     }
 
-    /// Pasar a sesión con una tarjeta visible no la fija: su plazo sigue.
+    /// Pasar a sesión fija las capturas visibles: pierden el plazo y dejan de
+    /// desvanecerse. Al salir de sesión recuperan un plazo nuevo.
     #[test]
-    fn switching_to_session_keeps_the_visible_deadline_running() {
+    fn switching_session_clears_and_restores_the_capture_deadline() {
         let mut s = stack();
         push(&mut s, 1, false);
         s.tick(1_000, false);
         assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS - 1_000));
         s.set_session(true);
-        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS - 1_000));
-        s.tick(AUTO_DISMISS_MS - 1_000, false);
-        assert!(s.is_fading(1), "en sesión también se desvanece");
+        assert_eq!(s.next_deadline(), None);
+        s.tick(60_000, false);
+        assert!(s.contains(1));
+        assert!(!s.is_fading(1));
+
+        s.set_session(false);
+        assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
+        s.tick(AUTO_DISMISS_MS, false);
+        assert!(s.is_fading(1));
+    }
+
+    /// Iniciar una captura oculta el aviso y congela el reloj sin consumir el
+    /// plazo: al reanudar reaparece con el tiempo restante exacto, también si
+    /// entre medias no hubo polls porque la ventana estaba oculta.
+    #[test]
+    fn capture_pause_hides_freezes_and_resumes_the_remaining_time() {
+        let mut s = stack();
+        push(&mut s, 1, false);
+        s.show();
+        assert!(s.wants_show());
+        s.tick(3_000, false);
+        assert_eq!(s.next_deadline(), Some(1_500));
+
+        assert!(s.set_capture_paused(true));
+        assert!(s.is_capture_paused());
+        assert!(!s.wants_show(), "el aviso oculto no conserva intención de mostrarse");
+        assert!(
+            !s.tick(60_000, false),
+            "el aviso congelado ignora el reloj real aunque el poll no venga pausado"
+        );
+        assert_eq!(s.now_ms(), 3_000);
+        assert_eq!(s.next_deadline(), Some(1_500));
+        assert!(s.contains(1));
+        assert!(!s.is_fading(1));
+        assert!(!s.set_capture_paused(true), "la pausa es idempotente");
+
+        let mut tx = Tx::default();
+        poll(&mut s, 1.0, &mut tx);
+        poll(&mut s, 10.0, &mut tx);
+        assert_eq!(s.now_ms(), 3_000, "el hueco oculto no avanza el reloj");
+
+        assert!(s.set_capture_paused(false));
+        assert!(!s.is_capture_paused());
+        assert!(s.wants_show());
+        assert!(!s.set_capture_paused(false), "reanudar es idempotente");
+        // Primer poll tras reanudar: solo fija la base, no cobra el hueco oculto.
+        poll(&mut s, 20.0, &mut tx);
+        assert_eq!(s.now_ms(), 3_000);
+        assert_eq!(s.next_deadline(), Some(1_500));
+        poll(&mut s, 20.5, &mut tx);
+        assert_eq!(s.now_ms(), 3_500);
+        assert_eq!(s.next_deadline(), Some(1_000));
+        assert!(poll(&mut s, 21.5, &mut tx), "a los 1,5 s restantes empieza el desvanecido");
+        assert!(s.is_fading(1));
+    }
+
+    /// En sesión la pausa por captura también oculta y conserva las tarjetas,
+    /// que siguen sin plazo al reanudar.
+    #[test]
+    fn capture_pause_keeps_session_cards_and_their_visibility_intent() {
+        let mut s = stack();
+        for id in 1..=3 {
+            push(&mut s, id, true);
+        }
+        s.show();
+        assert!(s.wants_show());
+        s.set_capture_paused(true);
+        assert!(!s.wants_show());
+        s.tick(60_000, false);
+        s.set_capture_paused(false);
+        assert!(s.wants_show());
+        assert_eq!(s.ids(), [1, 2, 3]);
+        assert_eq!(s.next_deadline(), None);
+        assert!((1..=3).all(|id| !s.is_fading(id)));
     }
 
     /// El plazo se pausa mientras dura el arrastre y se reanuda con el tiempo

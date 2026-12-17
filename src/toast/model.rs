@@ -77,9 +77,10 @@ pub(super) struct Card {
     pub(super) id: u64,
     pub(super) content: CardContent,
     pub(super) selected: bool,
-    /// Plazo absoluto del reloj simulado para empezar el desvanecido. Toda
-    /// tarjeta tiene uno: en sesión también caduca.
-    pub(super) deadline_ms: u64,
+    /// Plazo absoluto del reloj simulado para empezar el desvanecido. Las
+    /// capturas de sesión no tienen plazo (`None`): se quedan hasta ser
+    /// desalojadas por el tope o retiradas. Las sueltas y las de texto sí.
+    pub(super) deadline_ms: Option<u64>,
     /// El intervalo anterior al primer poll de la tarjeta no cuenta como visible.
     pub(super) pending_poll: bool,
     /// Instante absoluto en el que empezó el desvanecido.
@@ -142,6 +143,7 @@ impl ToastStack {
             show_wanted: false,
             message_seq: 0,
             dragging: false,
+            capture_paused: false,
             hovered: false,
             hovered_card: None,
             copy_feedback: None,

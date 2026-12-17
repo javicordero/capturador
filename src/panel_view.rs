@@ -225,7 +225,7 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
             tr_or(
                 lang,
                 KEY_SESSION_START_HELP,
-                "Iniciar sesión: agrupa capturas; los avisos se apilan y caducan solos.",
+                "Iniciar sesión: agrupa capturas; los avisos se apilan y se conservan hasta el máximo.",
             )
         },
         idle,

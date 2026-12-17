@@ -21,10 +21,9 @@
 //! salta.
 //!
 //! Además de capturas, la pila admite **tarjetas de texto** breves (por
-//! ejemplo «Sesión iniciada»): no llevan miniatura, caducan como cualquier
-//! tarjeta y son **exclusivas** (sustituyen la pila; nunca se mezclan con
-//! miniaturas). Un aviso de texto jamás se apila detrás de otro: es un vistazo,
-//! no un historial.
+//! ejemplo «Sesión iniciada»): no llevan miniatura, caducan por su cuenta y son
+//! **exclusivas** (sustituyen la pila; nunca se mezclan con miniaturas). Un
+//! aviso de texto jamás se apila detrás de otro: es un vistazo, no un historial.
 //!
 //! # Contrato de integración (ui.rs)
 //!
@@ -36,9 +35,10 @@
 //!
 //! # Pila
 //!
-//! **En sesión** hay como mucho [`MAX_VISIBLE`] tarjetas a la vez. Al llegar a
-//! ese tope se descarta la **más antigua** (la de arriba): el aviso es efímero y
-//! lo que el usuario acaba de capturar es lo que interesa; así la ventana nunca
+//! **En sesión** hay como mucho [`MAX_VISIBLE`] tarjetas a la vez y las
+//! capturas **no caducan por tiempo**: se quedan hasta que una nueva supera el
+//! tope. Al llegar a ese tope se descarta la **más antigua** (la de arriba): lo
+//! que el usuario acaba de capturar es lo que interesa; así la ventana nunca
 //! crece más allá de un alto que cabe en pantalla y la más nueva siempre queda
 //! visible, sin una pila desplazable que la esconda bajo el pliegue.
 //!
@@ -50,11 +50,13 @@
 //! # Tiempo
 //!
 //! El temporizador es **puro y determinista**: [`ToastStack::tick`] avanza un
-//! reloj simulado en milisegundos. Cada tarjeta (captura o texto) vive
-//! [`AUTO_DISMISS_MS`] desde que llega y luego se desvanece durante
-//! [`FADE_MS`], también en sesión: cada una expira por su cuenta. Con el
-//! puntero encima el reloj no avanza (se reanuda el tiempo restante al salir);
-//! un arrastre de archivo en curso también lo pausa hasta soltar.
+//! reloj simulado en milisegundos. Cada tarjeta efímera (captura suelta o aviso
+//! de texto) vive [`AUTO_DISMISS_MS`] desde que llega y luego se desvanece
+//! durante [`FADE_MS`]. Las capturas de sesión no tienen plazo y no se
+//! desvanecen con el tiempo. Con el puntero encima el reloj no avanza (se
+//! reanuda el tiempo restante al salir); un arrastre de archivo en curso también
+//! lo pausa hasta soltar. Al iniciar una captura el aviso se oculta y su reloj
+//! se congela: al terminar (o cancelar) reaparece con el tiempo restante exacto.
 //!
 //! # Interacción
 //!
@@ -184,9 +186,9 @@ const LEFT_SAFE_PT: f32 = 8.0;
 pub const MAX_VISIBLE: usize = 4;
 /// Duración del acuse visual tras copiar en la barra del aviso.
 pub const COPY_FEEDBACK_MS: u64 = 1_400;
-/// Plazo de cada tarjeta (captura o texto) antes de empezar a desvanecerse,
-/// también en sesión. **Única** constante de duración: cambiarla aquí cambia
-/// el comportamiento y las pruebas.
+/// Plazo de cada tarjeta efímera (captura suelta o texto) antes de empezar a
+/// desvanecerse. Las capturas de sesión no caducan por tiempo. **Única**
+/// constante de duración: cambiarla aquí cambia el comportamiento y las pruebas.
 pub const AUTO_DISMISS_MS: u64 = 4_500;
 /// Duración del desvanecido.
 pub const FADE_MS: u64 = 220;
@@ -239,6 +241,9 @@ pub struct ToastStack {
     /// sesión del sistema, así que este indicador sustituye al hover para
     /// pausar la expiración hasta que se suelte.
     dragging: bool,
+    /// Captura en curso: el aviso está oculto y el reloj de las tarjetas
+    /// efímeras congelado; al reanudar conserva el tiempo restante exacto.
+    capture_paused: bool,
     hovered: bool,
     /// Tarjeta bajo el puntero: solo ella enseña su barra de acciones.
     hovered_card: Option<u64>,

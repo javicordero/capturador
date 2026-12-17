@@ -56,7 +56,7 @@ impl ToastStack {
         self.window_visible = false;
         self.applied_size_pt = (0.0, 0.0);
         self.refresh_size(&window);
-        if Self::wants_reveal(self.cards.len(), self.show_wanted) {
+        if !self.capture_paused && Self::wants_reveal(self.cards.len(), self.show_wanted) {
             self.show();
         } else {
             window.hide();
@@ -99,10 +99,54 @@ impl ToastStack {
         window.set_position((x, y));
     }
 
+    /// Congela el aviso mientras hay una captura en curso: lo oculta y detiene
+    /// el reloj de las tarjetas efímeras sin tocar sus plazos. Al reanudar
+    /// reaparece con el tiempo restante exacto. Devuelve si cambió el estado.
+    pub fn set_capture_paused(&mut self, paused: bool) -> bool {
+        if self.capture_paused == paused {
+            return false;
+        }
+        self.capture_paused = paused;
+        if paused {
+            self.hide_window();
+        } else {
+            // El hueco oculto no puede cargarse al reloj del próximo poll.
+            self.last_poll_ms = None;
+            if self.cards.is_empty() {
+                // La restauración de la captura pudo volver a mostrar la ventana
+                // nativa aunque la pila se vaciara durante el proceso.
+                if let Some(window) = &self.window {
+                    window.hide();
+                }
+                if let Some(overlay) = &self.overlay {
+                    overlay.hide();
+                }
+                self.window_visible = false;
+                self.show_wanted = false;
+            } else {
+                self.show();
+            }
+        }
+        true
+    }
+
+    /// `true` mientras una captura mantiene el aviso oculto y congelado.
+    pub fn is_capture_paused(&self) -> bool {
+        self.capture_paused
+    }
+
     /// Muestra la ventana con la pila actual: le da el tamaño que necesita y
     /// la coloca abajo a la derecha. Sin ventana nativa solo recuerda la
     /// intención (la crea `AppHandle::show` y [`Self::set_window`] la aplica).
     pub fn show(&mut self) {
+        if self.capture_paused {
+            if self.cards.is_empty() {
+                self.hide_window();
+            } else {
+                self.show_wanted = true;
+            }
+            return;
+        }
         // Tras ocultar, la caché quedó vacía: al volver a mostrarse se piden
         // otra vez las miniaturas que la pila necesita (bajo demanda).
         if self.cards.is_empty() {

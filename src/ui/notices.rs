@@ -32,6 +32,15 @@ impl ToastHost {
             handle.show();
         }
     }
+
+    /// En Wayland el aviso es un overlay: se oculta ya al iniciar la captura
+    /// para que no aparezca en la selección. En ventana nativa lo hace
+    /// `CaptureVisibility`, que además espera al compositor.
+    fn hide_overlay_now(&self) {
+        if let Self::Overlay(handle) = self {
+            handle.hide();
+        }
+    }
 }
 
 /// Quita del aviso la tarjeta de captura que corresponde a `path`.
@@ -115,6 +124,28 @@ fn apply_session_notice(
 }
 
 impl State {
+    /// Oculta el aviso y congela su reloj al empezar una captura.
+    pub(super) fn pause_toast_for_capture(&self) {
+        let Some(toast) = &self.toast else { return };
+        toast.hide_overlay_now();
+        toast.update(|t, _| {
+            t.set_capture_paused(true);
+        });
+    }
+
+    /// Devuelve el aviso a la pantalla con el tiempo restante que tenía:
+    /// es idempotente si la captura ya lo había reanudado.
+    pub(super) fn resume_toast_after_capture(&self) {
+        let Some(toast) = &self.toast else { return };
+        toast.update(|t, tx| {
+            if t.set_capture_paused(false) && !t.is_empty() {
+                // Reanudar reinicia la base del poll: despertar enseguida para
+                // volver a programar el plazo restante con el reloj real.
+                tx.wake_after(std::time::Duration::from_millis(1));
+            }
+        });
+    }
+
     pub(super) fn show_toast(
         &self,
         id: u64,
@@ -269,6 +300,15 @@ mod tests {
         let id = stack.ids()[0];
         assert_eq!(stack.message_text(id), Some("Sesión iniciada"));
         assert_eq!(stack.next_deadline(), Some(toast::AUTO_DISMISS_MS));
+        // El aviso de texto caduca; las capturas de la sesión no.
+        stack.push(
+            9,
+            PathBuf::from("/tmp/nueve.png"),
+            std::time::SystemTime::now(),
+            (640, 400),
+            true,
+        );
+        assert_eq!(stack.next_deadline(), None);
 
         apply_session_notice(&mut stack, preferences::Language::Es, false);
         assert!(!stack.in_session());

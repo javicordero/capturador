@@ -2,12 +2,23 @@
 
 ## Acciones de los avisos de captura
 
-En sesión, haz tres capturas y mantén el puntero sobre los avisos.
-Marca la primera y la tercera con clic derecho. Comprueba las casillas
-y el contador 2 de la barra superior común. Cada barra individual debe
-actuar solo sobre su captura. Arrastra la tercera a una carpeta vacía:
-deben llegar la primera y la tercera. Arrastra la segunda: solo llega ella.
-Repite el clic derecho para desmarcar o usa la casilla directamente.
+En sesión, haz tres capturas. Sin pasar el puntero, espera más de 4,5 s: las
+tres tarjetas siguen visibles, sin desvanecerse. Haz una cuarta y una quinta:
+la pila mantiene como mucho cuatro y desaparece la más antigua. Inicia otra
+captura y comprueba que el aviso desaparece mientras se selecciona la región y
+reaparece al terminar (y al cancelar) con el mismo tiempo restante; en modo
+normal la tarjeta suelta reaparece si cancelas. Sin pasar el puntero, cada
+tarjeta muestra solo su captura, sin barra de acciones. Al mover el puntero sobre una tarjeta,
+su barra aparece superpuesta en la parte superior de la captura, sin cambiar
+el tamaño del recuadro; al salir, desaparece. Si el aviso nace bajo un puntero
+quieto, la barra no aparece hasta que el puntero se mueve sobre la tarjeta.
+
+Mantén el puntero sobre los avisos y marca la primera y la tercera con clic
+derecho. Comprueba las casillas y el contador 2 de la barra superior común.
+Cada barra individual debe actuar solo sobre su captura. Arrastra la tercera a
+una carpeta vacía: deben llegar la primera y la tercera. Arrastra la segunda:
+solo llega ella. Repite el clic derecho para desmarcar o usa la casilla
+directamente.
 
 Prueba guardar (archivo o carpeta), copiar, copiar rutas, fijar, abrir y
 quitar del lote. Al quitar el grupo debe quedar la segunda captura y deben
