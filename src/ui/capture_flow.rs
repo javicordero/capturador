@@ -133,6 +133,7 @@ impl State {
             self.message = message;
         }
         self.apply_panel(crate::panel_state::Event::CaptureFinished);
+        self.sync_hud_visibility();
     }
     /// `true` si `busy` lo puso una captura cuyo worker ya terminó y su
     /// actualización de fin no llegó en `CAPTURE_STALE_GRACE`.
@@ -200,6 +201,9 @@ impl State {
             ));
         }
         self.apply_panel(crate::panel_state::Event::CaptureStarted);
+        // La tarjeta de sesión se oculta en cuanto empieza la captura para no
+        // tapar la selección; vuelve al terminar si la sesión sigue activa.
+        self.sync_hud_visibility();
         let (Some(handle), Some(panel)) = (self.handle.clone(), self.panel.as_ref()) else {
             self.end_capture_without_worker(None);
             return;
@@ -341,6 +345,7 @@ impl State {
                                 )
                             }
                         }
+                        s.sync_hud_visibility();
                         s.retry_pending_history_refresh();
                     }),
                     Err(_) => handle.update(move |s, _| {
@@ -364,6 +369,7 @@ impl State {
                         s.message =
                             crate::i18n::tr(s.preferences.language, "message.selector_failed")
                                 .into();
+                        s.sync_hud_visibility();
                     }),
                 }
             });

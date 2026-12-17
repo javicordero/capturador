@@ -48,6 +48,109 @@ fn apply_toast_theme_language(
     theme_changed || language_changed
 }
 
+/// Margen vertical de la tarjeta de sesión arriba a la derecha.
+pub(super) const HUD_EDGE_MARGIN_PT: f32 = 16.0;
+
+/// Colocación de la tarjeta de sesión arriba a la derecha, con el mismo margen
+/// derecho que las tarjetas de captura (`toast::RIGHT_MARGIN_PT`).
+pub(super) fn hud_placement() -> OverlayPlacement {
+    OverlayPlacement::Edge {
+        edge: ScreenEdge::Top,
+        margin: HUD_EDGE_MARGIN_PT,
+        align: Align::End,
+        inset: crate::toast::RIGHT_MARGIN_PT,
+    }
+}
+
+/// `true` cuando la tarjeta de sesión debe estar visible: solo con sesión
+/// activa y fuera de una captura en curso, para no taparla.
+pub(super) fn hud_should_show(in_session: bool, capturing: bool) -> bool {
+    in_session && !capturing
+}
+
+/// Opciones del overlay de sesión en Wayland: arriba a la derecha, encima de
+/// las demás ventanas e interactivo para poder pulsar «Finalizar sesión».
+pub(super) fn hud_overlay_spec() -> rune::ConfiguredOverlay<Hud> {
+    rune::OverlaySpec {
+        edge: ScreenEdge::Top,
+        margin: HUD_EDGE_MARGIN_PT,
+        align: Align::End,
+        inset: crate::toast::RIGHT_MARGIN_PT,
+        interactive: true,
+        ..rune::OverlaySpec::new("capturador-sesion", HUD_SIZE, hud)
+    }
+    .options(rune::OverlayOptions {
+        display: rune::DisplayTarget::Primary,
+        exclude_from_capture: true,
+        ..rune::OverlayOptions::default()
+    })
+}
+
+/// Crea la tarjeta de sesión como overlay de Rune en Wayland, donde una
+/// ventana normal no puede colocarse arriba a la derecha (el compositor
+/// ignoraba la posición y la centraba).
+pub(super) fn attach_hud_overlay<T: 'static>(
+    app: &mut rune::App<T>,
+    state: Hud,
+) -> rune::OverlayHandle<Hud> {
+    app.overlay(hud_overlay_spec(), state)
+}
+
+/// Anfitrión de la tarjeta de sesión: ventana normal en X11/Windows u
+/// overlay layer-shell en Wayland.
+#[derive(Clone)]
+pub(super) enum HudHost {
+    Window(AppHandle<Hud>),
+    Overlay(rune::OverlayHandle<Hud>),
+    /// Sonda de pruebas: registra si la tarjeta está visible.
+    #[cfg(test)]
+    Fake(std::sync::Arc<std::sync::atomic::AtomicBool>),
+}
+
+impl HudHost {
+    pub(super) fn update_if(
+        &self,
+        f: impl FnOnce(&mut Hud, &mut Tx) -> bool + Send + 'static,
+    ) {
+        match self {
+            Self::Window(handle) => handle.update_if(f),
+            Self::Overlay(handle) => handle.update_if(f),
+            #[cfg(test)]
+            Self::Fake(_) => {
+                let _ = f;
+            }
+        }
+    }
+
+    /// Muestra la tarjeta de sesión sin robar el foco a la aplicación activa.
+    pub(super) fn show(&self) {
+        match self {
+            Self::Window(handle) => handle.show(),
+            Self::Overlay(handle) => handle.show(),
+            #[cfg(test)]
+            Self::Fake(visible) => visible.store(true, std::sync::atomic::Ordering::SeqCst),
+        }
+    }
+
+    /// Oculta la tarjeta de sesión sin destruir su estado.
+    pub(super) fn hide(&self) {
+        match self {
+            Self::Window(handle) => handle.hide(),
+            Self::Overlay(handle) => handle.hide(),
+            #[cfg(test)]
+            Self::Fake(visible) => visible.store(false, std::sync::atomic::Ordering::SeqCst),
+        }
+    }
+
+    /// Coloca la ventana clásica arriba a la derecha. En Wayland el overlay ya
+    /// nace anclado por `hud_overlay_spec` y el compositor gestiona la posición.
+    pub(super) fn place_top_right(&self) {
+        if let Self::Window(handle) = self {
+            handle.place(platform::active_display(), hud_placement());
+        }
+    }
+}
+
 pub struct Hud {
     pub count: usize,
     /// Atajo que anuncia el botón de fin; el panel lo sincroniza con el de
@@ -169,6 +272,19 @@ impl State {
         let language = self.preferences.language;
         hud.update_if(move |s, _| s.apply(count, shortcut, theme, language));
     }
+    /// Muestra la tarjeta de sesión solo con sesión activa y fuera de una
+    /// captura; durante la captura la oculta para no tapar la selección.
+    pub(super) fn sync_hud_visibility(&self) {
+        let Some(hud) = &self.hud else { return };
+        if hud_should_show(
+            self.batch.in_session(),
+            self.panel_visibility.is_capturing(),
+        ) {
+            hud.show();
+        } else {
+            hud.hide();
+        }
+    }
     /// Atajo que se anuncia junto al indicador de sesión: con la sesión activa
     /// es el de finalizarla (el que ya no alterna es el de inicio/captura).
     pub fn session_shortcut_label(&self) -> String {
@@ -199,16 +315,7 @@ impl State {
         // el lote nuevo).
         self.show_session_notice(true);
         if let Some(hud) = &self.hud {
-            hud.place(
-                platform::active_display(),
-                OverlayPlacement::Edge {
-                    edge: ScreenEdge::Top,
-                    margin: 16.0,
-                    align: Align::End,
-                    inset: 16.0,
-                },
-            );
-            hud.open();
+            hud.place_top_right();
         }
         self.message = crate::i18n::tr(self.preferences.language, "message.session_started").into();
         // Iniciar sesión captura de inmediato: el mismo flujo que el atajo de
@@ -216,6 +323,9 @@ impl State {
         // respetar. El aviso de sesión ya se emitió una sola vez; la tarjeta
         // de la captura solo lo sustituirá al completarse (AVI-01).
         self.start_capture(CaptureMode::Region, false);
+        // Si la captura no pudo arrancar (sin runtime), la tarjeta ya puede
+        // mostrarse porque no hay selección en curso.
+        self.sync_hud_visibility();
     }
     /// Atajo global de sesión: si no hay sesión la inicia (y hace la primera
     /// captura); si ya está activa, captura y añade al lote. Nunca finaliza:
@@ -232,10 +342,8 @@ impl State {
     pub fn finish(&mut self) {
         if self.batch.in_session() {
             self.batch.finish_session();
-            if let Some(hud) = &self.hud {
-                hud.hide();
-            }
             self.sync_hud();
+            self.sync_hud_visibility();
             // Un solo update: el aviso de fin sustituye las tarjetas, que
             // apuntan a rutas del lote de la sesión terminada.
             self.show_session_notice(false);
@@ -249,6 +357,7 @@ impl State {
         }
         self.batch.clear();
         self.sync_hud();
+        self.sync_hud_visibility();
         self.sync_gallery();
         self.clear_toasts();
         self.message = crate::i18n::tr(self.preferences.language, "message.batch_cleared").into();
@@ -276,6 +385,8 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
         .key("hud-root")
         .w_full()
         .h_full()
+        .radius(HUD_WINDOW_RADIUS)
+        .clip_rounded(HUD_WINDOW_RADIUS)
         .fill(palette.window_opaque)
         .child(
             col()
@@ -380,6 +491,87 @@ mod tests {
             Theme::Light,
             crate::preferences::Language::En
         ));
+    }
+
+    /// La tarjeta de sesión se ancla arriba a la derecha con el mismo margen
+    /// derecho que las tarjetas de captura (que crecen desde abajo a la
+    /// derecha): misma columna, sin solaparse.
+    #[test]
+    fn hud_overlay_is_top_right_in_the_same_column_as_capture_toasts() {
+        let configured = hud_overlay_spec();
+        assert_eq!(configured.spec.edge, ScreenEdge::Top);
+        assert_eq!(configured.spec.margin, HUD_EDGE_MARGIN_PT);
+        assert_eq!(configured.spec.align, Align::End);
+        assert_eq!(configured.spec.inset, crate::toast::RIGHT_MARGIN_PT);
+        assert_eq!(configured.spec.size, HUD_SIZE);
+        assert!(configured.spec.interactive, "el botón de fin debe ser clicable");
+        assert_eq!(configured.options.display, rune::DisplayTarget::Primary);
+        assert!(configured.options.exclude_from_capture);
+        // El aviso de capturas comparte el mismo margen derecho (`RIGHT_MARGIN_PT`)
+        // y alineación `End`, pero anclado al borde inferior; los dos ejes
+        // horizontales coinciden.
+        assert_eq!(configured.spec.align, Align::End);
+        assert_eq!(configured.spec.inset, crate::toast::RIGHT_MARGIN_PT);
+        assert_eq!(crate::toast::BOTTOM_MARGIN_PT, HUD_EDGE_MARGIN_PT);
+    }
+
+    #[test]
+    fn hud_hides_during_capture_and_returns_only_with_an_active_session() {
+        assert!(!hud_should_show(false, false));
+        assert!(hud_should_show(true, false));
+        assert!(!hud_should_show(true, true));
+        assert!(!hud_should_show(false, true));
+
+        let visible = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut state = State::default();
+        state.hud = Some(HudHost::Fake(visible.clone()));
+        state.batch.toggle_session();
+        state.sync_hud_visibility();
+        assert!(visible.load(std::sync::atomic::Ordering::SeqCst));
+        state
+            .panel_visibility
+            .apply(crate::panel_state::Event::CaptureStarted);
+        state.sync_hud_visibility();
+        assert!(
+            !visible.load(std::sync::atomic::Ordering::SeqCst),
+            "la tarjeta no debe quedar visible durante la captura"
+        );
+        state
+            .panel_visibility
+            .apply(crate::panel_state::Event::CaptureFinished);
+        state.sync_hud_visibility();
+        assert!(
+            visible.load(std::sync::atomic::Ordering::SeqCst),
+            "al terminar la captura vuelve a mostrarse si sigue la sesión"
+        );
+        state.finish();
+        assert!(!visible.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    #[test]
+    fn capture_flow_hides_hud_at_start_and_restores_after_finish() {
+        let flow = include_str!("capture_flow.rs");
+        let start = flow.find("fn start_capture").expect("sin start_capture");
+        let body = &flow[start..];
+        let capturing = body
+            .find("Event::CaptureStarted")
+            .expect("sin CaptureStarted");
+        let hide = body
+            .find("self.sync_hud_visibility();")
+            .expect("start_capture no oculta la tarjeta");
+        assert!(
+            hide > capturing,
+            "la ocultación va al empezar la captura, antes del worker"
+        );
+        let worker = body.find("let worker = thread::Builder").unwrap();
+        assert!(hide < worker, "la tarjeta se oculta antes de lanzar el worker");
+        let finished = flow
+            .find("Event::CaptureFinished);")
+            .expect("sin CaptureFinished");
+        let visibility = flow[finished..]
+            .find("sync_hud_visibility();")
+            .expect("el resultado no restaura la tarjeta");
+        assert!(visibility > 0);
     }
 
     /// El aviso solo se marca sucio cuando el tema o el idioma cambian.

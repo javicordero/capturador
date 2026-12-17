@@ -54,18 +54,43 @@ pub fn run() {
             .on_window_geometry(panel_geometry);
         let main = panel.handle();
         let init_main = main.clone();
-        let indicator = App::new(AppSpec::new(
-            "Sesión de capturas activa",
-            HUD_SIZE,
-            Hud::default,
-            hud,
-        ))
-        .windowless()
-        .configured_options(hud_window_options().windows(hud_windows_options()));
-        let hud = indicator.handle();
-        let init_hud = hud.clone();
-        let report_hud = main.clone();
         let connect_hud = main.clone();
+        let mut make_hud = Some(move || Hud {
+            panel: Some(connect_hud.clone()),
+            ..Default::default()
+        });
+        // En Wayland una ventana normal no admite posición: el compositor la
+        // centraba. La tarjeta de sesión usa el mismo tipo de overlay que las
+        // tarjetas de captura, anclada arriba a la derecha.
+        let hud_overlay = if platform::wayland_session() {
+            Some(session::attach_hud_overlay(
+                &mut panel,
+                (make_hud.take().expect("HUD sin construir"))(),
+            ))
+        } else {
+            None
+        };
+        let mut indicator = if hud_overlay.is_none() {
+            let app = App::new(AppSpec::new(
+                "Sesión de capturas activa",
+                HUD_SIZE,
+                Hud::default,
+                hud,
+            ))
+            .windowless()
+            .configured_options(hud_window_options().windows(hud_windows_options()));
+            let handle = app.handle();
+            Some((app, handle))
+        } else {
+            None
+        };
+        let init_hud = match &hud_overlay {
+            Some(overlay) => session::HudHost::Overlay(overlay.clone()),
+            None => session::HudHost::Window(
+                indicator.as_ref().expect("HUD de ventana").1.clone(),
+            ),
+        };
+        let report_hud = main.clone();
         let gallery_action = main.clone();
         let gallery_created = main.clone();
         let gallery = App::new(AppSpec {
@@ -235,9 +260,8 @@ pub fn run() {
             }
             state
         });
-        let indicator = indicator.init(move || Hud {
-            panel: Some(connect_hud.clone()),
-            ..Default::default()
+        let indicator = indicator.take().map(|(app, _handle)| {
+            app.init(make_hud.take().expect("HUD de ventana sin construir"))
         });
         let mut windows = vec![
             WindowSpec::from_app("panel", panel)
@@ -267,26 +291,32 @@ pub fn run() {
                 })
                 .on_visibility(panel_visibility)
                 .boxed(),
-            WindowSpec::from_app("session", indicator)
-                .on_created(move |window| {
-                    startup_mark("capturador.created.session");
-                    // The HUD is borderless too: Rune would keep 24 x 64 px of extra client
-                    // (SIZE-01), so its client is fitted to HUD_SIZE exactly.
-                    if let Err(error) = platform::fit_client_size(&window, HUD_SIZE.0, HUD_SIZE.1) {
-                        eprintln!("sesión: no se pudo ajustar el área de cliente: {error}");
-                    }
-                    // Mismo recorte redondeado que el panel, al radio de hud-card.
-                    if let Err(error) = platform::round_window(&window, HUD_WINDOW_RADIUS) {
-                        eprintln!("sesión: no se pudo redondear la ventana: {error}");
-                    }
-                    let native = window.clone();
-                    report_hud.update(move |s, _| {
-                        s.hud_native = Some(window);
-                        // Esquema inicial por ventana; `sync_hud` mantiene el resto.
-                        native.set_color_scheme(settings::theme_scheme(s.preferences.theme));
-                    });
-                })
-                .boxed(),
+        ];
+        if let Some(indicator) = indicator {
+            windows.push(
+                WindowSpec::from_app("session", indicator)
+                    .on_created(move |window| {
+                        startup_mark("capturador.created.session");
+                        // The HUD is borderless too: Rune would keep 24 x 64 px of extra client
+                        // (SIZE-01), so its client is fitted to HUD_SIZE exactly.
+                        if let Err(error) = platform::fit_client_size(&window, HUD_SIZE.0, HUD_SIZE.1) {
+                            eprintln!("sesión: no se pudo ajustar el área de cliente: {error}");
+                        }
+                        // Mismo recorte redondeado que el panel, al radio de hud-card.
+                        if let Err(error) = platform::round_window(&window, HUD_WINDOW_RADIUS) {
+                            eprintln!("sesión: no se pudo redondear la ventana: {error}");
+                        }
+                        let native = window.clone();
+                        report_hud.update(move |s, _| {
+                            s.hud_native = Some(window);
+                            // Esquema inicial por ventana; `sync_hud` mantiene el resto.
+                            native.set_color_scheme(settings::theme_scheme(s.preferences.theme));
+                        });
+                    })
+                    .boxed(),
+            );
+        }
+        windows.push(
             WindowSpec::from_app("gallery", gallery)
                 .on_created(move |window| {
                     startup_mark("capturador.created.gallery");
@@ -310,6 +340,8 @@ pub fn run() {
                     });
                 })
                 .boxed(),
+        );
+        windows.push(
             WindowSpec::from_app("settings", settings_app)
                 .configured_options(
                     WindowOptions {
@@ -339,7 +371,7 @@ pub fn run() {
                     });
                 })
                 .boxed(),
-        ];
+        );
         if let Some(toast_app) = toast_app {
             windows.push(
                 WindowSpec::from_app("toast", toast_app)

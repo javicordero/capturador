@@ -320,3 +320,29 @@ La ventana fijada dejó de ser una `WindowSpec` normal y ahora la hospeda un
   Ajustar/100 %/200 % y la opacidad siguen disponibles. En Wayland el arrastre
   usa el puntero local de la superficie (no hay posición global en el
   protocolo); la validación manual en escritorio KDE Wayland queda pendiente.
+
+---
+
+## Actualización 2026-12-17 (correcciones de uso): tarjeta ceñida, sin fila de zoom, aviso retirado y HUD arriba
+
+- **Capturas estrechas sin bandas**: `pin_card_layout` calcula el ancho lógico a partir de
+  los píxeles reales del PNG y la escala del monitor (sin ampliar capturas pequeñas; las
+  grandes se ajustan a 440×280 máx. conservando proporción). La tarjeta mide exactamente el
+  ancho de la imagen, sin padding lateral ni borde de viewport; la imagen ocupa todo el ancho.
+  La barra adapta el tamaño de botón (`action_button_sized`, 22–28 pt), oculta título/asa si
+  no cabe y reparte los 7 botones en filas si hace falta, siempre dentro del ancho de la
+  tarjeta.
+- **Sin fila de opacidad/zoom**: se retiraron la fila, los estados `Opacity`/`Zoom`, el
+  atajo `O`/`+`/`-`/`F`/`1`/`2`, las claves `pin-opacity`/`pin-zoom-*` y sus pruebas. Quedan
+  la barra de captura, el arrastre, el always-on-top, las flechas y Escape para desfijar.
+- **Al fijar desaparece la previsualización**: `State::pin_path` quita del aviso la tarjeta
+  de captura cuyo PNG coincide (`notices::dismiss_capture_toast_path`), también cuando el
+  pin se pulsa desde la propia barra del aviso; las demás tarjetas y acciones (guardar,
+  copiar, copiar ruta, abrir, quitar) conservan su flujo.
+- **HUD de sesión arriba a la derecha**: en Wayland la tarjeta «Sesión de capturas activa»
+  usa ahora un overlay (`session::attach_hud_overlay`) anclado `Top` / `End` con el mismo
+  `RIGHT_MARGIN_PT` que el aviso de capturas (que sigue abajo a la derecha). En X11/Windows
+  conserva la ventana normal colocada en el mismo borde. `hud_should_show` la oculta en
+  cuanto empieza una captura (`start_capture` antes de lanzar el worker) y la vuelve a
+  mostrar al terminar si la sesión sigue activa; si se finaliza la sesión o se cancela sin
+  sesión, permanece oculta.

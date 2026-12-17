@@ -156,7 +156,7 @@ pub struct State {
     /// Native window of Ajustes; `None` until its (hidden) window is created.
     settings_native: Option<WindowHandle>,
     handle: Option<AppHandle<Self>>,
-    hud: Option<AppHandle<Hud>>,
+    hud: Option<session::HudHost>,
     gallery: Option<AppHandle<Gallery>>,
     gallery_open: bool,
     /// Floating toast stack (AVI-01). `None` in headless/unit states.
