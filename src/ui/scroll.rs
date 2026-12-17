@@ -244,19 +244,29 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                     let _ = s.send.send(Command::Cancel);
                     return;
                 }
-                let coord =
-                    |x: f32| ((x / d.w).clamp(0., 1.) * s.crop.frame.0 as f32).round() as i32;
-                let (a, b) = (coord(d.start_x), coord(d.x));
-                if a != b && (s.crop.left, s.crop.width) != (a.min(b), (a - b).abs()) {
+                let coord = |v: f32, size: f32, pixels: i32| {
+                    ((v / size).clamp(0., 1.) * pixels as f32).round() as i32
+                };
+                let (w, h) = s.crop.frame;
+                let (a, b) = (coord(d.start_x, d.w, w), coord(d.x, d.w, w));
+                let (anchor, y) = (coord(d.start_y, d.h, h), coord(d.y, d.h, h));
+                let before = s.extension.viewport(s.crop);
+                if a != b {
                     s.crop.left = a.min(b);
                     s.crop.width = (a - b).abs();
-                    let _ = s.send.send(Command::Resize(s.crop));
+                }
+                s.crop.top = anchor.min(y).min(h - 1);
+                s.crop.height = (anchor - y).abs().max(1);
+                let next = s.extension.viewport(s.crop);
+                if (before.left, before.width, before.top, before.height)
+                    != (next.left, next.width, next.top, next.height)
+                {
+                    let _ = s.send.send(Command::Resize(next));
                 }
                 if d.phase == rune::Phase::Up {
                     let _ = s.send.send(Command::Finish);
                     return;
                 }
-                let y = (d.y / d.h * s.crop.frame.1 as f32).round() as i32;
                 let edge = d.h - d.y <= edge_zone(d.h)
                     || s.windows.iter().any(|win| win.at_bottom(s.crop, y));
                 let zone = if d.y <= edge_zone(d.h) {
@@ -626,7 +636,7 @@ fn extend(
                 stalled += 1;
             }
             let limit = if stitch.unmatched {
-                (stitch.crop.height / 100).clamp(1, 3)
+                (stitch.strip_height() / 100).clamp(1, 3)
             } else {
                 8
             };
@@ -668,8 +678,7 @@ fn live_commands(
         match rx.try_recv() {
             Ok(Command::Advance(dir)) => pending.advance(dir),
             Ok(Command::Resize(next)) => {
-                crop.left = next.left;
-                crop.width = next.width;
+                *crop = next;
             }
             Ok(Command::Edge(active)) => {
                 pending.edge = active;
@@ -1011,7 +1020,7 @@ mod tests {
         rt.frame(0.02);
         assert_eq!(rt.state.crop.top, original.top);
         assert_eq!(rt.state.crop.left, original.left);
-        assert_eq!(rt.state.crop.height, original.height);
+        assert_eq!(rt.state.crop.height, 10);
         assert_eq!(rt.state.crop.width, 10);
         assert!(rt.find("live-inner").is_some());
         rt.pointer_move(x + 105., y + 60.);
@@ -1078,7 +1087,12 @@ mod tests {
             rx.try_recv(),
             Ok(Command::Advance(Direction::Down))
         ));
-        rt.pointer_up(250., 1.);
+        rt.pointer_move(250., 65.);
+        rt.frame(0.01);
+        assert!(matches!(rx.try_recv(),Ok(Command::Resize(c)) if c.top==65 && c.height==105));
+        assert_eq!(rt.presented("live-tint").unwrap().0, [30., 65., 220., 105.]);
+        assert!(matches!(rx.try_recv(), Ok(Command::Edge(None))));
+        rt.pointer_up(250., 65.);
         rt.frame(0.01);
         assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
     }
@@ -1111,12 +1125,29 @@ mod tests {
             Ok(Command::Edge(Some(Direction::Down)))
         ));
         assert!(rt.find("live-inner").is_some());
+        rt.update(|s, _| s.extension.tinted = true);
         rt.pointer_move(260., 120.);
         rt.frame(0.01);
+        assert!(matches!(rx.try_recv(), Ok(Command::Resize(c)) if c.top==30 && c.height==90));
         assert!(matches!(rx.try_recv(), Ok(Command::Edge(None))));
-        assert!(rx.try_recv().is_err());
-        rt.pointer_up(260., 120.);
+        for (key, inset) in [
+            ("live-outline", GAP),
+            ("live-inner", GAP - 2.),
+            ("live-tint", 0.),
+        ] {
+            assert_eq!(
+                rt.presented(key).unwrap().0,
+                [
+                    20. - inset,
+                    30. - inset,
+                    240. + 2. * inset,
+                    90. + 2. * inset
+                ]
+            );
+        }
+        rt.pointer_up(260., 110.);
         rt.frame(0.01);
+        assert!(matches!(rx.try_recv(), Ok(Command::Resize(c)) if c.height==80));
         assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
         for _ in 0..40 {
             rt.frame(0.01);

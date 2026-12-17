@@ -1,10 +1,11 @@
-//! El ancho definitivo se conoce al soltar. Guardar solo la franja vertical
-//! seleccionada, con todas sus columnas, y recortar en memoria al terminar.
+//! La franja de referencia permanece estable mientras el usuario ajusta
+//! la selección. El último fotograma permite ampliarla fuera de la franja.
 use super::*;
 use crate::platform::capture::stitching::DEFAULT_MAX_STITCH_BYTES;
 
 pub(super) struct Live {
     pub crop: Crop,
+    initial: Crop,
     rows: std::collections::VecDeque<u8>,
     position: i64,
     offset: usize,
@@ -17,6 +18,7 @@ impl Live {
     pub fn new(crop: Crop, bytes: &[u8]) -> Result<Self> {
         let mut this = Self {
             crop,
+            initial: crop,
             rows: Default::default(),
             position: 0,
             offset: 0,
@@ -27,12 +29,24 @@ impl Live {
         let strip = this.strip(crop.frame.0, crop.frame.1, bytes)?;
         ensure!(strip.len() <= DEFAULT_MAX_STITCH_BYTES, "Scroll: 256 MiB");
         this.rows.extend(strip);
-        this.last.extend_from_slice(strip);
+        this.last.extend_from_slice(bytes);
         Ok(this)
     }
 
+    pub fn strip_height(&self) -> i32 {
+        self.initial.height
+    }
+
+    fn reference(&self) -> Crop {
+        Crop {
+            top: self.initial.top,
+            height: self.initial.height,
+            ..self.crop
+        }
+    }
+
     fn strip<'a>(&self, w: i32, h: i32, bytes: &'a [u8]) -> Result<&'a [u8]> {
-        let c = self.crop;
+        let c = self.reference();
         ensure!(
             (w, h) == c.frame && w > 0 && h > 0,
             "La fuente cambió de tamaño / Source resized"
@@ -58,7 +72,7 @@ impl Live {
     pub fn fold(&mut self, w: i32, h: i32, bytes: &[u8]) -> Result<()> {
         let strip = self.strip(w, h, bytes)?;
         let stride = w as usize * 4;
-        let c = self.crop;
+        let c = self.reference();
         let n = c.height as usize;
         // Al ensanchar hay un marco antiguo dentro del área nueva. Medir
         // sobre la parte común hasta que llegue el primer fotograma limpio.
@@ -71,7 +85,7 @@ impl Live {
             ..c
         };
         let track = if common.width >= 16 { common } else { c };
-        let Some(motion) = movement(&self.last, strip, stride, track) else {
+        let Some(motion) = movement(self.strip(w, h, &self.last)?, strip, stride, track) else {
             self.unmatched = true;
             return Ok(());
         };
@@ -130,7 +144,7 @@ impl Live {
             }
         }
         self.previous = c;
-        self.last.copy_from_slice(strip);
+        self.last.copy_from_slice(bytes);
         Ok(())
     }
 
@@ -139,16 +153,45 @@ impl Live {
     }
     pub fn finish(self) -> Region {
         let c = self.crop;
-        let height = self.height();
+        // La coordenada de pantalla se traslada al intervalo cosido incluso
+        // tras volver por filas ya visitadas. Conservar los extremos intactos.
+        let origin = self.offset as i64 - i64::from(self.initial.top);
+        let top = if c.top == self.initial.top {
+            0
+        } else {
+            origin + i64::from(c.top)
+        };
+        let bottom = if c.top + c.height == self.initial.top + self.initial.height {
+            self.height() as i64
+        } else {
+            origin + i64::from(c.top + c.height)
+        };
+        let height = (bottom - top) as usize;
         let stride = c.frame.0 as usize * 4;
         let width = c.width as usize * 4;
+        // Compactar sobre el mismo búfer para evitar duplicar una captura larga.
+        let total = self.height() as i64;
         let mut rows: Vec<u8> = self.rows.into();
-        for y in 0..height {
-            let from = y * stride + c.left as usize * 4;
-            rows.copy_within(from..from + width, y * width);
+        let mut written = 0;
+        for y in top.max(0)..bottom.min(total) {
+            let from = y as usize * stride + c.left as usize * 4;
+            rows.copy_within(from..from + width, written);
+            written += width;
         }
-        rows.truncate(height * width);
+        rows.truncate(written);
+        // Las filas que exceden la franja se leen del último fotograma válido.
+        for y in total.max(top)..bottom {
+            let from = (y - origin) as usize * stride + c.left as usize * 4;
+            rows.extend_from_slice(&self.last[from..from + width]);
+        }
+        let tail = rows.len();
+        for y in top..bottom.min(0) {
+            let from = (y - origin) as usize * stride + c.left as usize * 4;
+            rows.extend_from_slice(&self.last[from..from + width]);
+        }
+        rows.rotate_left(tail);
         rows.shrink_to_fit();
+        debug_assert_eq!(rows.len(), height * width);
         for p in rows.as_chunks_mut::<4>().0 {
             p[3] = 255;
         }
@@ -254,6 +297,43 @@ fn band(old: &[u8], new: &[u8], stride: usize, x: usize, width: usize) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vertical_resize_tracks_current_rows_after_reversing() {
+        let crop = Crop {
+            frame: (96, 120),
+            left: 8,
+            top: 15,
+            width: 80,
+            height: 90,
+        };
+        let frame = |start: u8| {
+            (0..120u8)
+                .flat_map(|y| (0..96u8).flat_map(move |x| [start + y, x, 31, 255]))
+                .collect::<Vec<_>>()
+        };
+        for (starts, top, bottom, first, end) in [
+            ([70, 90, 75], 15, 70, 65, 145),
+            ([30, 10, 25], 45, 105, 70, 155),
+            ([70, 90, 105], 15, 117, 65, 222),
+            ([30, 20, 10], 3, 105, 13, 155),
+        ] {
+            let mut live = Live::new(crop, &frame(50)).unwrap();
+            for start in starts {
+                live.fold(96, 120, &frame(start)).unwrap();
+                live.crop.top = top;
+                live.crop.height = bottom - top;
+            }
+            let image = live.finish();
+            assert_eq!(image.height, end - first);
+            for (i, p) in image.rgba.as_chunks::<4>().0.iter().enumerate() {
+                assert_eq!(
+                    *p,
+                    [first as u8 + (i / 80) as u8, 8 + (i % 80) as u8, 31, 255]
+                );
+            }
+        }
+    }
+
     #[test]
     fn both_directions_keep_each_row_once_across_a_reversal() {
         let c = Crop {
@@ -414,9 +494,9 @@ mod tests {
             live.fold(960, 720, &shot).unwrap();
             assert_eq!(live.height(), 720 + 40 * i, "paso {i}");
         }
+        live.crop.height = 500;
         let result = live.finish();
-        let expected =
-            image::imageops::crop_imm(&load("expected.png"), 20, 0, 880, 1200).to_image();
+        let expected = image::imageops::crop_imm(&load("expected.png"), 20, 0, 880, 980).to_image();
         assert_eq!((result.width, result.height), expected.dimensions());
         assert_eq!(
             result
