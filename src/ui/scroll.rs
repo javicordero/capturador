@@ -1,4 +1,4 @@
-//! Una sesión de portal, un selector de Rune y el mismo acumulador que Windows.
+//! Selector y captura continua con el portal de escritorio.
 //! El desplazamiento automático solo se habilita con un monitor y teclado autorizados.
 use super::State;
 use crate::platform::capture::{
@@ -19,7 +19,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod kwin;
+mod live;
+use live::Live;
+
 enum Command {
+    Arm(Option<Instant>),
+    Resize(Crop),
     Start(Crop),
     Live(Crop),
     Advance,
@@ -38,6 +44,7 @@ impl std::fmt::Display for OverlayUnavailable {
 }
 impl std::error::Error for OverlayUnavailable {}
 
+const GAP: f32 = 4.;
 const HOLD: Duration = Duration::from_millis(320);
 const STEP: Duration = Duration::from_millis(160);
 
@@ -47,41 +54,47 @@ struct Extension {
     edge: Option<Instant>,
     repeating: bool,
     wheel: f32,
+    anchor_y: Option<i32>,
+    bottom_margin: i32,
 }
 
 impl Extension {
-    fn drag(
-        &mut self,
-        crop: Crop,
-        at_edge: bool,
-        now: Instant,
-        send: &Sender<Command>,
-    ) -> Option<Duration> {
-        if !at_edge || crop.width <= 0 || crop.height <= 0 {
-            self.edge = None;
-            if self.repeating {
-                self.repeating = false;
-                let _ = send.send(Command::Edge(false));
+    fn drag(&mut self, crop: Crop, at_edge: bool, send: &Sender<Command>) {
+        let active = at_edge && crop.width > 0 && crop.height > 0;
+        if self.live {
+            if self.repeating != active {
+                self.repeating = active;
+                let _ = send.send(Command::Edge(active));
             }
-            return None;
+        } else if active != self.edge.is_some() {
+            self.edge = active.then(|| Instant::now() + HOLD);
+            let _ = send.send(Command::Arm(self.edge));
         }
-        if self.repeating {
-            return None;
+    }
+
+    fn fire(&mut self, deadline: Instant, crop: Crop, send: &Sender<Command>) {
+        if self.edge == Some(deadline) && !self.live {
+            self.begin(crop, send);
+            self.drag(crop, true, send);
         }
-        let next = *self.edge.get_or_insert(now + HOLD);
-        if now < next {
-            return Some(next - now);
+    }
+
+    // Si el puntero toca el final del monitor, reservar espacio para
+    // las dos líneas. La captura fija conserva la selección exacta.
+    fn viewport(&self, mut crop: Crop) -> Crop {
+        if self.live {
+            crop.height = crop
+                .height
+                .min((crop.frame.1 - self.bottom_margin - crop.top).max(1));
         }
-        self.begin(crop, send);
-        self.repeating = true;
-        let _ = send.send(Command::Edge(true));
-        None
+        crop
     }
 
     fn begin(&mut self, crop: Crop, send: &Sender<Command>) {
         if !self.live {
             self.live = true;
-            let _ = send.send(Command::Live(crop));
+            self.edge = None;
+            let _ = send.send(Command::Live(self.viewport(crop)));
         }
     }
 
@@ -101,14 +114,21 @@ impl Extension {
             .map(f32::abs)
             .unwrap_or_else(|| if e.precise { -e.dy / 40. } else { 1. });
         if self.wheel >= 1. {
+            let edge = self.edge.is_some();
             self.begin(crop, send);
-            let _ = send.send(Command::Advance);
+            if edge {
+                self.drag(crop, true, send);
+            }
+            for _ in 0..(self.wheel as u8).min(4) {
+                let _ = send.send(Command::Advance);
+            }
         }
         self.wheel = self.wheel.fract();
     }
 }
 
 struct OverlayState {
+    windows: Vec<kwin::Window>,
     preview: Option<Pixels>,
     crop: Crop,
     extension: Extension,
@@ -138,6 +158,11 @@ fn overlay_display(monitor: Option<(i32, i32, i32, i32)>) -> DisplayTarget {
     DisplayTarget::UnderPointer
 }
 
+// El monitor compartido incluye el panel de Plasma bajo la ventana maximizada.
+fn edge_zone(height: f32) -> f32 {
+    (height * 0.1).clamp(24., 72.)
+}
+
 fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
     let Some(pixels) = &s.preview else {
         return col().w_full().h_full();
@@ -145,13 +170,12 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
     let (w, h) = cx.window_size();
     let theme = crate::panel_theme::palette(cx.system_dark());
     let accent = theme.accent;
-    let crop = s.crop;
+    let crop = s.extension.viewport(s.crop);
     if s.extension.live {
         let (fw, fh) = (crop.frame.0 as f32, crop.frame.1 as f32);
         let scale = (w / fw).min(h / fh).max(0.);
         // El borde queda fuera del recorte: sigue visible en pantalla y no
         // contamina los píxeles del PNG que se está cosiendo.
-        const GAP: f32 = 4.;
         let outline = el()
             .key("live-outline")
             .absolute(
@@ -182,22 +206,28 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
         let selector = el()
             .key("preview")
             .size(fw * scale, fh * scale)
-            .on_drag(|s: &mut OverlayState, d, tx| {
-                if d.cancelled() {
+            .cursor(rune::Cursor::Crosshair)
+            .on_drag(|s: &mut OverlayState, d, _| {
+                if d.cancelled() || d.w <= 0. || d.h <= 0. {
                     let _ = s.send.send(Command::Cancel);
                     return;
+                }
+                let coord =
+                    |x: f32| ((x / d.w).clamp(0., 1.) * s.crop.frame.0 as f32).round() as i32;
+                let (a, b) = (coord(d.start_x), coord(d.x));
+                if a != b && (s.crop.left, s.crop.width) != (a.min(b), (a - b).abs()) {
+                    s.crop.left = a.min(b);
+                    s.crop.width = (a - b).abs();
+                    let _ = s.send.send(Command::Resize(s.crop));
                 }
                 if d.phase == rune::Phase::Up {
                     let _ = s.send.send(Command::Finish);
                     return;
                 }
-                // El área está fija; solo la posición actual gobierna el borde.
-                let at_edge = d.h > 0.
-                    && (d.h - d.y) * s.crop.frame.1 as f32
-                        <= d.h * crate::platform::capture::EDGE_SCROLL_ZONE as f32;
-                if let Some(delay) = s.extension.drag(s.crop, at_edge, Instant::now(), &s.send) {
-                    tx.drag_repeat_after(delay);
-                }
+                let y = (d.y / d.h * s.crop.frame.1 as f32).round() as i32;
+                let edge = d.h - d.y <= edge_zone(d.h)
+                    || s.windows.iter().any(|win| win.at_bottom(s.crop, y));
+                s.extension.drag(s.crop, edge, &s.send);
             })
             .on_wheel(|s: &mut OverlayState, e, _| {
                 if s.crop.width > 0 && s.crop.height > 0 {
@@ -216,7 +246,7 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
         crop,
         (w, h),
         accent,
-        |s: &mut OverlayState, next, released, tx| {
+        move |s: &mut OverlayState, next, released, _| {
             let valid = next.width > 0 && next.height > 0;
             let live = s.extension.live;
             if released && (valid || live) {
@@ -233,12 +263,17 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                 return;
             }
             if !live {
+                let anchor = *s.extension.anchor_y.get_or_insert(next.top);
                 s.crop = next;
-                let at_edge = next.top + next.height
-                    >= next.frame.1 - crate::platform::capture::EDGE_SCROLL_ZONE;
-                if let Some(delay) = s.extension.drag(next, at_edge, Instant::now(), &s.send) {
-                    tx.drag_repeat_after(delay);
-                }
+                let scale = (w / next.frame.0 as f32).min(h / next.frame.1 as f32);
+                s.extension.bottom_margin = (GAP / scale).ceil() as i32;
+                let at_edge = (next.frame.1 - next.top - next.height) as f32 * scale
+                    <= edge_zone(next.frame.1 as f32 * scale)
+                    || s.windows
+                        .iter()
+                        .any(|win| win.at_bottom(next, next.top + next.height));
+                s.extension
+                    .drag(next, at_edge && next.top >= anchor, &s.send);
             }
         },
     )
@@ -454,12 +489,12 @@ fn period(idle: Duration, fast: bool) -> Duration {
 // aunque Rune no reciba más eventos mientras el ratón está quieto.
 #[derive(Default)]
 struct Motion {
-    wheel: bool,
+    wheel: u8,
     edge: bool,
 }
 fn extend(
     frames: &mut Frames,
-    stitch: &mut ScrollCapture,
+    stitch: &mut Live,
     rx: &mpsc::Receiver<Command>,
     mut scroll: impl FnMut() -> Result<()>,
 ) -> Result<bool> {
@@ -469,10 +504,10 @@ fn extend(
     let mut pending = Motion::default();
     frames.poll_for(Duration::ZERO, |_, _, _| Ok(()))?;
     let mut sent = false;
-    let mut height = stitch.image.height();
+    let mut height = stitch.height();
     let mut stalled = 0;
     loop {
-        if let Some(finish) = live_commands(rx, &mut pending) {
+        if let Some(finish) = live_commands(rx, &mut pending, &mut stitch.crop) {
             if finish {
                 // Recoger el último repintado sin generar más entradas.
                 let end = Instant::now() + Duration::from_millis(250);
@@ -486,7 +521,7 @@ fn extend(
             started.elapsed() < Duration::from_secs(180),
             "Scroll: timeout"
         );
-        if (pending.edge || pending.wheel) && Instant::now() >= next {
+        if (pending.edge || pending.wheel > 0) && Instant::now() >= next {
             // Un repintado intermedio de Chrome puede perder el solape.
             // Seguir leyendo hasta recuperar contenido antes de avanzar.
             if stitch.unmatched && next.elapsed() < Duration::from_millis(450) {
@@ -494,7 +529,7 @@ fn extend(
                 continue;
             }
             if sent {
-                if stitch.image.height() == height {
+                if stitch.height() == height {
                     stalled += 1;
                 } else {
                     stalled = 0;
@@ -505,40 +540,40 @@ fn extend(
                 eprintln!(
                     "scroll: detenido; sin avance={stalled}, sin solape={}, altura={}",
                     stitch.unmatched,
-                    stitch.image.height()
+                    stitch.height()
                 );
-                // La página ya no avanza: esperar a que suelte sin más teclas.
-                return wait_release(rx);
+                pending.edge = false;
+                pending.wheel = 0;
+                stalled = 0;
+                sent = false;
+                continue;
             }
-            height = stitch.image.height();
+            height = stitch.height();
             scroll()?;
             #[cfg(debug_assertions)]
             if !sent {
                 eprintln!("scroll: inicio; borde={}", pending.edge);
             }
             sent = true;
-            pending.wheel = false;
+            pending.wheel = pending.wheel.saturating_sub(1);
             next = Instant::now() + STEP;
         }
         frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
     }
 }
 
-fn wait_release(rx: &mpsc::Receiver<Command>) -> Result<bool> {
-    let end = Instant::now() + Duration::from_secs(180);
-    loop {
-        match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-            Ok(Command::Advance | Command::Edge(_)) => continue,
-            Ok(Command::Finish) => return Ok(true),
-            _ => return Ok(false),
-        }
-    }
-}
-
-fn live_commands(rx: &mpsc::Receiver<Command>, pending: &mut Motion) -> Option<bool> {
+fn live_commands(
+    rx: &mpsc::Receiver<Command>,
+    pending: &mut Motion,
+    crop: &mut Crop,
+) -> Option<bool> {
     loop {
         match rx.try_recv() {
-            Ok(Command::Advance) => pending.wheel = true,
+            Ok(Command::Advance) => pending.wheel = (pending.wheel + 1).min(4),
+            Ok(Command::Resize(next)) => {
+                crop.left = next.left;
+                crop.width = next.width;
+            }
             Ok(Command::Edge(active)) => pending.edge = active,
             Ok(Command::Finish) => return Some(true),
             Err(TryRecvError::Empty) => return None,
@@ -663,11 +698,13 @@ fn overlay_session(
         px[3] = 255;
     }
     let (send, rx) = mpsc::channel();
+    let monitor = remote.monitor_bounds();
+    let windows = kwin::windows(monitor, (w, h), &data);
     let first = Pixels::from_rgba(w as u32, h as u32, data);
     let preview = first.clone();
-    let monitor = remote.monitor_bounds();
     let overlay: OverlayHandle<OverlayState> = handle.overlay(move || {
         let state = OverlayState {
+            windows,
             preview: Some(preview),
             crop: Crop {
                 frame: (w, h),
@@ -692,39 +729,56 @@ fn overlay_session(
     });
     overlay.show();
     let run = || -> Result<Option<Region>> {
-        let (crop, live) = match rx.recv_timeout(Duration::from_secs(180)) {
-            Ok(Command::Start(c)) => (c, false),
-            Ok(Command::Live(c)) => (c, true),
-            Ok(Command::Unavailable) => return Err(OverlayUnavailable.into()),
-            Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
-            _ => return Ok(None),
+        let end = Instant::now() + Duration::from_secs(180);
+        let mut armed = None;
+        let (crop, live) = loop {
+            let until = armed.unwrap_or(end).min(end);
+            match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(Command::Arm(next)) => armed = next,
+                Ok(Command::Start(c)) => break (c, false),
+                Ok(Command::Live(c)) => break (c, true),
+                Ok(Command::Unavailable) => return Err(OverlayUnavailable.into()),
+                Err(mpsc::RecvTimeoutError::Timeout) if until < end => {
+                    armed = None;
+                    overlay.update(move |s, _| {
+                        if s.preview.is_some() {
+                            s.extension.fire(until, s.crop, &s.send);
+                        }
+                    });
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
+                _ => return Ok(None),
+            }
         };
-        let mut stitch = ScrollCapture::new(crop);
-        first
-            .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
+        if !live {
+            let mut still = ScrollCapture::new(crop);
+            first
+                .with_rgba(|_, _, bytes| still.fold(w, h, bytes))
+                .context("Missing preview")??;
+            return Ok(Some(Region {
+                width: crop.width as u32,
+                height: crop.height as u32,
+                rgba: still.rgba,
+            }));
+        }
+        let mut stitch = first
+            .with_rgba(|_, _, bytes| Live::new(crop, bytes))
             .context("Missing preview")??;
         drop(first);
-        if live {
-            // PipeWire puede conservar la selección teñida hasta que el
-            // compositor presente el nuevo marco. No coser esa imagen.
-            let (done, ready) = mpsc::channel();
-            overlay.after_presented(move |_, outcome, _| {
-                let _ = done.send(outcome.is_presented());
-            });
-            ensure!(
-                matches!(ready.recv_timeout(Duration::from_secs(2)), Ok(true)),
-                "No se pudo mostrar el recuadro / Could not present outline"
-            );
-            if !extend(frames, &mut stitch, &rx, || remote.scroll_down())? {
-                return Ok(None);
-            }
+        // PipeWire puede conservar la selección teñida hasta que el
+        // compositor presente el nuevo marco. No coser esa imagen.
+        let (done, ready) = mpsc::channel();
+        overlay.after_presented(move |_, outcome, _| {
+            let _ = done.send(outcome.is_presented());
+        });
+        ensure!(
+            matches!(ready.recv_timeout(Duration::from_secs(2)), Ok(true)),
+            "No se pudo mostrar el recuadro / Could not present outline"
+        );
+        if !extend(frames, &mut stitch, &rx, || remote.scroll_down())? {
+            return Ok(None);
         }
-        let result = stitch.image.finish();
-        Ok(Some(Region {
-            width: result.width,
-            height: result.height,
-            rgba: result.rgba,
-        }))
+        Ok(Some(stitch.finish()))
     };
     let result = run();
     overlay.close();
@@ -813,6 +867,7 @@ mod tests {
         let pixels = Pixels::new();
         pixels.set(320, 200, vec![255; 320 * 200 * 4]);
         let s = OverlayState {
+            windows: Vec::new(),
             preview: Some(pixels),
             crop: Crop {
                 frame: (320, 200),
@@ -843,23 +898,31 @@ mod tests {
         assert!(matches!(rx.try_recv(), Ok(Command::Live(c)) if c.width>0 && c.height>0));
         assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
         assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
-        let frozen = rt.state.crop;
+        let original = rt.state.crop;
         rt.pointer_move(x - 70., y - 50.);
         rt.frame(0.02);
-        assert_eq!(rt.state.crop.top, frozen.top);
-        assert_eq!(rt.state.crop.left, frozen.left);
-        assert_eq!(rt.state.crop.height, frozen.height);
-        assert_eq!(rt.state.crop.width, frozen.width);
-        rt.pointer_up(x + 80., y + 60.);
+        assert_eq!(rt.state.crop.top, original.top);
+        assert_eq!(rt.state.crop.left, original.left);
+        assert_eq!(rt.state.crop.height, original.height);
+        assert_eq!(rt.state.crop.width, 10);
+        assert!(rt.find("live-inner").is_some());
+        rt.pointer_move(x + 105., y + 60.);
+        rt.frame(0.02);
+        assert_eq!(rt.state.crop.width, 185);
+        rt.pointer_up(x + 105., y + 60.);
         rt.frame(0.02);
         let mut pending = Motion::default();
-        assert_eq!(live_commands(&rx, &mut pending), Some(true));
+        assert_eq!(
+            live_commands(&rx, &mut pending, &mut rt.state.crop),
+            Some(true)
+        );
     }
 
     #[test]
-    fn bottom_edge_starts_once_and_stops_when_pointer_leaves_frozen_crop() {
+    fn bottom_edge_starts_once_and_stops_when_pointer_leaves_zone() {
         let (send, rx) = mpsc::channel();
         let s = OverlayState {
+            windows: Vec::new(),
             preview: Some(Pixels::from_rgba(320, 200, vec![255; 320 * 200 * 4])),
             crop: Crop {
                 frame: (320, 200),
@@ -873,19 +936,19 @@ mod tests {
         rt.pointer_down(20., 30.);
         rt.pointer_move(260., 199.);
         rt.frame(0.01);
-        assert!(rx.try_recv().is_err());
-        rt.update(|s, _| s.extension.edge = Some(Instant::now()));
-        for _ in 0..36 {
-            rt.frame(0.01);
-        }
-        assert!(matches!(rx.try_recv(), Ok(Command::Live(_))));
+        let Command::Arm(Some(deadline)) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        rt.update(move |s, _| s.extension.fire(deadline, s.crop, &s.send));
+        rt.frame(0.01);
+        assert!(matches!(rx.try_recv(), Ok(Command::Live(c)) if c.top+c.height==196));
         assert!(matches!(rx.try_recv(), Ok(Command::Edge(true))));
         assert!(rt.find("live-inner").is_some());
         rt.pointer_move(260., 120.);
         rt.frame(0.01);
         assert!(matches!(rx.try_recv(), Ok(Command::Edge(false))));
         assert!(rx.try_recv().is_err());
-        rt.pointer_up(260., 199.);
+        rt.pointer_up(260., 120.);
         rt.frame(0.01);
         assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
         for _ in 0..40 {
@@ -904,15 +967,14 @@ mod tests {
             width: 120,
             height: 150,
         };
-        let now = Instant::now();
         let (send, rx) = mpsc::channel();
-        assert_eq!(ext.drag(bottom, true, now, &send), Some(HOLD));
-        assert!(rx.try_recv().is_err());
-        ext.drag(bottom, true, now + HOLD, &send);
-        assert!(matches!(rx.try_recv(), Ok(Command::Live(_))));
-        assert!(matches!(rx.try_recv(), Ok(Command::Edge(true))));
-        assert_eq!(ext.drag(bottom, false, now + HOLD + STEP, &send), None);
-        assert!(matches!(rx.try_recv(), Ok(Command::Edge(false))));
+        ext.drag(bottom, true, &send);
+        let Command::Arm(Some(deadline)) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        ext.drag(bottom, false, &send);
+        assert!(matches!(rx.try_recv(), Ok(Command::Arm(None))));
+        ext.fire(deadline, bottom, &send);
         assert!(rx.try_recv().is_err());
     }
     #[test]
@@ -1014,8 +1076,7 @@ mod tests {
                 .flat_map(|y| (0..64).flat_map(move |x| [start + y, x, 22, 255]))
                 .collect::<Vec<_>>()
         };
-        let mut stitch = ScrollCapture::new(crop);
-        stitch.fold(64, 96, &frame(0)).unwrap();
+        let mut stitch = Live::new(crop, &frame(0)).unwrap();
         writer.write_all(&frame(0)).unwrap();
         frames.first(|| false).unwrap().unwrap();
         let (send, rx) = mpsc::channel();
@@ -1058,7 +1119,7 @@ mod tests {
         watchdog.join().unwrap();
         delayed.unwrap().join().unwrap();
         assert_eq!(ticks, 4);
-        let result = stitch.image.finish();
+        let result = stitch.finish();
         assert_eq!((result.width, result.height), (48, 160));
         for (i, p) in result.rgba.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(*p, [8 + (i / 48) as u8, 8 + (i % 48) as u8, 22, 255]);
