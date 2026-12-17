@@ -17,6 +17,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 # Portal Screenshot y espera acotada de la respuesta en el worker.
 zbus = "5.19"
+tempfile = "3.27"
 desktop-capture = { path = "vendor/desktop-capture" }
 ashpd = { version = "0.12", default-features = false, features = ["async-std"] }
 desktop-region = { path = "vendor/desktop-region" }

@@ -19,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod focus;
 mod kwin;
 mod live;
 use live::Live;
@@ -502,7 +503,12 @@ fn extend(
     let started = Instant::now();
     let mut next = started;
     let mut pending = Motion::default();
-    frames.poll_for(Duration::ZERO, |_, _, _| Ok(()))?;
+    // En KWin la confirmación de presentación de Rune puede quedar pendiente
+    // incluso con el marco ya visible en PipeWire. Drenar la transición sin
+    // bloquear el primer impulso ni enviarlo si el usuario ya soltó el botón.
+    for _ in 0..4 {
+        frames.poll_for(Duration::from_millis(16), |_, _, _| Ok(()))?;
+    }
     let mut sent = false;
     let mut height = stitch.height();
     let mut stalled = 0;
@@ -765,22 +771,17 @@ fn overlay_session(
             .with_rgba(|_, _, bytes| Live::new(crop, bytes))
             .context("Missing preview")??;
         drop(first);
-        // PipeWire puede conservar la selección teñida hasta que el
-        // compositor presente el nuevo marco. No coser esa imagen.
-        let (done, ready) = mpsc::channel();
-        overlay.after_presented(move |_, outcome, _| {
-            let _ = done.send(outcome.is_presented());
-        });
-        ensure!(
-            matches!(ready.recv_timeout(Duration::from_secs(2)), Ok(true)),
-            "No se pudo mostrar el recuadro / Could not present outline"
-        );
+        focus::activate(crop, monitor)?;
         if !extend(frames, &mut stitch, &rx, || remote.scroll_down())? {
             return Ok(None);
         }
         Ok(Some(stitch.finish()))
     };
     let result = run();
+    #[cfg(debug_assertions)]
+    if let Err(e) = &result {
+        eprintln!("scroll: {e:#}");
+    }
     overlay.close();
     result
 }

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Capturador · prueba local de desplazamiento</title>
+<style>
+  body { margin: 0; font: 20px/42px sans-serif; color: #14171c; }
+  header { padding-left: 6vw; background: #222; color: white; }
+  div { padding-left: 22vw; }
+</style>
+<header>Selecciona desde la fila 1 hasta abajo. Mantén dos segundos, ajusta el ancho y suelta.</header>
+<script>
+  for (let i = 0; i < 200; i++) {
+    const row = document.createElement("div");
+    row.style.background = `hsl(${i * 7} 50% 91%)`;
+    row.textContent = `Capturador · Prueba de desplazamiento · Fila ${i}`;
+    document.body.append(row);
+  }
+  let arrows = 0;
+  function report() {
+    document.title = `Flechas: ${arrows} · Desplazamiento: ${scrollY} px · Escala: ${devicePixelRatio}`;
+  }
+  addEventListener("keydown", event => {
+    if (event.key === "ArrowDown") {
+      arrows++;
+      report();
+    }
+  });
+  addEventListener("scroll", report);
+  report();
+</script>
+</html>
