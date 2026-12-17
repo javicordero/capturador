@@ -711,6 +711,7 @@ fn settings_save_completion(
                     s.finish_capture_hotkey_change(capture_before);
                 } else if fallback_change {
                     s.sync_alternate_capture();
+                    s.schedule_kde_shortcut_reinforcement();
                 }
             });
         }

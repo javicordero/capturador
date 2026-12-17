@@ -178,8 +178,8 @@ pub const TEXTS: &[SettingText] = &[
         label_en: "Capture fallback",
         hint_es: "Solo si Impr Pant no está disponible.",
         hint_en: "Only when Print Screen is unavailable.",
-        detail_es: "Se registra mientras Impr Pant no esté disponible: valor de Windows distinto de 0, política bloqueante o registro propio rechazado. Si esta combinación está ocupada se prueba Ctrl+Alt+X. Lista corta: Ctrl+Alt+C (recomendado), Ctrl+Alt+X (seguro), Ctrl+Mayús+C (cómodo), Ctrl+Alt+F9 (plan B). Se evitan Ctrl+Alt+A (conflicto con QQ/WeChat) y Ctrl+Mayús+X (ocupada en el equipo de referencia).",
-        detail_en: "Registered while Print Screen is unavailable: a non-zero Windows value, a blocking policy, or its own registration refused. If this combination is taken, Ctrl+Alt+X is tried. Short list: Ctrl+Alt+C (recommended), Ctrl+Alt+X (safe), Ctrl+Shift+C (handy), Ctrl+Alt+F9 (plan B). Ctrl+Alt+A (known QQ/WeChat conflict) and Ctrl+Shift+X (taken on the reference machine) are avoided.",
+        detail_es: "Se registra mientras Impr Pant no esté disponible: valor de Windows distinto de 0, política bloqueante, registro propio rechazado o portal Wayland que puede aceptar el ID sin activar la tecla. En KDE se intenta activar Impr Pant/Ctrl+Impr Pant vía KGlobalAccel antes de quedarse con la alternativa. Si esta combinación está ocupada se prueba Ctrl+Alt+X. Lista corta: Ctrl+Alt+C (recomendado), Ctrl+Alt+X (seguro), Ctrl+Mayús+C (cómodo), Ctrl+Alt+F9 (plan B). Se evitan Ctrl+Alt+A (conflicto con QQ/WeChat) y Ctrl+Mayús+X (ocupada en el equipo de referencia).",
+        detail_en: "Registered while Print Screen is unavailable: a non-zero Windows value, a blocking policy, its own registration refused, or a Wayland portal that may accept the ID without activating the key. On KDE, Print Screen/Ctrl+Print Screen are activated through KGlobalAccel before falling back. If this combination is taken, Ctrl+Alt+X is tried. Short list: Ctrl+Alt+C (recommended), Ctrl+Alt+X (safe), Ctrl+Shift+C (handy), Ctrl+Alt+F9 (plan B). Ctrl+Alt+A (known QQ/WeChat conflict) and Ctrl+Shift+X (taken on the reference machine) are avoided.",
     },
     SettingText {
         key: "settings.capture.fallback_custom",
@@ -196,8 +196,8 @@ pub const TEXTS: &[SettingText] = &[
         label_en: "Capture",
         hint_es: "Atajo principal de captura.",
         hint_en: "Main capture shortcut.",
-        detail_es: "Atajo que dispara una captura de región. Con Impr Pant se registra en un hilo propio; cualquier otra combinación se registra como atajo global de la ventana.",
-        detail_en: "Shortcut that starts a region capture. With Print Screen it is registered on its own thread; any other combination is registered as the window's global shortcut.",
+        detail_es: "Atajo que dispara una captura de región. En Windows, Impr Pant usa un hilo propio; en Linux se registra con Rune (grab X11 o portal Wayland/KGlobalAccel en KDE). El resto de combinaciones usa el atajo global de la ventana.",
+        detail_en: "Shortcut that starts a region capture. On Windows, Print Screen uses its own thread; on Linux it is registered through Rune (X11 grab, or the Wayland portal/KGlobalAccel on KDE). Other combinations use the window's global shortcut.",
     },
     SettingText {
         key: "settings.capture.use_printscreen",
@@ -241,8 +241,8 @@ pub const TEXTS: &[SettingText] = &[
         label_en: "Shortcut status",
         hint_es: "Lo informa la app, no este panel.",
         hint_en: "Reported by the app, not this panel.",
-        detail_es: "Resume qué atajos aceptó Windows y cuáles chocan con otra aplicación. El panel solo muestra ese estado; registrar y revertir es de la app.",
-        detail_en: "Summarises which shortcuts Windows accepted and which clash with another app. The panel only shows that state; registering and reverting is the app's job.",
+        detail_es: "Resume qué atajos aceptó el escritorio (Windows o el portal de Wayland) y cuáles no quedaron activos o chocan con otra aplicación. El panel solo muestra ese estado; registrar y revertir es de la app.",
+        detail_en: "Summarises which shortcuts the desktop accepted (Windows or the Wayland portal) and which did not become active or clash with another app. The panel only shows that state; registering and reverting is the app's job.",
     },
     SettingText {
         key: "settings.general.language",

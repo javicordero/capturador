@@ -86,7 +86,7 @@ pub use plan::{
 pub use registration::{
     DELIVERY_UNVERIFIED_NOTE, DeliveryState, REGISTRATION_LABEL, RegistrationSpec,
     SAVE_HOTKEY_FIELD, ShortcutHealth, ShortcutReport, ShortcutState, printscreen_delivery,
-    registration_headline, registration_spec, registration_spec_for,
+    registration_actor, registration_headline, registration_spec, registration_spec_for,
 };
 #[allow(unused_imports)]
 pub use saving::{

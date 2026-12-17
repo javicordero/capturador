@@ -100,6 +100,10 @@ pub struct State {
     /// de otra operación (guardado, portapapeles, historial…). Sirve para no
     /// confundir una captura viva con una que murió sin avisar.
     capture_run: Option<CaptureRun>,
+    /// Generación del refuerzo de atajos en KDE: un resultado tarde no puede
+    /// pisar un re-registro posterior.
+    #[cfg(target_os = "linux")]
+    kde_shortcut_generation: u64,
     /// Generación de la captura vigente: una actualización tardía de un worker
     /// anterior no puede limpiar el `busy` de una captura nueva.
     capture_generation: u64,

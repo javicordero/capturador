@@ -1319,16 +1319,17 @@ fn retries_only_failed_registrations_with_no_os_calls() {
         ]
     );
     assert!(state.can_retry_shortcuts());
+    let actor = crate::hotkeys::registration_actor();
     let status = state.shortcut_status();
     assert!(
-        status.contains("Windows rechazó 1 de 4 registros"),
+        status.contains(&format!("{actor} rechazó 1 de 4 registros")),
         "{status}"
     );
     assert!(
         status.contains("Capturar (Impr Pant): no registrado; atajo ocupado"),
         "{status}"
     );
-    assert!(!status.contains("Windows aceptó"), "{status}");
+    assert!(!status.contains(&format!("{actor} aceptó")), "{status}");
     called.clear();
     state.register_missing(&specs, |action, _, _live| {
         called.push(action);
@@ -1337,7 +1338,7 @@ fn retries_only_failed_registrations_with_no_os_calls() {
     assert_eq!(called, [ShortcutAction::Replace]);
     assert_eq!(
         state.shortcut_status(),
-        "Windows aceptó 4 de 4 registros. La entrega de las teclas no está verificada."
+        format!("{actor} aceptó 4 de 4 registros. La entrega de las teclas no está verificada.")
     );
     assert!(!state.can_retry_shortcuts());
     state.register_missing(&specs, |_, _, _live| {
@@ -1384,7 +1385,10 @@ fn shortcut_health_reports_field_state_and_reason() {
     assert!(state.shortcut_failures().is_empty());
     assert_eq!(
         state.shortcut_status(),
-        "Windows aceptó 4 de 4 registros. La entrega de las teclas no está verificada."
+        format!(
+            "{} aceptó 4 de 4 registros. La entrega de las teclas no está verificada.",
+            crate::hotkeys::registration_actor()
+        )
     );
 }
 
@@ -1421,20 +1425,41 @@ fn ctrl_s_is_reserved_for_the_window_in_every_field() {
 /// nunca se promete si ya es el atajo configurado o si Impr Pant está libre.
 #[test]
 fn the_alternate_capture_is_only_offered_when_printscreen_is_blocked() {
-    assert!(alternate_capture_wanted(true, false, true, "Impr Pant"));
-    assert!(alternate_capture_wanted(true, false, true, "printscreen"));
+    assert!(alternate_capture_wanted(
+        true,
+        false,
+        true,
+        false,
+        "Impr Pant"
+    ));
+    assert!(alternate_capture_wanted(
+        true,
+        false,
+        true,
+        false,
+        "printscreen"
+    ));
     assert!(
-        alternate_capture_wanted(false, false, false, "Impr Pant"),
+        alternate_capture_wanted(false, false, false, false, "Impr Pant"),
         "si el registro propio de Impr Pant falló también hace falta"
     );
-    assert!(!alternate_capture_wanted(false, false, true, "Impr Pant"));
+    assert!(!alternate_capture_wanted(
+        false,
+        false,
+        true,
+        false,
+        "Impr Pant"
+    ));
     assert!(!alternate_capture_wanted(
         true,
         false,
         true,
+        false,
         RESERVE_CAPTURE
     ));
-    assert!(!alternate_capture_wanted(true, false, true, "ctrl+f9"));
+    assert!(!alternate_capture_wanted(
+        true, false, true, false, "ctrl+f9"
+    ));
     assert_eq!(
         State::default().alternate_capture(),
         None,
@@ -1442,17 +1467,121 @@ fn the_alternate_capture_is_only_offered_when_printscreen_is_blocked() {
     );
 }
 
+/// En Wayland el portal puede aceptar el ID y dejar la tecla vacía: la
+/// alternativa se registra igualmente, sin depender del Ok de Rune.
+#[test]
+fn the_portal_unverified_capture_keeps_the_alternate() {
+    assert!(alternate_capture_wanted(
+        false,
+        false,
+        true,
+        true,
+        "Impr Pant"
+    ));
+    assert!(alternate_capture_wanted(
+        false,
+        false,
+        true,
+        true,
+        "printscreen"
+    ));
+    assert!(!alternate_capture_wanted(
+        false, false, true, true, "ctrl+f9"
+    ));
+    assert!(!alternate_capture_wanted(
+        false,
+        false,
+        true,
+        true,
+        RESERVE_CAPTURE
+    ));
+}
+
 /// Con política de equipo bloqueante (`MakePrintScreenKeyYieldable=0`)
 /// Windows retiene Impr Pant aunque HKCU valga 0: la alternativa se conserva.
 #[test]
 fn a_blocking_policy_keeps_the_alternate() {
-    assert!(alternate_capture_wanted(false, true, true, "Impr Pant"));
-    assert!(alternate_capture_wanted(true, true, true, "Impr Pant"));
+    assert!(alternate_capture_wanted(
+        false,
+        true,
+        true,
+        false,
+        "Impr Pant"
+    ));
+    assert!(alternate_capture_wanted(
+        true,
+        true,
+        true,
+        false,
+        "Impr Pant"
+    ));
     assert!(
-        !alternate_capture_wanted(false, true, true, RESERVE_CAPTURE),
+        !alternate_capture_wanted(false, true, true, false, RESERVE_CAPTURE),
         "si el atajo ya es la alternativa no se registra dos veces"
     );
-    assert!(!alternate_capture_wanted(false, true, true, "ctrl+f9"));
+    assert!(!alternate_capture_wanted(
+        false, true, true, false, "ctrl+f9"
+    ));
+}
+
+/// Los IDs del portal y de KDE no dependen de la combinación elegida y las
+/// peticiones de refuerzo solo incluyen atajos aceptados.
+#[cfg(target_os = "linux")]
+#[test]
+fn portal_ids_are_stable_and_cover_the_accepted_shortcuts() {
+    assert_eq!(ShortcutAction::Replace.portal_id(), PORTAL_ID_CAPTURE);
+    assert_eq!(ShortcutAction::Session.portal_id(), PORTAL_ID_SESSION);
+    assert_eq!(ShortcutAction::Finish.portal_id(), PORTAL_ID_FINISH);
+    assert_eq!(ShortcutAction::Save.portal_id(), PORTAL_ID_SAVE);
+    assert!(!ShortcutAction::Replace.portal_description().is_empty());
+
+    let mut state = State::default();
+    let specs = state.hotkey_specs();
+    state.register_missing(&specs, |_, _, _| Ok(()));
+    let requests = state.kde_shortcut_requests();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(requests[0].action_id, PORTAL_ID_CAPTURE);
+    assert_eq!(requests[0].chord, "printscreen");
+    assert_eq!(requests[1].action_id, PORTAL_ID_SESSION);
+    assert_eq!(requests[1].chord, "ctrl+printscreen");
+    assert_eq!(requests[2].action_id, PORTAL_ID_FINISH);
+    assert_eq!(requests[2].chord, "ctrl+shift+printscreen");
+    assert_eq!(requests[3].action_id, PORTAL_ID_SAVE);
+    assert_eq!(requests[3].chord, "ctrl+shift+s");
+}
+
+/// Un atajo que KDE deja sin tecla activa deja de anunciarse como aceptado y
+/// muestra el motivo; un resultado de una generación vieja se ignora.
+#[cfg(target_os = "linux")]
+#[test]
+fn kde_unactivated_shortcuts_become_honestly_refused() {
+    use crate::platform::{KdeShortcutOutcome, KdeShortcutState};
+    let mut state = State::default();
+    let specs = state.hotkey_specs();
+    state.register_missing(&specs, |_, _, _| Ok(()));
+    state.kde_shortcut_generation = 2;
+    state.finish_kde_shortcut_reinforcement(
+        1,
+        vec![KdeShortcutOutcome {
+            slot: 0,
+            state: KdeShortcutState::NotActive("sin tecla".into()),
+        }],
+    );
+    assert_eq!(
+        state.shortcut_health()[0].state,
+        crate::hotkeys::ShortcutState::Accepted
+    );
+    state.finish_kde_shortcut_reinforcement(
+        2,
+        vec![KdeShortcutOutcome {
+            slot: 0,
+            state: KdeShortcutState::NotActive("sin tecla".into()),
+        }],
+    );
+    let health = state.shortcut_health();
+    assert_eq!(health[0].state, crate::hotkeys::ShortcutState::Refused);
+    assert_eq!(health[0].reason.as_deref(), Some("sin tecla"));
+    assert_eq!(health[1].state, crate::hotkeys::ShortcutState::Accepted);
 }
 
 /// La alternativa es un atajo de ventana normal (con modificador), no el
@@ -1759,7 +1888,10 @@ fn shortcut_status_separates_registration_from_delivery() {
     state.register_missing(&specs, |_, _, _| Ok(()));
     assert_eq!(
         state.shortcut_status(),
-        "Windows aceptó 4 de 4 registros. La entrega de las teclas no está verificada."
+        format!(
+            "{} aceptó 4 de 4 registros. La entrega de las teclas no está verificada.",
+            crate::hotkeys::registration_actor()
+        )
     );
 
     state.printscreen = Some(printscreen::SnippingState::Enabled);

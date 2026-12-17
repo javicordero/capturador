@@ -24,6 +24,7 @@ mod folder;
 mod frame;
 mod hotkeys;
 mod input;
+mod kde_shortcuts;
 mod lifecycle;
 mod locale;
 mod naming;
@@ -45,6 +46,9 @@ pub use folder::*;
 pub use frame::*;
 pub use hotkeys::*;
 pub use input::*;
+pub(crate) use kde_shortcuts::{
+    KdeShortcutOutcome, KdeShortcutRequest, KdeShortcutState, is_kde_session, reinforce_shortcuts,
+};
 pub use lifecycle::*;
 pub use locale::*;
 pub use naming::*;

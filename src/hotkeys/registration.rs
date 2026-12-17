@@ -116,10 +116,11 @@ impl ShortcutHealth {
                 self.state.label()
             ),
             (ShortcutState::Refused, None) => format!(
-                "{} ({}): {}; Windows no lo aceptó.",
+                "{} ({}): {}; {} no lo aceptó.",
                 self.label,
                 self.chord,
-                self.state.label()
+                self.state.label(),
+                registration_actor_lower()
             ),
             (state, _) => format!("{} ({}): {}.", self.label, self.chord, state.label()),
         }
@@ -218,6 +219,25 @@ impl ShortcutReport {
 /// Cabecera del bloque de atajos: el recuento de registro va siempre
 /// cualificado con la entrega. Nunca devuelve un «N/N» que pueda leerse como
 /// «todo funciona».
+///
+/// El actor del registro es Windows en Windows y el escritorio/portal en el
+/// resto de plataformas: Linux no debe anunciar «Windows aceptó».
+pub fn registration_actor() -> &'static str {
+    if cfg!(windows) {
+        "Windows"
+    } else {
+        "El escritorio"
+    }
+}
+
+fn registration_actor_lower() -> &'static str {
+    if cfg!(windows) {
+        "Windows"
+    } else {
+        "el escritorio"
+    }
+}
+
 pub fn registration_headline(reports: &[ShortcutReport]) -> String {
     if reports.is_empty() {
         return "No hay atajos configurados.".to_string();
@@ -243,10 +263,11 @@ pub fn registration_headline(reports: &[ShortcutReport]) -> String {
         .filter(|report| report.delivery == DeliveryState::Verified)
         .count();
 
+    let actor = registration_actor();
     let mut text = if refused == 0 {
-        format!("Windows aceptó {accepted} de {total} registros.")
+        format!("{actor} aceptó {accepted} de {total} registros.")
     } else {
-        format!("Windows rechazó {refused} de {total} registros.")
+        format!("{actor} rechazó {refused} de {total} registros.")
     };
 
     let mut blocking = Vec::new();

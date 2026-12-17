@@ -66,19 +66,23 @@ pub(super) fn hotkey_status_text(state: &SettingsViewState, raw: &str) -> String
 /// Traduce la cabecera nueva conservando recuentos, campos, combinaciones,
 /// motivos y estado de entrega. `None` si no es ese formato.
 pub(super) fn hotkey_headline_text(state: &SettingsViewState, raw: &str) -> Option<String> {
-    let (accepted, rest) = if let Some(rest) = raw.strip_prefix("Windows aceptó ") {
-        (true, rest)
+    let (accepted, rest, actor) = if let Some(rest) = raw.strip_prefix("Windows aceptó ") {
+        (true, rest, "Windows")
     } else if let Some(rest) = raw.strip_prefix("Windows rechazó ") {
-        (false, rest)
+        (false, rest, "Windows")
+    } else if let Some(rest) = raw.strip_prefix("El escritorio aceptó ") {
+        (true, rest, "The desktop")
+    } else if let Some(rest) = raw.strip_prefix("El escritorio rechazó ") {
+        (false, rest, "The desktop")
     } else {
         return None;
     };
     let (counts, mut tail) = rest.split_once(" registros.")?;
     let counts = counts.replace(" de ", " of ");
     let mut text = if accepted {
-        format!("Windows accepted {counts} registrations.")
+        format!("{actor} accepted {counts} registrations.")
     } else {
-        format!("Windows refused {counts} registrations.")
+        format!("{actor} refused {counts} registrations.")
     };
     tail = tail.trim_start();
     if let Some(rest) = tail.strip_prefix("Ojo: ") {
@@ -116,7 +120,11 @@ pub(super) fn failure_summaries_text(state: &SettingsViewState, tail: &str) -> S
     };
     let mut text = hotkey_rejections(state, summaries)
         .replace("): no registrado; ", "): not registered; ")
-        .replace("; Windows no lo aceptó.", "; Windows did not accept it.");
+        .replace("; Windows no lo aceptó.", "; Windows did not accept it.")
+        .replace(
+            "; el escritorio no lo aceptó.",
+            "; the desktop did not accept it.",
+        );
     if has_advice {
         if !text.is_empty() {
             text.push(' ');
@@ -306,6 +314,30 @@ mod tests {
         assert_eq!(
             hotkey_status_text(&en, refused),
             "Windows refused 1 of 4 registrations. Capture (Impr Pant): not registered; atajo ocupado Try another combination in Settings → Shortcuts or close the app using that shortcut."
+        );
+
+        let desktop_accepted =
+            "El escritorio aceptó 4 de 4 registros. La entrega de las teclas no está verificada.";
+        assert_eq!(
+            hotkey_status_text(&es, desktop_accepted),
+            desktop_accepted,
+            "en español se conserva"
+        );
+        assert_eq!(
+            hotkey_status_text(&en, desktop_accepted),
+            "The desktop accepted 4 of 4 registrations. Key delivery is not verified."
+        );
+
+        let desktop_refused = "El escritorio rechazó 1 de 4 registros. Capturar (Impr Pant): no registrado; atajo ocupado Prueba otra combinación en Ajustes → Atajos o cierra la aplicación que use ese atajo.";
+        assert_eq!(
+            hotkey_status_text(&en, desktop_refused),
+            "The desktop refused 1 of 4 registrations. Capture (Impr Pant): not registered; atajo ocupado Try another combination in Settings → Shortcuts or close the app using that shortcut."
+        );
+
+        let desktop_no_reason = "El escritorio rechazó 1 de 4 registros. Capturar (Impr Pant): no registrado; el escritorio no lo aceptó.";
+        assert_eq!(
+            hotkey_status_text(&en, desktop_no_reason),
+            "The desktop refused 1 of 4 registrations. Capture (Impr Pant): not registered; the desktop did not accept it."
         );
 
         assert_eq!(

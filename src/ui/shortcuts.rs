@@ -20,9 +20,34 @@ pub(super) enum ShortcutAction {
     Save,
 }
 
+/// IDs estables para el portal (y KDE): no dependen de la combinación elegida.
+pub(super) const PORTAL_ID_CAPTURE: &str = "capture";
+pub(super) const PORTAL_ID_SESSION: &str = "session-toggle";
+pub(super) const PORTAL_ID_FINISH: &str = "session-finish";
+pub(super) const PORTAL_ID_SAVE: &str = "save-batch";
+pub(super) const PORTAL_ID_ALTERNATE: &str = "capture-alternate";
+
 impl ShortcutAction {
     pub(super) const ALL: [Self; ACTION_COUNT] =
         [Self::Replace, Self::Session, Self::Finish, Self::Save];
+
+    pub(super) fn portal_id(self) -> &'static str {
+        match self {
+            Self::Replace => PORTAL_ID_CAPTURE,
+            Self::Session => PORTAL_ID_SESSION,
+            Self::Finish => PORTAL_ID_FINISH,
+            Self::Save => PORTAL_ID_SAVE,
+        }
+    }
+
+    pub(super) fn portal_description(self) -> &'static str {
+        match self {
+            Self::Replace => settings::HotkeyField::Capture.label(),
+            Self::Session => settings::HotkeyField::SessionToggle.label(),
+            Self::Finish => settings::HotkeyField::SessionFinish.label(),
+            Self::Save => settings::HotkeyField::SaveBatch.label(),
+        }
+    }
 
     fn from_index(index: usize) -> Self {
         Self::ALL[index.min(ACTION_COUNT - 1)]
@@ -111,10 +136,25 @@ pub(super) fn alternate_capture_wanted(
     needs_fix: bool,
     policy_blocked: bool,
     capture_registered: bool,
+    portal_unverified: bool,
     capture: &str,
 ) -> bool {
-    (needs_fix || policy_blocked || !capture_registered)
+    (needs_fix || policy_blocked || !capture_registered || portal_unverified)
         && hotkey_host::Chord::parse(capture).is_ok_and(|chord| chord.is_bare_printscreen())
+}
+
+/// En Wayland el portal puede aceptar un ID y dejar la tecla sin activar; el
+/// grab X11 nativo, en cambio, devuelve conflicto real. Solo el backend del
+/// portal necesita la alternativa aunque Rune haya dicho «aceptado».
+fn portal_shortcut_unverified() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::wayland_session()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /// Alternativas de captura en orden: la persistida y, después, la reserva.
@@ -220,7 +260,12 @@ fn install_hotkey(
         HotkeyRoute::Window => {
             let shortcut = parse_hotkey(value)?;
             let id = handle
-                .register_shortcut(shortcut, shortcut_handler(action))
+                .register_shortcut_named(
+                    shortcut,
+                    action.portal_id(),
+                    action.portal_description(),
+                    shortcut_handler(action),
+                )
                 .map_err(|error| registration_error(value, error))?;
             live.window[index] = Some(id);
             Ok(())
@@ -461,6 +506,7 @@ impl State {
             install_hotkey(&handle, live, action.index(), chord)
         });
         self.sync_alternate_capture();
+        self.schedule_kde_shortcut_reinforcement();
     }
     /// Registers the fallback capture shortcut while bare Print Screen is not
     /// really available, so the alternative the UI offers is real; releases it
@@ -474,6 +520,7 @@ impl State {
             self.printscreen_needs_fix(),
             self.printscreen_policy_blocked(),
             matches!(self.shortcuts[0], Registration::Accepted),
+            portal_shortcut_unverified(),
             &self.preferences.hotkeys.capture,
         );
         let candidates =
@@ -502,8 +549,12 @@ impl State {
             let mut registered = None;
             let (first, failed) = first_registrable(&candidates, |candidate| {
                 let shortcut = parse_hotkey(candidate)?;
-                match handle.register_shortcut(shortcut, shortcut_handler(ShortcutAction::Replace))
-                {
+                match handle.register_shortcut_named(
+                    shortcut,
+                    PORTAL_ID_ALTERNATE,
+                    settings::HotkeyField::CaptureFallback.label(),
+                    shortcut_handler(ShortcutAction::Replace),
+                ) {
                     Ok(id) => {
                         registered = Some((id, candidate.to_string()));
                         Ok(())
@@ -588,7 +639,104 @@ impl State {
         self.sync_registrations_from_live(&all, result.as_ref().err().map(String::as_str));
         // Y la registra si ahora hace falta (banda de Impr Pant visible).
         self.sync_alternate_capture();
+        self.schedule_kde_shortcut_reinforcement();
         result
+    }
+
+    /// Prepara las peticiones para el refuerzo de KDE con los atajos que el
+    /// portal ya aceptó (incluido el alternativo si está vivo).
+    #[cfg(target_os = "linux")]
+    pub(super) fn kde_shortcut_requests(&self) -> Vec<crate::platform::KdeShortcutRequest> {
+        let mut requests = Vec::new();
+        let specs = self.hotkey_specs();
+        for (index, ((action, stored, _), registration)) in
+            specs.iter().zip(&self.shortcuts).enumerate()
+        {
+            if !matches!(registration, Registration::Accepted) {
+                continue;
+            }
+            let Ok(shortcut) = parse_hotkey(stored) else {
+                continue;
+            };
+            requests.push(crate::platform::KdeShortcutRequest {
+                slot: index,
+                action_id: action.portal_id(),
+                description: action.portal_description(),
+                chord: shortcut.to_string(),
+            });
+        }
+        if let Ok(live) = self.live_hotkeys.lock()
+            && let Some((_, chord)) = &live.alternate
+            && let Ok(shortcut) = parse_hotkey(chord)
+        {
+            requests.push(crate::platform::KdeShortcutRequest {
+                slot: usize::MAX,
+                action_id: PORTAL_ID_ALTERNATE,
+                description: settings::HotkeyField::CaptureFallback.label(),
+                chord: shortcut.to_string(),
+            });
+        }
+        requests
+    }
+
+    /// Lanza fuera del hilo de UI la comprobación/refuerzo de KDE. En otros
+    /// escritorios o en X11 nativo no hace nada.
+    pub(super) fn schedule_kde_shortcut_reinforcement(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.schedule_kde_shortcut_reinforcement_linux();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn schedule_kde_shortcut_reinforcement_linux(&mut self) {
+        if !crate::platform::wayland_session() || !crate::platform::is_kde_session() {
+            return;
+        }
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        let requests = self.kde_shortcut_requests();
+        if requests.is_empty() {
+            return;
+        }
+        self.kde_shortcut_generation = self.kde_shortcut_generation.wrapping_add(1);
+        let generation = self.kde_shortcut_generation;
+        let worker = thread::Builder::new()
+            .name("capturador-kde-shortcuts".into())
+            .spawn(move || {
+                let outcomes = crate::platform::reinforce_shortcuts(&requests);
+                handle.update(move |s, _| {
+                    s.finish_kde_shortcut_reinforcement(generation, outcomes);
+                });
+            });
+        if let Err(error) = worker {
+            eprintln!("capturador: no se pudo comprobar KGlobalAccel: {error}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn finish_kde_shortcut_reinforcement(
+        &mut self,
+        generation: u64,
+        outcomes: Vec<crate::platform::KdeShortcutOutcome>,
+    ) {
+        if generation != self.kde_shortcut_generation {
+            return;
+        }
+        let mut changed = false;
+        for outcome in outcomes {
+            if outcome.slot >= ACTION_COUNT {
+                continue;
+            }
+            if let crate::platform::KdeShortcutState::NotActive(reason) = outcome.state
+                && matches!(self.shortcuts[outcome.slot], Registration::Accepted)
+            {
+                self.shortcuts[outcome.slot] = Registration::Refused(reason);
+                changed = true;
+            }
+        }
+        if changed {
+            self.sync_settings_status();
+        }
     }
 }
 
