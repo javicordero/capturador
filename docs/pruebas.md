@@ -1,5 +1,19 @@
 # Compatibilidad y aceptación: Fase 1
 
+## Acciones de los avisos de captura
+
+En sesión, haz tres capturas y mantén el puntero sobre los avisos.
+Marca la primera y la tercera con clic derecho. Comprueba las casillas
+y el contador 2 de la barra superior común. Cada barra individual debe
+actuar solo sobre su captura. Arrastra la tercera a una carpeta vacía:
+deben llegar la primera y la tercera. Arrastra la segunda: solo llega ella.
+Repite el clic derecho para desmarcar o usa la casilla directamente.
+
+Prueba guardar (archivo o carpeta), copiar, copiar rutas, fijar, abrir y
+quitar del lote. Al quitar el grupo debe quedar la segunda captura y deben
+conservarse las copias guardadas. Comprueba también capturas verticales
+y la posición de la pila con `tests/toast_linux.py`.
+
 ## Evidencia en este entorno
 
 - Windows `10.0.26300` (familia Windows 11), toolchain `stable-x86_64-pc-windows-msvc`.
