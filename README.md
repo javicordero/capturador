@@ -146,6 +146,8 @@ Defaults on Windows:
 
 Shortcuts can be customized in **Settings → Keyboard shortcuts**. `Ctrl+S` is reserved for the panel and cannot be assigned as a global shortcut.
 
+On Linux they are registered automatically at startup: through Rune's X11 grabs on X11 and through the desktop's `GlobalShortcuts` portal on Wayland (the desktop may ask for permission). On KDE Plasma 6, Capturador reinforces through KGlobalAccel's D-Bus any entry the portal leaves without an active key (for example Print Screen or Ctrl+Print Screen), without overwriting custom shortcuts; if the portal cannot guarantee Print Screen, the `Ctrl+Alt+C` fallback is registered too (`Ctrl+Alt+X` as reserve).
+
 If Windows keeps `Print Screen` for Snipping Tool, Capturador can take the key over with explicit confirmation. It saves a backup of the previous value and restores it only if the setting is still the one it wrote; the change is reversible. If the key is unavailable, use `Ctrl+Alt+C` (or `Ctrl+Alt+X` if that combination is taken too). Windows may require signing out and back in for the change to apply.
 
 ## Privacy and documentation

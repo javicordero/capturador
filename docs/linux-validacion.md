@@ -248,9 +248,11 @@ Qué debe verse (o intentarse), con el backend Linux actual:
   atajos, retención e historial.
 - **Tema**: sigue el tema del escritorio por Rune (GSettings/portal).
 - **Portapapeles**: copiar el lote y pegar el PNG o los archivos en otra app.
-- **Atajos**: se registran con Rune (grabs X11). El atajo por defecto usa Impr
-  Pant y puede chocar con el escritorio; usa `Ctrl+Alt+C` o cámbialo en
-  Ajustes → Atajos de teclado.
+- **Atajos**: en X11 se registran con Rune (grabs X11); en Wayland se piden
+  automáticamente al portal `GlobalShortcuts` al arrancar. En KDE se refuerzan
+  por D-Bus en KGlobalAccel si el portal aceptó el ID pero dejó la tecla
+  vacía; el fallback `Ctrl+Alt+C` se registra solo si Impr Pant no queda
+  verificado. Detalle en §4.4.
 - **Instancia única**: una segunda ejecución debe mostrar «Capturador ya está
   abierto.» (o escribirlo en stderr si no hay `zenity`/`kdialog`).
 - **Captura**: en X11 debe abrir el overlay y capturar los cinco modos; nunca
@@ -326,13 +328,68 @@ error explícito. En Plasma se registró la solicitud real, pero venció el
 plazo de tres minutos sin confirmación. Falta validar la selección y el
 guardado en Plasma, GNOME y Sway.
 
-### 4.4 Impr Pant en Linux
+### 4.4 Impr Pant y atajos globales en Linux
 
-Impr Pant **no está soportado** como mecanismo propio en Linux: la tecla la
-gestiona el escritorio. `--setup-printscreen` en Linux solo imprime un aviso;
-no toca ningún registro ni configuración. Para capturar, elige un atajo libre
-en Ajustes → Atajos de teclado (por ejemplo `Ctrl+Alt+C`) y comprueba si el
-escritorio ya tiene ocupada la combinación.
+Impr Pant **no tiene un mecanismo propio de captura de bajo nivel** en Linux:
+la tecla la gestiona el escritorio. `--setup-printscreen` en Linux solo imprime
+un aviso; no toca ningún registro ni configuración.
+
+Al arrancar, Capturador se identifica como `com.capturador.Capturador`
+(`rune::set_app_id` antes de crear ventanas) y registra los cuatro atajos con
+IDs estables (`capture`, `session-toggle`, `session-finish`, `save-batch`):
+
+- **X11 nativo:** Rune usa grabs X11; un conflicto se devuelve como error y no
+  se activa el fallback si el grab de Impr Pant devuelve `Ok`.
+- **Wayland (portal `GlobalShortcuts`):** Rune pide `CreateSession` y
+  `BindShortcuts` al portal del escritorio. La primera vez el escritorio puede
+  mostrar un diálogo de consentimiento (KDE lo muestra por cada ID nuevo que
+  Rune registra en serie); KDE guarda los atajos bajo el grupo del `app_id`
+  (`~/.config/kglobalshortcutsrc`, `[com.capturador.Capturador]`) y el nombre
+  visible `Capturador`. Para que `Registry.Register` acepte el `app_id`, el
+  `.desktop` instalado debe ser localizable por `GDesktopAppInfo`; el tarball
+  reescribe `Exec` a la ruta absoluta del prefijo en `install.sh` porque el
+  `PATH` del servicio de portal no suele incluir `~/.local/bin` (el `.deb`
+  instala en `/usr/bin`).
+- **Refuerzo KDE 6.x:** el portal de KDE puede aceptar el ID de un atajo y
+  dejar su columna activa en `none` (en este equipo ocurrió con `Print` y
+  `Ctrl+Print`). Rune solo comprueba que el ID vuelva en la respuesta e ignora
+  `trigger_description`, así que Capturador lee después el estado real en
+  KGlobalAccel por D-Bus (`org.kde.kglobalaccel`) y, solo si el componente es
+  de Capturador y la acción está vacía, activa la combinación con
+  `setShortcut` (flags `SetPresent`). No escribe `kglobalshortcutsrc` a mano,
+  no pisa claves activas personalizadas ni atajos de otros componentes, y si
+  KGlobalAccel no está disponible o la combinación está ocupada lo registra y
+  no rompe el arranque. La operación va en un hilo propio y es idempotente:
+  si la acción ya tiene clave activa no se toca.
+- **Fallback real:** mientras el atajo de captura sea Impr Pant desnudo y la
+  sesión use el portal Wayland (no verificable por Rune), se registra además
+  la alternativa persistida, por defecto `Ctrl+Alt+C` (y `Ctrl+Alt+X` si esa
+  también falla). En X11 nativo no se añade si el grab devuelve `Ok`.
+- **Estado honesto:** si el refuerzo KDE comprueba que una acción sigue sin
+  tecla, la fila correspondiente pasa a «no registrado» con el motivo; en
+  cualquier caso «registrado» nunca promete entrega física, que sigue sin
+  verificarse hasta probar la tecla. Los textos de estado en Linux hablan del
+  escritorio, no de Windows.
+
+Límites y trabajo pendiente:
+
+- El portal puede pedir consentimiento; Capturador no puede saltarlo. Si el
+  usuario cambia un atajo de Capturador en Ajustes del escritorio, mientras
+  tenga una clave activa Capturador no lo pisa; si la deja vacía a propósito,
+  la siguiente comprobación puede volver a rellenarla.
+- **Rune** no expone todavía el trigger real ni usa `ListShortcuts`; parsear
+  `trigger_description` en `BindShortcuts` y exponer un estado de activación
+  real queda pendiente en el repositorio de Rune. Capturador no modifica su
+  checkout ni `vendor/desktop-*`.
+- En GNOME, Sway u otros escritorios sin refuerzo KDE, el fallback
+  `Ctrl+Alt+C` cubre la captura si Impr Pant no llega, pero los atajos basados
+  en Print pueden quedar sin activar y el estado sigue siendo «entrega sin
+  verificar».
+- `Ctrl+Impr Pant` sigue siendo el defecto de sesión; en KDE el refuerzo
+  KGlobalAccel intenta activarlo igual que Impr Pant.
+- Validación manual del refuerzo KDE contra KGlobalAccel real (escribe y
+  limpia acciones temporales; exige consentimiento explícito):
+  `CAPTURADOR_ALLOW_KDE_KGLOBALACCEL_TEST=1 cargo test --locked manual_kde_reinforcement_roundtrip -- --ignored`.
 
 ## 5. Checklist manual (ordenado por riesgo)
 
@@ -419,8 +476,22 @@ Marca cada punto como **pasa**, **falla** o **pendiente**.
       Ctrl+Alt).
 - [ ] En Wayland: el portal puede pedir permiso; anota el diálogo y si el
       atajo elegido no coincide con el pedido.
-- [ ] Impr Pant: el escritorio manda. Si no llega, usa otro atajo; no es un
-      fallo de Capturador en Linux.
+- [ ] Impr Pant: el escritorio manda. Si no llega, Capturador registra
+      `Ctrl+Alt+C`; no es un fallo de Capturador en Linux.
+- [ ] En KDE Wayland: tras arrancar, comprobar en solo lectura
+      `qdbus6 org.kde.kglobalaccel /component/com_capturador_Capturador ...`
+      o `~/.config/kglobalshortcutsrc`: el grupo es
+      `[com.capturador.Capturador]`, no aparece un grupo nuevo
+      `[opencode-rune]`, y las 4 acciones principales (`capture`,
+      `session-toggle`, `session-finish`, `save-batch`) más `capture-alternate`
+      cuando corresponda tienen clave activa (no `none`) o el estado en
+      Ajustes explica por qué no se activó.
+- [ ] En KDE Wayland: personalizar un atajo de Capturador en Ajustes del
+      sistema y reiniciar Capturador; el refuerzo KGlobalAccel no debe
+      sobrescribir la tecla activa personalizada.
+- [ ] En KDE Wayland: si el refuerzo no puede activar una tecla (por ejemplo
+      ocupada por otra app), Ajustes → Atajos lo muestra como no registrado
+      con motivo y `Ctrl+Alt+C` sigue disponible.
 
 ### 5.9 Ajustes
 

@@ -146,6 +146,8 @@ Valores por defecto en Windows:
 
 Los atajos se personalizan en **Ajustes → Atajos de teclado**. `Ctrl+S` está reservado para el panel y no puede asignarse como atajo global.
 
+En Linux se registran automáticamente al arrancar: en X11 con grabs de Rune y en Wayland mediante el portal `GlobalShortcuts` del escritorio (puede pedir permiso). En KDE Plasma 6, Capturador refuerza por D-Bus en KGlobalAccel las entradas que el portal deje sin tecla activa (por ejemplo Impr Pant o Ctrl+Impr Pant), sin sobrescribir atajos personalizados; si el portal no puede garantizar Impr Pant, se registra además la alternativa `Ctrl+Alt+C` (`Ctrl+Alt+X` como reserva).
+
 Si Windows retiene `Impr Pant` para Recortes, Capturador puede tomar la tecla con confirmación explícita. Guarda un respaldo del valor anterior y solo lo restaura si el ajuste sigue siendo el que escribió; el cambio es reversible. Si la tecla no está disponible, usa `Ctrl+Alt+C` (o `Ctrl+Alt+X` si esa combinación también está ocupada). Puede que Windows pida cerrar sesión y volver a entrar para aplicar el cambio.
 
 ## Privacidad y documentación
