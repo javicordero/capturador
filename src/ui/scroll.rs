@@ -23,6 +23,7 @@ enum Command {
     Start(Crop),
     Live(Crop),
     Advance,
+    Edge(bool),
     Unavailable,
     Finish,
     Cancel,
@@ -44,33 +45,44 @@ const STEP: Duration = Duration::from_millis(160);
 struct Extension {
     live: bool,
     edge: Option<Instant>,
+    repeating: bool,
     wheel: f32,
 }
 
 impl Extension {
-    fn drag(&mut self, crop: Crop, now: Instant, send: &Sender<Command>) -> Option<Duration> {
-        if crop.width <= 0
-            || crop.height <= 0
-            || crop.top + crop.height < crop.frame.1 - crate::platform::capture::EDGE_SCROLL_ZONE
-        {
+    fn drag(
+        &mut self,
+        crop: Crop,
+        at_edge: bool,
+        now: Instant,
+        send: &Sender<Command>,
+    ) -> Option<Duration> {
+        if !at_edge || crop.width <= 0 || crop.height <= 0 {
             self.edge = None;
+            if self.repeating {
+                self.repeating = false;
+                let _ = send.send(Command::Edge(false));
+            }
+            return None;
+        }
+        if self.repeating {
             return None;
         }
         let next = *self.edge.get_or_insert(now + HOLD);
         if now < next {
             return Some(next - now);
         }
-        self.edge = Some(now + STEP);
-        self.advance(crop, send);
-        Some(STEP)
+        self.begin(crop, send);
+        self.repeating = true;
+        let _ = send.send(Command::Edge(true));
+        None
     }
 
-    fn advance(&mut self, crop: Crop, send: &Sender<Command>) {
+    fn begin(&mut self, crop: Crop, send: &Sender<Command>) {
         if !self.live {
             self.live = true;
             let _ = send.send(Command::Live(crop));
         }
-        let _ = send.send(Command::Advance);
     }
 
     fn turn(&mut self, e: rune::WheelEvent, crop: Crop, send: &Sender<Command>) {
@@ -89,7 +101,8 @@ impl Extension {
             .map(f32::abs)
             .unwrap_or_else(|| if e.precise { -e.dy / 40. } else { 1. });
         if self.wheel >= 1. {
-            self.advance(crop, send);
+            self.begin(crop, send);
+            let _ = send.send(Command::Advance);
         }
         self.wheel = self.wheel.fract();
     }
@@ -149,7 +162,23 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                 crop.width as f32 * scale + GAP * 2.,
                 crop.height as f32 * scale + GAP * 2.,
             )
-            .border(2., accent);
+            .border(2., accent)
+            .child(
+                el().key("live-inner")
+                    .absolute(2., 2.)
+                    .size(
+                        crop.width as f32 * scale + 2. * (GAP - 2.),
+                        crop.height as f32 * scale + 2. * (GAP - 2.),
+                    )
+                    .border(
+                        1.,
+                        if accent.luminance() > 0.179 {
+                            rune::Color::BLACK
+                        } else {
+                            rune::Color::WHITE
+                        },
+                    ),
+            );
         let selector = el()
             .key("preview")
             .size(fw * scale, fh * scale)
@@ -162,7 +191,11 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                     let _ = s.send.send(Command::Finish);
                     return;
                 }
-                if let Some(delay) = s.extension.drag(s.crop, Instant::now(), &s.send) {
+                // El área está fija; solo la posición actual gobierna el borde.
+                let at_edge = d.h > 0.
+                    && (d.h - d.y) * s.crop.frame.1 as f32
+                        <= d.h * crate::platform::capture::EDGE_SCROLL_ZONE as f32;
+                if let Some(delay) = s.extension.drag(s.crop, at_edge, Instant::now(), &s.send) {
                     tx.drag_repeat_after(delay);
                 }
             })
@@ -201,7 +234,9 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
             }
             if !live {
                 s.crop = next;
-                if let Some(delay) = s.extension.drag(next, Instant::now(), &s.send) {
+                let at_edge = next.top + next.height
+                    >= next.frame.1 - crate::platform::capture::EDGE_SCROLL_ZONE;
+                if let Some(delay) = s.extension.drag(next, at_edge, Instant::now(), &s.send) {
                     tx.drag_repeat_after(delay);
                 }
             }
@@ -415,8 +450,13 @@ fn period(idle: Duration, fast: bool) -> Duration {
     }
 }
 
-// El recuadro visible queda fuera del recorte, así que el flujo es limpio
-// desde el primer fotograma. Los impulsos solo existen mientras dura el arrastre.
+// La rueda solicita un impulso. El borde mantiene el ritmo en el trabajador
+// aunque Rune no reciba más eventos mientras el ratón está quieto.
+#[derive(Default)]
+struct Motion {
+    wheel: bool,
+    edge: bool,
+}
 fn extend(
     frames: &mut Frames,
     stitch: &mut ScrollCapture,
@@ -426,7 +466,8 @@ fn extend(
     const STALL_STEPS: u32 = 8;
     let started = Instant::now();
     let mut next = started;
-    let mut pending = false;
+    let mut pending = Motion::default();
+    frames.poll_for(Duration::ZERO, |_, _, _| Ok(()))?;
     let mut sent = false;
     let mut height = stitch.image.height();
     let mut stalled = 0;
@@ -445,7 +486,13 @@ fn extend(
             started.elapsed() < Duration::from_secs(180),
             "Scroll: timeout"
         );
-        if pending && Instant::now() >= next {
+        if (pending.edge || pending.wheel) && Instant::now() >= next {
+            // Un repintado intermedio de Chrome puede perder el solape.
+            // Seguir leyendo hasta recuperar contenido antes de avanzar.
+            if stitch.unmatched && next.elapsed() < Duration::from_millis(450) {
+                frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
+                continue;
+            }
             if sent {
                 if stitch.image.height() == height {
                     stalled += 1;
@@ -454,13 +501,23 @@ fn extend(
                 }
             }
             if stalled >= STALL_STEPS || stitch.unmatched {
+                #[cfg(debug_assertions)]
+                eprintln!(
+                    "scroll: detenido; sin avance={stalled}, sin solape={}, altura={}",
+                    stitch.unmatched,
+                    stitch.image.height()
+                );
                 // La página ya no avanza: esperar a que suelte sin más teclas.
                 return wait_release(rx);
             }
             height = stitch.image.height();
             scroll()?;
+            #[cfg(debug_assertions)]
+            if !sent {
+                eprintln!("scroll: inicio; borde={}", pending.edge);
+            }
             sent = true;
-            pending = false;
+            pending.wheel = false;
             next = Instant::now() + STEP;
         }
         frames.poll_for(Duration::from_millis(16), |w, h, b| stitch.fold(w, h, b))?;
@@ -471,17 +528,18 @@ fn wait_release(rx: &mpsc::Receiver<Command>) -> Result<bool> {
     let end = Instant::now() + Duration::from_secs(180);
     loop {
         match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-            Ok(Command::Advance) => continue,
+            Ok(Command::Advance | Command::Edge(_)) => continue,
             Ok(Command::Finish) => return Ok(true),
             _ => return Ok(false),
         }
     }
 }
 
-fn live_commands(rx: &mpsc::Receiver<Command>, pending: &mut bool) -> Option<bool> {
+fn live_commands(rx: &mpsc::Receiver<Command>, pending: &mut Motion) -> Option<bool> {
     loop {
         match rx.try_recv() {
-            Ok(Command::Advance) => *pending = true,
+            Ok(Command::Advance) => pending.wheel = true,
+            Ok(Command::Edge(active)) => pending.edge = active,
             Ok(Command::Finish) => return Some(true),
             Err(TryRecvError::Empty) => return None,
             _ => return Some(false),
@@ -646,8 +704,20 @@ fn overlay_session(
             .with_rgba(|_, _, bytes| stitch.fold(w, h, bytes))
             .context("Missing preview")??;
         drop(first);
-        if live && !extend(frames, &mut stitch, &rx, || remote.scroll_down())? {
-            return Ok(None);
+        if live {
+            // PipeWire puede conservar la selección teñida hasta que el
+            // compositor presente el nuevo marco. No coser esa imagen.
+            let (done, ready) = mpsc::channel();
+            overlay.after_presented(move |_, outcome, _| {
+                let _ = done.send(outcome.is_presented());
+            });
+            ensure!(
+                matches!(ready.recv_timeout(Duration::from_secs(2)), Ok(true)),
+                "No se pudo mostrar el recuadro / Could not present outline"
+            );
+            if !extend(frames, &mut stitch, &rx, || remote.scroll_down())? {
+                return Ok(None);
+            }
         }
         let result = stitch.image.finish();
         Ok(Some(Region {
@@ -767,6 +837,7 @@ mod tests {
         rt.wheel_event(wheel(-40.));
         rt.frame(0.02);
         assert!(rt.find("live-outline").is_some());
+        assert!(rt.find("live-inner").is_some());
         rt.wheel_event(wheel(-40.));
         rt.frame(0.02);
         assert!(matches!(rx.try_recv(), Ok(Command::Live(c)) if c.width>0 && c.height>0));
@@ -781,12 +852,12 @@ mod tests {
         assert_eq!(rt.state.crop.width, frozen.width);
         rt.pointer_up(x + 80., y + 60.);
         rt.frame(0.02);
-        let mut pending = false;
+        let mut pending = Motion::default();
         assert_eq!(live_commands(&rx, &mut pending), Some(true));
     }
 
     #[test]
-    fn bottom_edge_repeats_without_motion_and_release_discards_the_last_tick() {
+    fn bottom_edge_starts_once_and_stops_when_pointer_leaves_frozen_crop() {
         let (send, rx) = mpsc::channel();
         let s = OverlayState {
             preview: Some(Pixels::from_rgba(320, 200, vec![255; 320 * 200 * 4])),
@@ -803,15 +874,17 @@ mod tests {
         rt.pointer_move(260., 199.);
         rt.frame(0.01);
         assert!(rx.try_recv().is_err());
-        for delay in [HOLD, STEP] {
-            rt.update(move |s, _| s.extension.edge = Some(Instant::now()));
-            for _ in 0..(delay.as_millis() / 10 + 3) {
-                rt.frame(0.01);
-            }
+        rt.update(|s, _| s.extension.edge = Some(Instant::now()));
+        for _ in 0..36 {
+            rt.frame(0.01);
         }
         assert!(matches!(rx.try_recv(), Ok(Command::Live(_))));
-        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
-        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
+        assert!(matches!(rx.try_recv(), Ok(Command::Edge(true))));
+        assert!(rt.find("live-inner").is_some());
+        rt.pointer_move(260., 120.);
+        rt.frame(0.01);
+        assert!(matches!(rx.try_recv(), Ok(Command::Edge(false))));
+        assert!(rx.try_recv().is_err());
         rt.pointer_up(260., 199.);
         rt.frame(0.01);
         assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
@@ -833,22 +906,13 @@ mod tests {
         };
         let now = Instant::now();
         let (send, rx) = mpsc::channel();
-        assert_eq!(ext.drag(bottom, now, &send), Some(HOLD));
+        assert_eq!(ext.drag(bottom, true, now, &send), Some(HOLD));
         assert!(rx.try_recv().is_err());
-        ext.drag(bottom, now + HOLD, &send);
+        ext.drag(bottom, true, now + HOLD, &send);
         assert!(matches!(rx.try_recv(), Ok(Command::Live(_))));
-        assert!(matches!(rx.try_recv(), Ok(Command::Advance)));
-        assert_eq!(
-            ext.drag(
-                Crop {
-                    height: 80,
-                    ..bottom
-                },
-                now + HOLD + STEP,
-                &send
-            ),
-            None
-        );
+        assert!(matches!(rx.try_recv(), Ok(Command::Edge(true))));
+        assert_eq!(ext.drag(bottom, false, now + HOLD + STEP, &send), None);
+        assert!(matches!(rx.try_recv(), Ok(Command::Edge(false))));
         assert!(rx.try_recv().is_err());
     }
     #[test]
@@ -955,23 +1019,47 @@ mod tests {
         writer.write_all(&frame(0)).unwrap();
         frames.first(|| false).unwrap().unwrap();
         let (send, rx) = mpsc::channel();
-        send.send(Command::Advance).unwrap();
+        // Un solo evento del borde; el ratón permanece inmóvil.
+        send.send(Command::Edge(true)).unwrap();
+        let guard = send.clone();
+        let (stop, timeout) = mpsc::channel::<()>();
+        let watchdog = std::thread::spawn(move || {
+            if timeout.recv_timeout(Duration::from_secs(5)).is_err() {
+                let _ = guard.send(Command::Cancel);
+            }
+        });
         let mut ticks = 0;
+        let mut delayed = None;
+        let start = Instant::now();
         assert!(
             extend(&mut frames, &mut stitch, &rx, || {
                 ticks += 1;
-                writer.write_all(&frame(20 * ticks))?;
-                send.send(Command::Advance).unwrap();
-                if ticks == 2 {
+                if ticks == 1 {
+                    // Repintado ajeno al contenido al vencer el primer intervalo.
+                    writer.write_all(&frame(120))?;
+                    let mut paint = writer.try_clone()?;
+                    delayed = Some(std::thread::spawn(move || {
+                        std::thread::sleep(STEP + Duration::from_millis(75));
+                        paint.write_all(&frame(20)).unwrap();
+                    }));
+                } else {
+                    assert!(start.elapsed() >= STEP);
+                    writer.write_all(&frame(20 * ticks))?;
+                }
+                if ticks == 4 {
+                    send.send(Command::Advance).unwrap();
                     send.send(Command::Finish).unwrap();
                 }
                 Ok(())
             })
             .unwrap()
         );
-        assert_eq!(ticks, 2);
+        stop.send(()).unwrap();
+        watchdog.join().unwrap();
+        delayed.unwrap().join().unwrap();
+        assert_eq!(ticks, 4);
         let result = stitch.image.finish();
-        assert_eq!((result.width, result.height), (48, 120));
+        assert_eq!((result.width, result.height), (48, 160));
         for (i, p) in result.rgba.as_chunks::<4>().0.iter().enumerate() {
             assert_eq!(*p, [8 + (i / 48) as u8, 8 + (i % 48) as u8, 22, 255]);
         }
