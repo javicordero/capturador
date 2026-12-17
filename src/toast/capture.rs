@@ -7,16 +7,19 @@ use rune::{DragItem, DragOperation};
 use super::*;
 
 impl ToastStack {
-    /// Arrastre externo de la captura `id` como archivo real, solo copia.
+    /// Exporta la selección si se arrastra una de sus tarjetas; si no, solo `id`.
     ///
-    /// Devuelve `None` si la tarjeta no existe o su PNG ya no está en disco:
+    /// Devuelve `None` si la tarjeta no existe o falta algún PNG:
     /// el arrastre exige un archivo real, no materializa nada.
     pub fn drag_item(&self, id: u64) -> Option<DragItem> {
-        let path = self.path(id)?;
-        if !path.is_file() {
-            return None;
+        let source = self.cards.iter().find(|card| card.id == id)?;
+        let mut item = DragItem::new().operation(DragOperation::Copy);
+        for card in &self.cards {
+            if card.id == id || (source.selected && card.selected) {
+                item = item.file(card.path().filter(|path| path.is_file())?);
+            }
         }
-        Some(DragItem::new().operation(DragOperation::Copy).file(path))
+        Some(item)
     }
 
     /// Asegura un PNG abrible para `id`: la ruta de la tarjeta si sigue en
@@ -55,7 +58,7 @@ impl ToastStack {
 /// original ya no está: `%TEMP%\capturador-aviso\captura-<id>.png`.
 ///
 /// Es determinista para que `ui.rs` pueda comprobarla después de recibir
-/// [`Action::Open`] sin consultar el estado del aviso, y sobrevive a la tarjeta
+/// [`Command::Open`] sin consultar el estado del aviso, y sobrevive a la tarjeta
 /// (el visor puede tardar en leer el archivo).
 pub fn materialized_path(id: u64) -> PathBuf {
     std::env::temp_dir()
@@ -115,7 +118,10 @@ mod tests {
         runtime.frame(1.0 / 60.0);
         assert_eq!(
             *seen.lock().unwrap(),
-            vec![Action::Open(1)],
+            vec![Action {
+                command: Command::Open,
+                ids: vec![1]
+            }],
             "el doble clic emite Open con su id, una sola vez"
         );
     }

@@ -631,7 +631,7 @@ fn only_the_toast_window_is_transparent() {
         "el aviso admite la tarjeta más pequeña del presupuesto"
     );
     assert_eq!(toast::MAX_CARD_WIDTH_PT, 366.0);
-    assert_eq!(toast::MAX_CARD_HEIGHT_PT, 226.0);
+    assert_eq!(toast::MAX_CARD_HEIGHT_PT, 256.0);
 }
 /// FRAME-ROUND-01: el recorte nativo nunca puede ser menor que la tarjeta
 /// redondeada que dibuja la vista; si lo fuera, la región cortaría el borde
@@ -977,8 +977,8 @@ fn own_windows_measure_the_expected_client_at_175_percent() {
     );
     assert_eq!(
         platform::client_pixels(toast::MAX_CARD_WIDTH_PT, toast::MAX_CARD_HEIGHT_PT, 168),
-        (641, 396),
-        "366×226 pt a 175 %"
+        (641, 448),
+        "366×256 pt a 175 %"
     );
 }
 
@@ -1098,7 +1098,10 @@ fn toast_open_reports_failures_without_launching_a_viewer() {
 
 fn gallery_opens_only_on_request_and_closes_without_mutating_the_batch() {
     let gallery = App::new(gallery::spec()).windowless();
-    let mut state = State { gallery: Some(gallery.handle()), ..State::default() };
+    let mut state = State {
+        gallery: Some(gallery.handle()),
+        ..State::default()
+    };
     state.open_gallery();
     assert!(!state.gallery_open);
     state.batch.complete(test_item(7), true);
@@ -1155,11 +1158,9 @@ fn a_capture_shows_the_toast_instead_of_the_gallery() {
 
     let start = notices.find("fn apply_toast_action").expect("sin helper");
     let body = &notices[start..start + notices[start..].find("fn resolve_open_path").unwrap()];
-    // `Save` se retiró del aviso por no tener ningún emisor: la copia es
-    // la única acción que reutiliza un helper compartido del panel.
     assert!(
-        body.contains("publish_paths("),
-        "toast debe usar publish_paths("
+        body.contains("apply_gallery_action("),
+        "el aviso comparte las acciones de la galería"
     );
     assert!(
         !all_ui_sources()

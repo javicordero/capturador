@@ -17,7 +17,7 @@ from pathlib import Path
 from Xlib import X, display
 
 APP = "target/debug/capturador"
-HEIGHTS = [226, 460, 694, 928, 694, 460, 226]
+HEIGHTS = [256, 520, 784, 1048, 784, 520, 256]
 
 
 @contextmanager
@@ -57,7 +57,8 @@ def check_x11():
                         print("X11:", actual)
                         break
                     assert time.monotonic() < deadline, (expected, actual)
-                    time.sleep(0.03)
+                    # El primer ajuste puede durar un solo fotograma al crear la ventana.
+                    time.sleep(0.005)
         x.close()
 
 

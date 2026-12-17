@@ -13,8 +13,7 @@
 //! es escritorio, nunca un bloque de color compartido detrás de la pila. Cada
 //! tarjeta es independiente: la miniatura de la captura con su aspecto sobre un
 //! cuerpo de vidrio translúcido del tema (nunca una caja blanca opaca), con
-//! sombra suave, sin secciones, filas ni textos de la
-//! aplicación: la tarjeta no lleva controles. La ventana
+//! sombra suave y una barra de acciones propia. La ventana
 //! mide exactamente la pila (una tarjeta o N), así que no
 //! hay un recuadro grande con una captura diminuta dentro. No se abre una
 //! ventana por captura, así que añadir o retirar una tarjeta no parpadea ni
@@ -58,7 +57,7 @@
 //!
 //! # Interacción
 //!
-//! La tarjeta de una captura no lleva botones: un **doble clic** abre el PNG
+//! El clic derecho alterna la selección. Un **doble clic** abre el PNG
 //! con el visor del sistema y **arrastrarla** la exporta como archivo (solo si
 //! el PNG existe en disco). Ambas cosas usan la API de Rune sobre el elemento
 //! (`on_double_press_tx`, `drag_out`), no código propio de otra vista.
@@ -108,7 +107,7 @@ mod window;
 pub use capture::{materialized_path, open_capture_with, open_in_default_app};
 pub use clock::poll;
 pub use layout::anchor_position;
-pub use model::{Action, OnToastAction, OpenError};
+pub use model::{Action, Command, OnToastAction, OpenError};
 #[allow(unused_imports)]
 pub use view::{spec, view};
 #[allow(unused_imports)]
@@ -141,7 +140,10 @@ pub const CARD_PADDING_PT: f32 = 3.0;
 /// Ancho máximo de una tarjeta: miniatura máxima + su aire.
 pub const MAX_CARD_WIDTH_PT: f32 = THUMB_MAX_WIDTH_PT + CARD_PADDING_PT * 2.0;
 /// Alto máximo de una tarjeta.
-pub const MAX_CARD_HEIGHT_PT: f32 = THUMB_MAX_HEIGHT_PT + CARD_PADDING_PT * 2.0;
+pub const MAX_CARD_HEIGHT_PT: f32 = THUMB_MAX_HEIGHT_PT + CARD_PADDING_PT * 2.0 + BAR_HEIGHT;
+const BAR_HEIGHT: f32 = 30.0;
+const BUTTON_SIZE: f32 = 28.0;
+const BAR_MIN_WIDTH: f32 = BUTTON_SIZE * 7.0 + 8.0;
 /// Tamaño mínimo de ventana: la tarjeta más pequeña que el presupuesto admite.
 pub const MIN_WINDOW_SIZE_PT: (f32, f32) = (
     THUMB_MIN_PT + CARD_PADDING_PT * 2.0,
@@ -232,6 +234,7 @@ pub struct ToastStack {
     /// sesión del sistema, así que este indicador sustituye al hover para
     /// pausar la expiración hasta que se suelte.
     dragging: bool,
+    hovered: bool,
     /// Idioma de las etiquetas accesibles y ayudas de las tarjetas.
     language: Language,
 }

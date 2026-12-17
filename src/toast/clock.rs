@@ -134,7 +134,7 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
         s.last_poll_ms = Some(clock_ms);
     }
 
-    let inside = s.pointer_inside();
+    let inside = s.hovered || s.pointer_inside();
     let paused = inside || s.dragging;
     let cards_before = s.cards.len();
     // Rune puede dormir entre dos altas. Solo las tarjetas que ya estaban
@@ -337,7 +337,7 @@ mod tests {
         push(&mut s, 1, false);
         s.tick(4_400, false);
         assert_eq!(s.next_deadline(), Some(100));
-        s.act(Action::Copy(1));
+        s.act(Command::Copy, Some(1));
         assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
         assert!(!s.is_fading(1));
     }
@@ -349,7 +349,7 @@ mod tests {
         push(&mut s, 1, true);
         s.tick(4_400, false);
         assert_eq!(s.next_deadline(), Some(100));
-        s.act(Action::Copy(1));
+        s.act(Command::Copy, Some(1));
         assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
     }
 

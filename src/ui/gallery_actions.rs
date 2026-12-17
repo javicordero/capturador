@@ -101,6 +101,18 @@ impl State {
                 if removed == 0 {
                     return;
                 }
+                if let Some(toast) = &self.toast {
+                    toast.update_if(move |stack, _| {
+                        let mut changed = false;
+                        for id in ids {
+                            changed |= stack.dismiss(id);
+                        }
+                        if changed {
+                            stack.sync_window();
+                        }
+                        changed
+                    });
+                }
                 self.sync_hud();
                 // sync_gallery hides the window when the batch is empty; the
                 // PNG files are never deleted and the clipboard is untouched.

@@ -70,14 +70,95 @@ fn card_shadow(p: &crate::panel_theme::Palette) -> Color {
     }
 }
 
-/// Tarjeta de captura: la miniatura con su aspecto sobre vidrio. Sin textos
-/// ni filas de la aplicación: el aviso es un vistazo, no un panel, y la
-/// tarjeta no lleva controles visibles. El vidrio conserva brillo, sombra y
-/// esquinas, pero no dibuja contorno.
-///
-/// La tarjeta entera es el gesto: doble pulsación abre el PNG y arrastrarla lo
-/// exporta como archivo. La etiqueta accesible nombra el archivo (dato real) y
-/// las dos interacciones; la ayuda es el tooltip corto.
+fn toolbar(s: &ToastStack, p: &crate::panel_theme::Palette, target: Option<u64>) -> El {
+    use crate::{i18n::tr, icons};
+    let scope = target.map_or_else(|| "group".to_owned(), |id| id.to_string());
+    let mut bar = rune::row()
+        .key(format!("toast-bar-{scope}"))
+        .w_full()
+        .h(BAR_HEIGHT)
+        .center()
+        .radius(6.0)
+        .fill(message_fill(p));
+    if let Some(id) = target {
+        let checked = s.selected_ids().any(|selected| selected == id);
+        let mut mark = el()
+            .size(16.0, 16.0)
+            .radius(4.0)
+            .center()
+            .border(1.5, p.text_secondary);
+        if checked {
+            mark = mark
+                .fill(p.accent)
+                .border(1.5, p.accent)
+                .child(icon(&icons::CHECK, 14.0).color(p.on_accent));
+        }
+        let label = tr(s.language, "toast.select");
+        bar = bar.child(
+            el().key(format!("toast-select-{id}"))
+                .role("checkbox")
+                .checked(checked)
+                .label(label)
+                .help(label)
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .size(BUTTON_SIZE, BUTTON_SIZE)
+                .radius(5.0)
+                .hover_fill(p.surface_hover)
+                .center()
+                .on_press_tx(move |s: &mut ToastStack, _| s.toggle_selection(id))
+                .child(mark),
+        );
+    } else {
+        bar = bar.border(1.0, p.accent).child(
+            el().size(BUTTON_SIZE, BUTTON_SIZE)
+                .radius(5.0)
+                .fill(p.accent)
+                .center()
+                .child(text(s.selected_ids().count().to_string()).color(p.on_accent)),
+        );
+    }
+    bar = bar.child(el().grow(1.0));
+    for (command, glyph, key) in [
+        (Command::Save, &icons::SAVE, "action.save"),
+        (Command::Copy, &icons::COPY, "toast.copy"),
+        (
+            Command::CopyPaths,
+            &icons::FOLDER,
+            if target.is_some() {
+                "toast.path"
+            } else {
+                "action.copy_paths"
+            },
+        ),
+        (Command::Pin, &icons::PIN, "gallery.toolbar.pin"),
+        (Command::Open, &icons::WINDOW, "toast.open"),
+        (Command::Remove, &icons::TRASH, "toast.remove"),
+    ] {
+        let label = tr(s.language, key);
+        let ink = if command == Command::Remove {
+            p.danger
+        } else {
+            p.text
+        };
+        bar = bar.child(
+            el().key(format!("toast-{command:?}-{scope}"))
+                .role("button")
+                .label(label)
+                .help(label)
+                .focusable(true)
+                .cursor(Cursor::Pointer)
+                .size(BUTTON_SIZE, BUTTON_SIZE)
+                .radius(5.0)
+                .hover_fill(p.surface_hover)
+                .center()
+                .on_press_tx(move |s: &mut ToastStack, _| s.act(command, target))
+                .child(icon(glyph, 16.0).color(ink)),
+        );
+    }
+    bar
+}
+
 fn capture_card_view(
     s: &ToastStack,
     p: &crate::panel_theme::Palette,
@@ -117,7 +198,8 @@ fn capture_card_view(
         }
     }
 
-    el().key(format!("toast-card-{id}"))
+    col()
+        .key(format!("toast-card-{id}"))
         .size(card_width, card_height)
         .padding(CARD_PADDING_PT)
         .center()
@@ -129,21 +211,26 @@ fn capture_card_view(
         .role("group")
         .label(label)
         .help(help)
-        .cursor(Cursor::Pointer)
-        // Doble pulsación: Rune la resuelve con el intervalo del sistema y la
-        // misma tarjeta (4 pt), sin inventar un umbral propio. Antes de avisar
-        // se materializa el PNG si la ruta original ya no existe.
-        .on_double_press_tx(move |s: &mut ToastStack, _tx: &mut Tx| {
-            s.prepare_open(id);
-            s.act(Action::Open(id));
-        })
-        // Arrastre como archivo real (solo si el PNG existe): la sesión del
-        // sistema saca el puntero de la ventana, así que se marca en curso
-        // para pausar la expiración hasta `on_drag_end`.
-        .drag_out(move |s: &ToastStack| s.drag_item(id))
-        .on_drag_start(|s: &mut ToastStack, _tx: &mut Tx| s.dragging = true)
-        .on_drag_end(|s: &mut ToastStack, _outcome: DragOutcome, _tx: &mut Tx| s.dragging = false)
-        .child(thumb)
+        .on_secondary_press(move |s: &mut ToastStack, _, _| s.toggle_selection(id))
+        .child(toolbar(s, p, Some(id)))
+        .child(
+            thumb
+                .cursor(Cursor::Pointer)
+                // Doble pulsación: Rune la resuelve con el intervalo del sistema y la
+                // misma tarjeta (4 pt), sin inventar un umbral propio. Antes de avisar
+                // se materializa el PNG si la ruta original ya no existe.
+                .on_double_press_tx(move |s: &mut ToastStack, _tx: &mut Tx| {
+                    s.act(Command::Open, Some(id));
+                })
+                // Arrastre como archivo real (solo si el PNG existe): la sesión del
+                // sistema saca el puntero de la ventana, así que se marca en curso
+                // para pausar la expiración hasta `on_drag_end`.
+                .drag_out(move |s: &ToastStack| s.drag_item(id))
+                .on_drag_start(|s: &mut ToastStack, _tx: &mut Tx| s.dragging = true)
+                .on_drag_end(|s: &mut ToastStack, _outcome: DragOutcome, _tx: &mut Tx| {
+                    s.dragging = false
+                }),
+        )
 }
 
 /// Tarjeta de texto (sesión iniciada/finalizada…): sin miniatura, con el mismo
@@ -210,14 +297,15 @@ pub fn view(s: &ToastStack, cx: &mut Cx<ToastStack>) -> El {
     for (index, card) in s.cards.iter().enumerate() {
         list = list.child(card_view(s, &palette, card, index));
     }
-    col()
+    let mut root = col()
         .key("toast-root")
         .w_full()
         .h_full()
-        // Sin `.window_drag()`: el aviso es pasivo y se re-ancla abajo-derecha
-        // al mostrarse o cambiar de tamaño. Arrastrarlo lo dejaría donde se
-        // suelte, incluso fuera de pantalla.
-        .child(list)
+        .on_hover_change(|s: &mut ToastStack, inside, _| s.hovered = inside);
+    if s.group_height() > 0.0 {
+        root = root.gap(CARD_GAP_PT).child(toolbar(s, &palette, None));
+    }
+    root.child(list)
 }
 
 fn scene_demo(s: &mut ToastStack, count: u32, light: bool, session: bool) {
@@ -309,10 +397,60 @@ mod tests {
     use super::*;
     use crate::toast::test_support::*;
 
-    /// El aviso es solo un vistazo: una tarjeta por captura con su miniatura,
-    /// sin títulos, metadatos ni controles.
     #[test]
-    fn one_three_and_many_cards_render_the_preview_without_controls() {
+    fn right_click_groups_only_checked_cards_for_actions_and_drag() {
+        let (mut stack, seen) = recording_stack();
+        for id in 1..=3 {
+            push_sized(&mut stack, id, PORTRAIT, true);
+        }
+        let size = (
+            stack.window_width_pt(),
+            stack.window_height_pt() + BAR_HEIGHT + CARD_GAP_PT,
+        );
+        let mut rt = render(stack, size, true);
+        let toggle = |rt: &mut rune::Runtime<ToastStack>, id: u64| {
+            let (x, y) = rt.find(&format!("toast-thumb-{id}")).unwrap();
+            rt.pointer_move(x, y);
+            rt.secondary_down(x, y);
+            rt.secondary_up(x, y);
+            rt.frame(0.016);
+        };
+        toggle(&mut rt, 3);
+        assert_eq!(rt.state.selected_ids().collect::<Vec<_>>(), [3]);
+        assert!(rt.find("toast-bar-group").is_none());
+        toggle(&mut rt, 1);
+        assert!(rt.find("toast-bar-group").is_some());
+        assert_eq!(rt.state.drag_item(3).unwrap().paths(), &[png(1), png(3)]);
+        assert_eq!(rt.state.drag_item(2).unwrap().paths(), &[png(2)]);
+        for key in ["toast-Save-3", "toast-CopyPaths-group", "toast-select-1"] {
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.016);
+        }
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [
+                Action {
+                    command: Command::Save,
+                    ids: vec![3]
+                },
+                Action {
+                    command: Command::CopyPaths,
+                    ids: vec![1, 3]
+                },
+            ]
+        );
+        assert!(rt.find("toast-bar-group").is_none());
+        toggle(&mut rt, 3);
+        assert_eq!(rt.state.selected_ids().count(), 0);
+    }
+
+    /// El aviso es solo un vistazo: una tarjeta por captura con su miniatura,
+    /// su selector y sus acciones.
+    #[test]
+    fn one_three_and_many_cards_render_the_preview_with_controls() {
         for count in [1_usize, 3, MAX_VISIBLE + 2] {
             for dark in [true, false] {
                 let mut s = stack();
@@ -355,31 +493,19 @@ mod tests {
                         Some(crate::i18n::tr(Language::Es, "toast.capture.help")),
                         "ayuda de la tarjeta {id}"
                     );
-                    for extra in [
-                        format!("toast-title-{id}"),
-                        format!("toast-meta-{id}"),
-                        format!("toast-copy-{id}"),
-                        format!("toast-save-{id}"),
+                    for key in [
+                        "select",
+                        "Copy",
+                        "Save",
+                        "CopyPaths",
+                        "Open",
+                        "Pin",
+                        "Remove",
                     ] {
-                        assert!(
-                            runtime.find(&extra).is_none(),
-                            "control de más {extra} (n={count}, dark={dark})"
-                        );
+                        assert!(runtime.find(&format!("toast-{key}-{id}")).is_some());
                     }
                 }
-                let buttons: Vec<_> = runtime
-                    .elements()
-                    .into_iter()
-                    .filter(|element| element.role == "button")
-                    .collect();
-                assert!(
-                    buttons.is_empty(),
-                    "la tarjeta no lleva controles: {:?}",
-                    buttons
-                        .iter()
-                        .map(|button| button.key.clone())
-                        .collect::<Vec<_>>()
-                );
+                assert!(runtime.find("toast-bar-group").is_none());
             }
         }
     }
@@ -633,7 +759,7 @@ mod tests {
         let thumb = element(&runtime, "toast-thumb-1");
         for (name, card_side, thumb_side) in [
             ("ancho", card.rect[2], thumb.rect[2]),
-            ("alto", card.rect[3], thumb.rect[3]),
+            ("alto", card.rect[3] - BAR_HEIGHT, thumb.rect[3]),
         ] {
             let ring = (card_side - thumb_side) / 2.0;
             assert!(
@@ -713,7 +839,7 @@ mod tests {
                 thumb.rect
             );
             assert!(
-                (card.rect[3] - (thumb.rect[3] + CARD_PADDING_PT * 2.0)).abs() < 0.01,
+                (card.rect[3] - (thumb.rect[3] + BAR_HEIGHT + CARD_PADDING_PT * 2.0)).abs() < 0.01,
                 "alto de tarjeta = miniatura + aire: {:?} vs {:?}",
                 card.rect,
                 thumb.rect
@@ -783,7 +909,7 @@ mod tests {
             let runtime = render(s, size, true);
             for element in runtime.elements() {
                 assert!(
-                    element.role != "button",
+                    !message || element.role != "button",
                     "botón de descarte en la tarjeta (message={message})"
                 );
                 let key = element.key.as_deref();

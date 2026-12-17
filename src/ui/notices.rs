@@ -166,27 +166,39 @@ impl State {
     }
     /// A toast action: the toast only emits, so every side effect (clipboard,
     /// file dialog) runs here through the helpers the panel already uses.
-    pub(super) fn apply_toast_action(&mut self, action: toast::Action, _tx: &mut Tx) {
+    pub(super) fn apply_toast_action(&mut self, action: toast::Action, tx: &mut Tx) {
+        use toast::Command;
         if self.busy {
             return;
         }
-        match action {
-            toast::Action::Copy(id) => {
-                if let Some(path) = self.capture_path(id) {
-                    self.publish_paths(vec![path.clone()], path, crate::clipboard::sequence());
+        let toast::Action { command, ids } = action;
+        let shared = match command {
+            Command::Copy => gallery::Action::Copy(ids),
+            Command::CopyPaths => gallery::Action::CopyPaths(ids),
+            Command::Save => gallery::Action::Save(ids),
+            Command::Remove => gallery::Action::Remove(ids),
+            Command::Pin => {
+                for id in ids {
+                    if let Some(path) = self.capture_path(id) {
+                        self.pin_path(path);
+                    }
                 }
+                return;
             }
-            toast::Action::Open(id) => {
-                let Some(path) = self.resolve_open_path(id) else {
-                    self.message =
-                        crate::i18n::tr(self.preferences.language, "message.open_missing").into();
-                    return;
-                };
-                // Costura: en producción el visor real; las pruebas llaman a
-                // `open_capture` con un abridor falso y no lanzan nada.
-                self.open_capture(&path, toast::open_in_default_app);
+            Command::Open => {
+                for id in ids {
+                    if let Some(path) = self.resolve_open_path(id) {
+                        self.open_capture(&path, toast::open_in_default_app);
+                    } else {
+                        self.message =
+                            crate::i18n::tr(self.preferences.language, "message.open_missing")
+                                .into();
+                    }
+                }
+                return;
             }
-        }
+        };
+        self.apply_gallery_action(shared, tx);
     }
     /// PNG que abriría `Open(id)`: el del lote si sigue en disco o, si ya no
     /// está, el que el aviso materializó desde su miniatura en `%TEMP%`.

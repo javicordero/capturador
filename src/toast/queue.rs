@@ -92,6 +92,7 @@ impl ToastStack {
                 path: path.into(),
                 dimensions,
             },
+            selected: false,
             pending_poll: true,
             deadline_ms: self.now_ms.saturating_add(AUTO_DISMISS_MS),
             fade_started_ms: None,
@@ -124,6 +125,7 @@ impl ToastStack {
         self.cards.push(Card {
             id,
             content: CardContent::Message { text: text.into() },
+            selected: false,
             pending_poll: true,
             deadline_ms: self.now_ms.saturating_add(AUTO_DISMISS_MS),
             fade_started_ms: None,
@@ -168,10 +170,40 @@ impl ToastStack {
         }
     }
 
-    /// Emite `action` al callback tras reiniciar el plazo de su tarjeta.
-    pub fn act(&mut self, action: Action) {
-        self.restart_timer(action.id());
-        (self.on_action)(action);
+    /// Solo tarjetas visibles, en el orden de la pila.
+    pub(super) fn selected_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.cards
+            .iter()
+            .filter(|card| card.selected)
+            .map(|card| card.id)
+    }
+
+    pub(super) fn toggle_selection(&mut self, id: u64) {
+        let before = self.group_height();
+        if let Some(card) = self.cards.iter_mut().find(|c| c.id == id && c.is_capture()) {
+            card.selected = !card.selected;
+            self.restart_timer(id);
+            if before != self.group_height() {
+                self.sync_window();
+            }
+        }
+    }
+
+    pub(super) fn act(&mut self, command: Command, target: Option<u64>) {
+        let ids = match target {
+            Some(id) => vec![id],
+            None => self.selected_ids().collect(),
+        };
+        if ids.is_empty() {
+            return;
+        }
+        for &id in &ids {
+            self.restart_timer(id);
+            if command == Command::Open {
+                self.prepare_open(id);
+            }
+        }
+        (self.on_action)(Action { command, ids });
     }
 }
 

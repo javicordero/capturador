@@ -152,6 +152,7 @@ impl ToastStack {
             }
         }
         self.window_visible = false;
+        self.hovered = false;
         self.show_wanted = false;
         if !self.thumbs.is_empty() {
             self.thumbs.clear();
@@ -204,7 +205,10 @@ impl ToastStack {
         let scale = sanitized_scale(display.scale);
         let (_, (width, height)) = display.work_area();
         let budget = Self::budget_max_thumb(
-            (width as f32 / scale as f32, height as f32 / scale as f32),
+            (
+                width as f32 / scale as f32,
+                height as f32 / scale as f32 - self.group_height(),
+            ),
             self.cards.len(),
         );
         self.set_max_thumb_pt(budget);

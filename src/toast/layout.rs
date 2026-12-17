@@ -27,7 +27,7 @@ impl ToastStack {
             - BOTTOM_MARGIN_PT
             - TOP_SAFE_PT
             - (count - 1.0) * CARD_GAP_PT
-            - count * CARD_PADDING_PT * 2.0;
+            - count * (CARD_PADDING_PT * 2.0 + BAR_HEIGHT);
         let max_h = (usable_h / count).clamp(THUMB_MIN_PT, THUMB_MAX_HEIGHT_PT);
         (max_w, max_h)
     }
@@ -40,8 +40,8 @@ impl ToastStack {
             Some(dimensions) => {
                 let (width, height) = Self::thumb_size_pt(dimensions, self.max_thumb_pt);
                 (
-                    width + CARD_PADDING_PT * 2.0,
-                    height + CARD_PADDING_PT * 2.0,
+                    width.max(BAR_MIN_WIDTH) + CARD_PADDING_PT * 2.0,
+                    height + CARD_PADDING_PT * 2.0 + BAR_HEIGHT,
                 )
             }
             None => (MESSAGE_CARD_WIDTH_PT, MESSAGE_CARD_HEIGHT_PT),
@@ -57,7 +57,15 @@ impl ToastStack {
             .fold(MIN_WINDOW_SIZE_PT.0, f32::max)
     }
 
-    /// Alto de la ventana: la pila completa, tarjetas y huecos.
+    /// Espacio de la barra común y su separación de la primera tarjeta.
+    pub(super) fn group_height(&self) -> f32 {
+        if self.selected_ids().nth(1).is_some() {
+            BAR_HEIGHT + CARD_GAP_PT
+        } else {
+            0.0
+        }
+    }
+
     pub fn window_height_pt(&self) -> f32 {
         let count = self.cards.len().min(MAX_VISIBLE);
         if count == 0 {
@@ -67,7 +75,7 @@ impl ToastStack {
             .filter_map(|index| self.card_size_pt(index))
             .map(|(_, height)| height)
             .sum();
-        cards + count.saturating_sub(1) as f32 * CARD_GAP_PT
+        self.group_height() + cards + count.saturating_sub(1) as f32 * CARD_GAP_PT
     }
 
     /// Rectángulo puro de la tarjeta `index` en coordenadas de la ventana, en
@@ -78,7 +86,7 @@ impl ToastStack {
             return None;
         }
         let (width, height) = self.card_size_pt(index)?;
-        let mut y = 0.0;
+        let mut y = self.group_height();
         for previous in 0..index {
             let (_, previous_height) = self.card_size_pt(previous)?;
             y += previous_height + CARD_GAP_PT;
@@ -235,7 +243,7 @@ mod tests {
         );
         let (card_w, card_h) = s.card_size_pt(0).unwrap();
         assert!((card_w - (thumb_w + CARD_PADDING_PT * 2.0)).abs() < 0.01);
-        assert!((card_h - (thumb_h + CARD_PADDING_PT * 2.0)).abs() < 0.01);
+        assert!((card_h - (thumb_h + CARD_PADDING_PT * 2.0 + BAR_HEIGHT)).abs() < 0.01);
         assert!(
             (s.window_width_pt() - card_w).abs() < 0.01,
             "sin hueco horizontal desperdiciado"
@@ -390,20 +398,20 @@ mod tests {
     }
 
     /// WIN-01: el cliente es exactamente la pila: una captura 640×400 mide
-    /// 358×226 (miniatura 352×220 + 6 de aire) y tres 358×694.
+    /// 358×256 (miniatura 352×220 + barra y aire) y tres 358×784.
     #[test]
-    fn one_card_is_358_by_226_and_three_cards_are_358_by_694() {
+    fn one_card_is_358_by_256_and_three_cards_are_358_by_784() {
         let near = |a: f32, b: f32| (a - b).abs() < 0.01;
         let mut one = stack();
         push_sized(&mut one, 1, LANDSCAPE, true);
         let (width, height) = one.card_size_pt(0).unwrap();
         assert!(
-            near(width, 358.0) && near(height, 226.0),
+            near(width, 358.0) && near(height, 256.0),
             "{width}×{height}"
         );
         let (x, y, w, h) = one.card_rect(0).unwrap();
         assert!(near(x, 0.0) && near(y, 0.0) && near(w, width) && near(h, height));
-        assert!(near(one.window_height_pt(), 226.0));
+        assert!(near(one.window_height_pt(), 256.0));
 
         let mut three = stack();
         for id in 1..=3 {
@@ -411,10 +419,10 @@ mod tests {
         }
         assert!(near(
             three.window_height_pt(),
-            226.0 * 3.0 + CARD_GAP_PT * 2.0
+            256.0 * 3.0 + CARD_GAP_PT * 2.0
         ));
-        assert!(near(three.card_rect(1).unwrap().1, 234.0));
-        assert!(near(three.card_rect(2).unwrap().1, 468.0));
+        assert!(near(three.card_rect(1).unwrap().1, 264.0));
+        assert!(near(three.card_rect(2).unwrap().1, 528.0));
     }
 
     /// Cliente == superficie: la raíz llena el viewport exacto, sin relleno
@@ -473,7 +481,7 @@ mod tests {
         assert_eq!(RIGHT_MARGIN_PT, 16.0);
         assert_eq!(BOTTOM_MARGIN_PT, 16.0);
         assert_eq!(MAX_CARD_WIDTH_PT, 366.0);
-        assert_eq!(MAX_CARD_HEIGHT_PT, 226.0);
+        assert_eq!(MAX_CARD_HEIGHT_PT, 256.0);
         assert!(MIN_WINDOW_SIZE_PT.0 < MAX_CARD_WIDTH_PT);
         assert!(MIN_WINDOW_SIZE_PT.1 < MAX_CARD_HEIGHT_PT);
     }

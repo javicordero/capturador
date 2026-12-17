@@ -943,13 +943,38 @@ pub const LABELS: &[Label] = &[
     },
     Label {
         key: "toast.capture.help",
-        es: "Doble clic abre · Arrastrar exporta el PNG",
-        en: "Double-click opens · Drag exports the PNG",
+        es: "Clic derecho para seleccionar · Doble clic para abrir · Arrastra para exportar",
+        en: "Right-click to select · Double-click to open · Drag to export",
     },
     Label {
         key: "toast.capture.label",
         es: "Captura {name}: doble clic para abrir, arrastrar para exportar",
         en: "Capture {name}: double-click to open, drag to export",
+    },
+    Label {
+        key: "toast.copy",
+        es: "Copiar",
+        en: "Copy",
+    },
+    Label {
+        key: "toast.open",
+        es: "Abrir",
+        en: "Open",
+    },
+    Label {
+        key: "toast.path",
+        es: "Copiar ruta",
+        en: "Copy path",
+    },
+    Label {
+        key: "toast.remove",
+        es: "Quitar del lote",
+        en: "Remove from batch",
+    },
+    Label {
+        key: "toast.select",
+        es: "Seleccionar captura",
+        en: "Select capture",
     },
     Label {
         key: "toast.session_finished",
@@ -1232,11 +1257,11 @@ mod tests {
         // Aviso: la miniatura es interactiva (abrir/arrastrar) en ambos idiomas.
         assert_eq!(
             tr(Language::Es, "toast.capture.help"),
-            "Doble clic abre · Arrastrar exporta el PNG"
+            "Clic derecho para seleccionar · Doble clic para abrir · Arrastra para exportar"
         );
         assert_eq!(
             tr(Language::En, "toast.capture.help"),
-            "Double-click opens · Drag exports the PNG"
+            "Right-click to select · Double-click to open · Drag to export"
         );
         assert_eq!(
             trf(

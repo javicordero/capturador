@@ -13,21 +13,19 @@ use super::*;
 /// `ui.rs` (su dueño) aplica la acción. El módulo no ejecuta nada: solo
 /// entrega al callback lo que reciba de `act`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
-    /// Copiar imagen + archivo de la captura `id`.
-    Copy(u64),
-    /// Abrir la captura `id` con el visor por defecto. El aviso ya materializó
-    /// su PNG en `%TEMP%` si la ruta original había desaparecido.
-    Open(u64),
+pub enum Command {
+    Save,
+    Copy,
+    CopyPaths,
+    Pin,
+    Open,
+    Remove,
 }
 
-impl Action {
-    /// Identificador de la captura a la que se refiere.
-    pub fn id(self) -> u64 {
-        match self {
-            Self::Copy(id) | Self::Open(id) => id,
-        }
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Action {
+    pub command: Command,
+    pub ids: Vec<u64>,
 }
 
 /// Por qué no se pudo abrir una captura desde el aviso.
@@ -66,6 +64,7 @@ pub(super) enum CardContent {
 pub(super) struct Card {
     pub(super) id: u64,
     pub(super) content: CardContent,
+    pub(super) selected: bool,
     /// Plazo absoluto del reloj simulado para empezar el desvanecido. Toda
     /// tarjeta tiene uno: en sesión también caduca.
     pub(super) deadline_ms: u64,
@@ -131,6 +130,7 @@ impl ToastStack {
             show_wanted: false,
             message_seq: 0,
             dragging: false,
+            hovered: false,
             language: Language::default(),
         }
     }
