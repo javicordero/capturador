@@ -7,9 +7,53 @@ use ashpd::desktop::{
     screencast::{CursorMode, Screencast, SourceType},
 };
 use std::{
+    io::Write as _,
     os::fd::{AsRawFd, OwnedFd},
+    path::{Path, PathBuf},
     time::Duration,
 };
+
+const TOKEN_FILE: &str = "portal-restore-token";
+
+fn token_path() -> Option<PathBuf> {
+    let mut path = crate::preferences::default_path().ok()?;
+    path.set_file_name(TOKEN_FILE);
+    Some(path)
+}
+
+fn load_token(path: &Path) -> Option<String> {
+    let token = std::fs::read_to_string(path).ok()?;
+    let token = token.trim();
+    (!token.is_empty()).then(|| token.to_owned())
+}
+
+fn store_token(path: &Path, token: Option<&str>) -> std::io::Result<()> {
+    let Some(token) = token.map(str::trim).filter(|token| !token.is_empty()) else {
+        return match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        };
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension("tmp");
+    let mut file = {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        options.open(&temporary)?
+    };
+    file.write_all(token.as_bytes())?;
+    file.write_all(b"\n")?;
+    file.sync_all()?;
+    std::fs::rename(&temporary, path)
+}
 
 // RAII también si falla Start, se cancela el permiso o expira la espera.
 struct PortalSession(ashpd::desktop::Session<'static, RemoteDesktop<'static>>);
@@ -44,6 +88,9 @@ impl PointerInjector {
     }
 
     async fn create() -> Result<Option<Self>> {
+        let token_path = token_path();
+        let stored_token = token_path.as_deref().and_then(load_token);
+        let restore_token = stored_token.as_deref();
         // Solo se vuelve al selector normal antes de presentar el diálogo.
         let setup = async {
             let proxy = RemoteDesktop::new().await?;
@@ -69,8 +116,8 @@ impl PointerInjector {
                 .select_devices(
                     &session.0,
                     DeviceType::Pointer.into(),
-                    None,
-                    PersistMode::DoNot,
+                    restore_token,
+                    PersistMode::ExplicitlyRevoked,
                 )
                 .await?
                 .response()?;
@@ -90,7 +137,32 @@ impl PointerInjector {
         let Ok((proxy, cast, session)) = setup else {
             return Ok(None);
         };
-        let selected = proxy.start(&session.0, None).await?.response()?;
+        let selected = match proxy.start(&session.0, None).await {
+            Ok(request) => match request.response() {
+                Ok(selected) => selected,
+                Err(error) => {
+                    if stored_token.is_some()
+                        && let Some(path) = token_path.as_deref()
+                    {
+                        let _ = store_token(path, None);
+                    }
+                    return Err(error.into());
+                }
+            },
+            Err(error) => {
+                if stored_token.is_some()
+                    && let Some(path) = token_path.as_deref()
+                {
+                    let _ = store_token(path, None);
+                }
+                return Err(error.into());
+            }
+        };
+        if let Some(path) = token_path.as_deref()
+            && let Err(error) = store_token(path, selected.restore_token())
+        {
+            eprintln!("capturador: no se pudo guardar el token del portal: {error}");
+        }
         let stream = selected
             .streams()
             .and_then(|s| s.first())
@@ -159,5 +231,34 @@ impl PointerInjector {
             1,
         ))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    #[test]
+    fn restore_token_is_private_and_removed_when_absent() {
+        let path = std::env::temp_dir().join(format!(
+            "capturador-portal-token-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        store_token(&path, Some("  token-uno \n")).unwrap();
+        assert_eq!(load_token(&path).as_deref(), Some("token-uno"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        store_token(&path, None).unwrap();
+        assert!(!path.exists());
+        store_token(&path, None).unwrap();
+        assert_eq!(load_token(&path), None);
     }
 }
