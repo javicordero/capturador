@@ -1199,7 +1199,7 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
         toolbar_action(
             &palette,
             "pin-copy-path",
-            &icons::FOLDER,
+            &icons::COPY_PATH,
             i18n::tr(lang, "toast.path"),
             false,
             false,

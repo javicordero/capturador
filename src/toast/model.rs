@@ -61,6 +61,18 @@ pub(super) enum CardContent {
     Message { text: String },
 }
 
+/// Acuse visual breve tras copiar desde la barra del aviso.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CopyFeedback {
+    pub(super) command: Command,
+    /// `Some(id)` para la barra de una tarjeta; `None` para la barra común.
+    pub(super) target: Option<u64>,
+    /// Capturas incluidas en la acción, para el texto de la confirmación.
+    pub(super) count: usize,
+    /// Tiempo restante en milisegundos; se descuenta también bajo el puntero.
+    pub(super) remaining_ms: u64,
+}
+
 pub(super) struct Card {
     pub(super) id: u64,
     pub(super) content: CardContent,
@@ -131,8 +143,25 @@ impl ToastStack {
             message_seq: 0,
             dragging: false,
             hovered: false,
+            hovered_card: None,
+            copy_feedback: None,
             language: Language::default(),
         }
+    }
+
+    /// Marca que el puntero entra o sale de la tarjeta `id`.
+    pub(super) fn set_card_hovered(&mut self, id: u64, inside: bool) {
+        if inside {
+            self.hovered_card = Some(id);
+        } else if self.hovered_card == Some(id) {
+            self.hovered_card = None;
+        }
+    }
+
+    /// `true` si el puntero está sobre la tarjeta visible `id`; solo entonces
+    /// se pinta su barra de acciones.
+    pub(super) fn card_hovered(&self, id: u64) -> bool {
+        self.hovered_card == Some(id) && self.contains(id)
     }
 
     /// Tema explícito del aviso.

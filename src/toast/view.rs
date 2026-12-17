@@ -75,7 +75,6 @@ fn toolbar(s: &ToastStack, p: &crate::panel_theme::Palette, target: Option<u64>)
     let scope = target.map_or_else(|| "group".to_owned(), |id| id.to_string());
     let mut bar = rune::row()
         .key(format!("toast-bar-{scope}"))
-        .w_full()
         .h(BAR_HEIGHT)
         .center()
         .radius(6.0)
@@ -135,26 +134,34 @@ fn toolbar(s: &ToastStack, p: &crate::panel_theme::Palette, target: Option<u64>)
         (Command::Open, &icons::WINDOW, "toast.open"),
         (Command::Remove, &icons::TRASH, "toast.remove"),
     ] {
-        let label = tr(s.language, key);
-        let ink = if command == Command::Remove {
+        let confirmation = s.confirmation_key(command, target);
+        let confirming = confirmation.is_some();
+        let label = tr(s.language, confirmation.unwrap_or(key));
+        let shown_glyph = if confirming { &icons::CHECK } else { glyph };
+        let ink = if confirming {
+            p.success
+        } else if command == Command::Remove {
             p.danger
         } else {
             p.text
         };
-        bar = bar.child(
-            el().key(format!("toast-{command:?}-{scope}"))
-                .role("button")
-                .label(label)
-                .help(label)
-                .focusable(true)
-                .cursor(Cursor::Pointer)
-                .size(BUTTON_SIZE, BUTTON_SIZE)
-                .radius(5.0)
-                .hover_fill(p.surface_hover)
-                .center()
-                .on_press_tx(move |s: &mut ToastStack, _| s.act(command, target))
-                .child(icon(glyph, 16.0).color(ink)),
-        );
+        let mut button = el()
+            .key(format!("toast-{command:?}-{scope}"))
+            .role("button")
+            .label(label)
+            .help(label)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .size(BUTTON_SIZE, BUTTON_SIZE)
+            .radius(5.0)
+            .hover_fill(p.surface_hover)
+            .center()
+            .on_press_tx(move |s: &mut ToastStack, _| s.act(command, target))
+            .child(icon(shown_glyph, 16.0).color(ink));
+        if confirming {
+            button = button.fill(crate::panel_theme::alpha(p.success, 48));
+        }
+        bar = bar.child(button);
     }
     bar
 }
@@ -198,7 +205,7 @@ fn capture_card_view(
         }
     }
 
-    col()
+    let mut card = col()
         .key(format!("toast-card-{id}"))
         .size(card_width, card_height)
         .padding(CARD_PADDING_PT)
@@ -212,7 +219,15 @@ fn capture_card_view(
         .label(label)
         .help(help)
         .on_secondary_press(move |s: &mut ToastStack, _, _| s.toggle_selection(id))
-        .child(toolbar(s, p, Some(id)))
+        // Mostrar solo al mover el puntero sobre la tarjeta: si el aviso aparece
+        // bajo un puntero quieto (por ejemplo al soltar una selección en la
+        // esquina inferior derecha), la barra no debe salir por sí sola.
+        .on_hover_change(move |s: &mut ToastStack, inside, _| {
+            if !inside {
+                s.set_card_hovered(id, false);
+            }
+        })
+        .on_pointer_move(move |s: &mut ToastStack, _| s.set_card_hovered(id, true))
         .child(
             thumb
                 .cursor(Cursor::Pointer)
@@ -230,7 +245,18 @@ fn capture_card_view(
                 .on_drag_end(|s: &mut ToastStack, _outcome: DragOutcome, _tx: &mut Tx| {
                     s.dragging = false
                 }),
-        )
+        );
+    if s.card_hovered(id) {
+        // Superpuesta dentro de la tarjeta: el tamaño de la tarjeta no cambia
+        // y la barra no empuja la miniatura.
+        let bar_width = (card_width - CARD_PADDING_PT * 2.0).max(0.0);
+        card = card.child(
+            toolbar(s, p, Some(id))
+                .absolute(CARD_PADDING_PT, CARD_PADDING_PT)
+                .w(bar_width),
+        );
+    }
+    card
 }
 
 /// Tarjeta de texto (sesión iniciada/finalizada…): sin miniatura, con el mismo
@@ -303,7 +329,9 @@ pub fn view(s: &ToastStack, cx: &mut Cx<ToastStack>) -> El {
         .h_full()
         .on_hover_change(|s: &mut ToastStack, inside, _| s.hovered = inside);
     if s.group_height() > 0.0 {
-        root = root.gap(CARD_GAP_PT).child(toolbar(s, &palette, None));
+        root = root
+            .gap(CARD_GAP_PT)
+            .child(toolbar(s, &palette, None).w_full());
     }
     root.child(list)
 }
@@ -422,13 +450,25 @@ mod tests {
         assert!(rt.find("toast-bar-group").is_some());
         assert_eq!(rt.state.drag_item(3).unwrap().paths(), &[png(1), png(3)]);
         assert_eq!(rt.state.drag_item(2).unwrap().paths(), &[png(2)]);
-        for key in ["toast-Save-3", "toast-CopyPaths-group", "toast-select-1"] {
+        let click = |rt: &mut rune::Runtime<ToastStack>, key: &str| {
             let (x, y) = rt.find(key).unwrap();
             rt.pointer_move(x, y);
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             rt.frame(0.016);
-        }
+        };
+        // La barra de cada tarjeta solo existe mientras el puntero está encima.
+        let (x, y) = rt.find("toast-thumb-3").unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(0.016);
+        assert!(rt.find("toast-Save-3").is_some());
+        click(&mut rt, "toast-Save-3");
+        click(&mut rt, "toast-CopyPaths-group");
+        let (x, y) = rt.find("toast-thumb-1").unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(0.016);
+        assert!(rt.find("toast-select-1").is_some());
+        click(&mut rt, "toast-select-1");
         assert_eq!(
             *seen.lock().unwrap(),
             [
@@ -447,10 +487,57 @@ mod tests {
         assert_eq!(rt.state.selected_ids().count(), 0);
     }
 
-    /// El aviso es solo un vistazo: una tarjeta por captura con su miniatura,
-    /// su selector y sus acciones.
+    /// Al copiar, el botón cambia a una marca de verificación y su etiqueta
+    /// confirma la acción; al cabo de `COPY_FEEDBACK_MS` vuelve a su icono.
     #[test]
-    fn one_three_and_many_cards_render_the_preview_with_controls() {
+    fn copy_buttons_show_a_check_confirmation_for_a_moment() {
+        let (mut stack, seen) = recording_stack();
+        push_sized(&mut stack, 1, LANDSCAPE, true);
+        let size = (stack.window_width_pt(), stack.window_height_pt());
+        let mut rt = render(stack, size, true);
+        let (x, y) = rt.find("toast-thumb-1").unwrap();
+        rt.pointer_move(x, y);
+        rt.frame(0.016);
+        let click = |rt: &mut rune::Runtime<ToastStack>, key: &str| {
+            let (x, y) = rt.find(key).unwrap();
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.016);
+        };
+        click(&mut rt, "toast-Copy-1");
+        assert_eq!(
+            element(&rt, "toast-Copy-1").label.as_deref(),
+            Some("Copiado")
+        );
+        assert!(element(&rt, "toast-Copy-1").fill.a > 0.0);
+
+        click(&mut rt, "toast-CopyPaths-1");
+        assert_eq!(
+            element(&rt, "toast-CopyPaths-1").label.as_deref(),
+            Some("Ruta copiada")
+        );
+        assert_eq!(
+            element(&rt, "toast-Copy-1").label.as_deref(),
+            Some("Copiar")
+        );
+        assert_eq!(seen.lock().unwrap().len(), 2);
+
+        rt.update(|s, _| {
+            s.tick(COPY_FEEDBACK_MS, true);
+        });
+        rt.frame(0.016);
+        assert_eq!(
+            element(&rt, "toast-CopyPaths-1").label.as_deref(),
+            Some("Copiar ruta")
+        );
+    }
+
+    /// El aviso es solo un vistazo: una tarjeta por captura con su miniatura
+    /// y su selector/acciones, que solo se muestran al pasar el puntero por
+    /// encima y se superponen a la captura sin cambiar el tamaño de la tarjeta.
+    #[test]
+    fn one_three_and_many_cards_render_the_preview_with_hover_controls() {
         for count in [1_usize, 3, MAX_VISIBLE + 2] {
             for dark in [true, false] {
                 let mut s = stack();
@@ -466,10 +553,10 @@ mod tests {
                 let ids = s.ids();
                 assert_eq!(ids.len(), shown);
                 let size = (s.window_width_pt(), s.window_height_pt());
-                let runtime = render(s, size, dark);
+                let mut runtime = render(s, size, dark);
                 assert!(runtime.find("toast-root").is_some());
                 assert!(runtime.find("toast-scroll").is_some());
-                for id in ids {
+                for id in &ids {
                     assert!(
                         runtime.find(&format!("toast-card-{id}")).is_some(),
                         "falta la tarjeta {id} (n={count}, dark={dark})"
@@ -493,6 +580,10 @@ mod tests {
                         Some(crate::i18n::tr(Language::Es, "toast.capture.help")),
                         "ayuda de la tarjeta {id}"
                     );
+                    assert!(
+                        runtime.find(&format!("toast-bar-{id}")).is_none(),
+                        "sin hover no hay barra en la tarjeta {id} (n={count}, dark={dark})"
+                    );
                     for key in [
                         "select",
                         "Copy",
@@ -502,12 +593,97 @@ mod tests {
                         "Pin",
                         "Remove",
                     ] {
-                        assert!(runtime.find(&format!("toast-{key}-{id}")).is_some());
+                        assert!(
+                            runtime.find(&format!("toast-{key}-{id}")).is_none(),
+                            "sin hover no hay {key} en la tarjeta {id}"
+                        );
                     }
                 }
                 assert!(runtime.find("toast-bar-group").is_none());
+                // Al pasar el puntero por cada tarjeta aparece solo su barra,
+                // superpuesta a la captura y sin cambiar el tamaño del recuadro.
+                for id in &ids {
+                    let before = element(&runtime, &format!("toast-card-{id}")).rect;
+                    let (x, y) = runtime.find(&format!("toast-thumb-{id}")).unwrap();
+                    runtime.pointer_move(x, y);
+                    runtime.frame(0.016);
+                    let after = element(&runtime, &format!("toast-card-{id}")).rect;
+                    for (a, b) in before.iter().zip(after.iter()) {
+                        assert!(
+                            (a - b).abs() < 0.01,
+                            "la tarjeta {id} cambió de tamaño al hacer hover: {before:?} → {after:?}"
+                        );
+                    }
+                    let thumb = element(&runtime, &format!("toast-thumb-{id}")).rect;
+                    let bar = element(&runtime, &format!("toast-bar-{id}")).rect;
+                    assert!(
+                        bar[0] >= thumb[0] - 0.01
+                            && bar[0] + bar[2] <= thumb[0] + thumb[2] + 0.01
+                            && bar[1] >= thumb[1] - 0.01
+                            && bar[1] + bar[3] <= thumb[1] + thumb[3] + 0.01,
+                        "la barra {id} debe superponerse dentro de la captura: bar={bar:?} thumb={thumb:?}"
+                    );
+                    for key in [
+                        "select",
+                        "Copy",
+                        "Save",
+                        "CopyPaths",
+                        "Open",
+                        "Pin",
+                        "Remove",
+                    ] {
+                        assert!(
+                            runtime.find(&format!("toast-{key}-{id}")).is_some(),
+                            "falta {key} en la tarjeta {id} tras hover"
+                        );
+                    }
+                    for other in ids.iter().filter(|other| *other != id) {
+                        assert!(
+                            runtime.find(&format!("toast-bar-{other}")).is_none(),
+                            "solo la tarjeta {id} bajo el puntero muestra barra, no {other}"
+                        );
+                    }
+                }
+                runtime.pointer_leave();
+                runtime.frame(0.016);
+                for id in &ids {
+                    assert!(
+                        runtime.find(&format!("toast-bar-{id}")).is_none(),
+                        "al salir el puntero desaparece la barra de {id}"
+                    );
+                }
             }
         }
+    }
+
+    /// Si el aviso aparece bajo un puntero quieto, la barra permanece oculta:
+    /// solo un movimiento real del puntero sobre la tarjeta la muestra.
+    #[test]
+    fn a_card_mounted_under_a_still_pointer_keeps_its_bar_hidden_until_the_pointer_moves() {
+        let mut with_card = stack();
+        push(&mut with_card, 1, true);
+        let size = (with_card.window_width_pt(), with_card.window_height_pt());
+        let mut rt = render(stack(), size, true);
+        rt.pointer_move(100.0, 100.0);
+        rt.frame(0.016);
+        rt.update(|s, _| {
+            push(s, 1, true);
+        });
+        for _ in 0..5 {
+            rt.frame(0.016);
+        }
+        assert!(rt.find("toast-card-1").is_some());
+        assert!(
+            rt.find("toast-bar-1").is_none(),
+            "la barra no debe aparecer solo porque la tarjeta nazca bajo el puntero"
+        );
+        assert!(rt.find("toast-Save-1").is_none());
+        rt.pointer_move(101.0, 100.0);
+        rt.frame(0.016);
+        assert!(
+            rt.find("toast-bar-1").is_some(),
+            "al mover el puntero sobre la tarjeta aparece la barra"
+        );
     }
 
     /// La tarjeta de texto se dibuja como texto legible, sin miniatura, con el
@@ -759,7 +935,7 @@ mod tests {
         let thumb = element(&runtime, "toast-thumb-1");
         for (name, card_side, thumb_side) in [
             ("ancho", card.rect[2], thumb.rect[2]),
-            ("alto", card.rect[3] - BAR_HEIGHT, thumb.rect[3]),
+            ("alto", card.rect[3], thumb.rect[3]),
         ] {
             let ring = (card_side - thumb_side) / 2.0;
             assert!(
@@ -839,7 +1015,7 @@ mod tests {
                 thumb.rect
             );
             assert!(
-                (card.rect[3] - (thumb.rect[3] + BAR_HEIGHT + CARD_PADDING_PT * 2.0)).abs() < 0.01,
+                (card.rect[3] - (thumb.rect[3] + CARD_PADDING_PT * 2.0)).abs() < 0.01,
                 "alto de tarjeta = miniatura + aire: {:?} vs {:?}",
                 card.rect,
                 thumb.rect

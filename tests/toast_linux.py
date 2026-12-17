@@ -17,7 +17,7 @@ from pathlib import Path
 from Xlib import X, display
 
 APP = "target/debug/capturador"
-HEIGHTS = [256, 520, 784, 1048, 784, 520, 256]
+HEIGHTS = [226, 460, 694, 928, 694, 460, 226]
 
 
 @contextmanager

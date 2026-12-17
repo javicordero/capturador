@@ -5,7 +5,7 @@ use std::{
     time::SystemTime,
 };
 
-use crate::toast::model::CardContent;
+use crate::toast::model::{CardContent, CopyFeedback};
 
 use super::*;
 
@@ -85,6 +85,7 @@ impl ToastStack {
             // Fuera de sesión el aviso no acumula: la nueva captura sustituye
             // a la anterior y su plazo vuelve a empezar.
             self.cards.clear();
+            self.copy_feedback = None;
         }
         self.cards.push(Card {
             id,
@@ -122,6 +123,7 @@ impl ToastStack {
         self.message_seq = self.message_seq.wrapping_add(1);
         let id = MESSAGE_ID_BASE.wrapping_add(self.message_seq);
         self.cards.clear();
+        self.copy_feedback = None;
         self.cards.push(Card {
             id,
             content: CardContent::Message { text: text.into() },
@@ -153,6 +155,15 @@ impl ToastStack {
         let before = self.cards.len();
         self.cards.retain(|card| card.id != id);
         if self.cards.len() != before {
+            if self.hovered_card == Some(id) {
+                self.hovered_card = None;
+            }
+            if self
+                .copy_feedback
+                .is_some_and(|feedback| feedback.target.is_none() || feedback.target == Some(id))
+            {
+                self.copy_feedback = None;
+            }
             self.sync_thumbs();
             true
         } else {
@@ -182,11 +193,35 @@ impl ToastStack {
         let before = self.group_height();
         if let Some(card) = self.cards.iter_mut().find(|c| c.id == id && c.is_capture()) {
             card.selected = !card.selected;
+            self.copy_feedback = None;
             self.restart_timer(id);
             if before != self.group_height() {
                 self.sync_window();
             }
         }
+    }
+
+    /// Clave del texto de confirmación visible en la barra `target` para
+    /// `command`, si el acuse de copia sigue activo.
+    pub(super) fn confirmation_key(
+        &self,
+        command: Command,
+        target: Option<u64>,
+    ) -> Option<&'static str> {
+        let feedback = self
+            .copy_feedback
+            .filter(|feedback| feedback.command == command && feedback.target == target)?;
+        Some(match feedback.command {
+            Command::Copy => "toast.copied",
+            Command::CopyPaths if feedback.count > 1 => "toast.paths_copied",
+            Command::CopyPaths => "toast.path_copied",
+            _ => return None,
+        })
+    }
+
+    /// Milisegundos que queda al acuse visual de copia, si está activo.
+    pub(super) fn copy_feedback_remaining_ms(&self) -> Option<u64> {
+        self.copy_feedback.map(|feedback| feedback.remaining_ms)
     }
 
     pub(super) fn act(&mut self, command: Command, target: Option<u64>) {
@@ -203,6 +238,16 @@ impl ToastStack {
                 self.prepare_open(id);
             }
         }
+        let count = ids.len();
+        self.copy_feedback = match command {
+            Command::Copy | Command::CopyPaths => Some(CopyFeedback {
+                command,
+                target,
+                count,
+                remaining_ms: COPY_FEEDBACK_MS,
+            }),
+            _ => None,
+        };
         (self.on_action)(Action { command, ids });
     }
 }
@@ -369,6 +414,49 @@ mod tests {
                 "las tarjetas se apilan de arriba abajo"
             );
         }
+    }
+
+    /// El acuse visual de copiar nombra la acción y usa plural para un lote;
+    /// cambiar la selección o lanzar otra acción lo retira.
+    #[test]
+    fn copy_actions_confirm_with_a_plural_label_for_a_group() {
+        let mut s = stack();
+        for id in 1..=2 {
+            push(&mut s, id, true);
+        }
+        s.act(Command::CopyPaths, Some(1));
+        assert_eq!(
+            s.confirmation_key(Command::CopyPaths, Some(1)),
+            Some("toast.path_copied")
+        );
+        assert_eq!(s.confirmation_key(Command::CopyPaths, Some(2)), None);
+        assert_eq!(s.confirmation_key(Command::Copy, Some(1)), None);
+
+        s.toggle_selection(1);
+        assert_eq!(
+            s.confirmation_key(Command::CopyPaths, Some(1)),
+            None,
+            "cambiar la selección retira el acuse"
+        );
+        s.toggle_selection(2);
+        s.act(Command::CopyPaths, None);
+        assert_eq!(
+            s.confirmation_key(Command::CopyPaths, None),
+            Some("toast.paths_copied")
+        );
+        assert_eq!(s.confirmation_key(Command::CopyPaths, Some(1)), None);
+
+        s.act(Command::Save, Some(1));
+        assert_eq!(
+            s.confirmation_key(Command::CopyPaths, None),
+            None,
+            "otra acción retira el acuse"
+        );
+        s.act(Command::Copy, Some(2));
+        assert_eq!(
+            s.confirmation_key(Command::Copy, Some(2)),
+            Some("toast.copied")
+        );
     }
 
     /// El idioma es consultable: la sincronización del panel lo compara antes

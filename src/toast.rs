@@ -13,8 +13,9 @@
 //! es escritorio, nunca un bloque de color compartido detrás de la pila. Cada
 //! tarjeta es independiente: la miniatura de la captura con su aspecto sobre un
 //! cuerpo de vidrio translúcido del tema (nunca una caja blanca opaca), con
-//! sombra suave y una barra de acciones propia. La ventana
-//! mide exactamente la pila (una tarjeta o N), así que no
+//! sombra suave y una barra de acciones propia que solo aparece al pasar el
+//! puntero por encima, superpuesta a la captura y sin agrandar la tarjeta. La
+//! ventana mide exactamente la pila (una tarjeta o N), así que no
 //! hay un recuadro grande con una captura diminuta dentro. No se abre una
 //! ventana por captura, así que añadir o retirar una tarjeta no parpadea ni
 //! salta.
@@ -140,7 +141,9 @@ pub const CARD_PADDING_PT: f32 = 3.0;
 /// Ancho máximo de una tarjeta: miniatura máxima + su aire.
 pub const MAX_CARD_WIDTH_PT: f32 = THUMB_MAX_WIDTH_PT + CARD_PADDING_PT * 2.0;
 /// Alto máximo de una tarjeta.
-pub const MAX_CARD_HEIGHT_PT: f32 = THUMB_MAX_HEIGHT_PT + CARD_PADDING_PT * 2.0 + BAR_HEIGHT;
+pub const MAX_CARD_HEIGHT_PT: f32 = THUMB_MAX_HEIGHT_PT + CARD_PADDING_PT * 2.0;
+/// Alto de la barra de acciones: en la tarjeta se superpone a la miniatura; la
+/// barra común de selección sí ocupa su propia fila encima de la pila.
 const BAR_HEIGHT: f32 = 30.0;
 const BUTTON_SIZE: f32 = 28.0;
 const BAR_MIN_WIDTH: f32 = BUTTON_SIZE * 7.0 + 8.0;
@@ -179,6 +182,8 @@ const TOP_SAFE_PT: f32 = 8.0;
 const LEFT_SAFE_PT: f32 = 8.0;
 /// Tarjetas visibles a la vez.
 pub const MAX_VISIBLE: usize = 4;
+/// Duración del acuse visual tras copiar en la barra del aviso.
+pub const COPY_FEEDBACK_MS: u64 = 1_400;
 /// Plazo de cada tarjeta (captura o texto) antes de empezar a desvanecerse,
 /// también en sesión. **Única** constante de duración: cambiarla aquí cambia
 /// el comportamiento y las pruebas.
@@ -235,6 +240,10 @@ pub struct ToastStack {
     /// pausar la expiración hasta que se suelte.
     dragging: bool,
     hovered: bool,
+    /// Tarjeta bajo el puntero: solo ella enseña su barra de acciones.
+    hovered_card: Option<u64>,
+    /// Acuse visual breve de la última acción de copia en una barra.
+    copy_feedback: Option<model::CopyFeedback>,
     /// Idioma de las etiquetas accesibles y ayudas de las tarjetas.
     language: Language,
 }

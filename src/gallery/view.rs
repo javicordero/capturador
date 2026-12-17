@@ -310,7 +310,7 @@ fn render_toolbar(s: &Gallery, look: Look, selection: super::selection::Selectio
         .child(icon_button(
             look,
             "gallery-copy-paths",
-            &icons::FOLDER,
+            &icons::COPY_PATH,
             i18n::tr(lang, "gallery.toolbar.copy_paths"),
             has_selection,
             |s: &mut Gallery, tx| s.request_copy_paths(tx),

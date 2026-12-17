@@ -70,6 +70,17 @@ impl ToastStack {
     /// cada `poll` actualiza su base aunque el delta no se aplique.
     pub fn tick(&mut self, delta_ms: u64, paused: bool) -> bool {
         let mut changed = false;
+        // El acuse de copia caduca con el reloj real aunque el puntero siga
+        // encima del aviso (la pausa por hover conserva los plazos de tarjeta).
+        if delta_ms > 0
+            && let Some(feedback) = &mut self.copy_feedback
+        {
+            feedback.remaining_ms = feedback.remaining_ms.saturating_sub(delta_ms);
+            if feedback.remaining_ms == 0 {
+                self.copy_feedback = None;
+                changed = true;
+            }
+        }
         let advanced = !paused && delta_ms > 0;
         if advanced {
             self.now_ms = self.now_ms.saturating_add(delta_ms);
@@ -169,7 +180,10 @@ pub fn poll(s: &mut ToastStack, seconds: f64, tx: &mut Tx) -> bool {
         tx.wake_after(Duration::from_millis(HOVER_POLL_MS));
     } else if s.has_fading() {
         tx.wake_after(Duration::from_millis(FADE_FRAME_MS));
-    } else if let Some(remaining) = s.next_deadline() {
+    } else if let Some(remaining) = match (s.next_deadline(), s.copy_feedback_remaining_ms()) {
+        (Some(card), Some(feedback)) => Some(card.min(feedback)),
+        (card, feedback) => card.or(feedback),
+    } {
         tx.wake_after(Duration::from_millis(remaining));
     }
     changed
@@ -340,6 +354,28 @@ mod tests {
         s.act(Command::Copy, Some(1));
         assert_eq!(s.next_deadline(), Some(AUTO_DISMISS_MS));
         assert!(!s.is_fading(1));
+    }
+
+    /// El acuse de copia caduca con el reloj real aunque el puntero siga
+    /// encima del aviso, sin tocar el plazo de la tarjeta.
+    #[test]
+    fn copy_confirmation_expires_while_the_pointer_pauses_the_card_clock() {
+        let mut s = stack();
+        push(&mut s, 1, false);
+        s.act(Command::Copy, Some(1));
+        assert_eq!(
+            s.confirmation_key(Command::Copy, Some(1)),
+            Some("toast.copied")
+        );
+        assert!(!s.tick(COPY_FEEDBACK_MS - 1, true));
+        assert!(s.confirmation_key(Command::Copy, Some(1)).is_some());
+        assert!(s.tick(1, true), "caducar el acuse pide repintar");
+        assert_eq!(s.confirmation_key(Command::Copy, Some(1)), None);
+        assert_eq!(
+            s.next_deadline(),
+            Some(AUTO_DISMISS_MS),
+            "no altera los plazos de las tarjetas"
+        );
     }
 
     /// Usar una tarjeta también reinicia su plazo en sesión (antes se ignoraba).

@@ -982,6 +982,11 @@ pub const LABELS: &[Label] = &[
         en: "Capture {name}: double-click to open, drag to export",
     },
     Label {
+        key: "toast.copied",
+        es: "Copiado",
+        en: "Copied",
+    },
+    Label {
         key: "toast.copy",
         es: "Copiar",
         en: "Copy",
@@ -995,6 +1000,16 @@ pub const LABELS: &[Label] = &[
         key: "toast.path",
         es: "Copiar ruta",
         en: "Copy path",
+    },
+    Label {
+        key: "toast.path_copied",
+        es: "Ruta copiada",
+        en: "Path copied",
+    },
+    Label {
+        key: "toast.paths_copied",
+        es: "Rutas copiadas",
+        en: "Paths copied",
     },
     Label {
         key: "toast.remove",
@@ -1309,6 +1324,12 @@ mod tests {
             ),
             "Capture muestra-1.png: double-click to open, drag to export"
         );
+        assert_eq!(tr(Language::Es, "toast.copied"), "Copiado");
+        assert_eq!(tr(Language::En, "toast.copied"), "Copied");
+        assert_eq!(tr(Language::Es, "toast.path_copied"), "Ruta copiada");
+        assert_eq!(tr(Language::En, "toast.path_copied"), "Path copied");
+        assert_eq!(tr(Language::Es, "toast.paths_copied"), "Rutas copiadas");
+        assert_eq!(tr(Language::En, "toast.paths_copied"), "Paths copied");
         assert_eq!(
             tr(Language::Es, "message.open_missing"),
             "No se pudo abrir la captura: el archivo ya no existe."

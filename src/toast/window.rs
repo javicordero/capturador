@@ -153,6 +153,8 @@ impl ToastStack {
         }
         self.window_visible = false;
         self.hovered = false;
+        self.hovered_card = None;
+        self.copy_feedback = None;
         self.show_wanted = false;
         if !self.thumbs.is_empty() {
             self.thumbs.clear();
