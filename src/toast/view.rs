@@ -123,7 +123,7 @@ fn toolbar(s: &ToastStack, p: &crate::panel_theme::Palette, target: Option<u64>)
         (Command::Copy, &icons::COPY, "toast.copy"),
         (
             Command::CopyPaths,
-            &icons::FOLDER,
+            &icons::COPY_PATH,
             if target.is_some() {
                 "toast.path"
             } else {
