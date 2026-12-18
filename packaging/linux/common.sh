@@ -170,14 +170,9 @@ installed_size_kib() {
 # Args: binary path.
 runtime_depends() {
     binary=$1
-    packages=
-    if command -v readelf >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1; then
-        for soname in $(readelf -d "$binary" 2>/dev/null |
-            sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
-            package=$(dpkg -S "$soname" 2>/dev/null | head -n 1 | cut -d: -f1) || true
-            if [ -n "$package" ] && [ "$package" != libc6 ]; then packages="$packages,$package"; fi
-        done
-    fi
+    # dpkg -S substring matches can select development or 32-bit packages.
+    # GLib changed package name during Debian's time64 transition.
+    packages="libgcc-s1,libglib2.0-0t64 | libglib2.0-0,libgstreamer1.0-0"
     # Require the highest GLIBC symbol version imported by this binary.
     libc=libc6
     if command -v readelf >/dev/null 2>&1; then
@@ -187,7 +182,7 @@ runtime_depends() {
     fi
     # Loaded at run time (dlopen), so readelf cannot see them:
     # xkbcommon (keyboard), wayland-client, libxcb (X11) and Vulkan (rendering).
-    packages="$packages,$libc,libxkbcommon0,libwayland-client0,libxcb1,libvulkan1,libgstreamer1.0-0"
+    packages="$packages,$libc,libxkbcommon0,libwayland-client0,libxcb1,libvulkan1"
     printf '%s\n' "$packages" |
         tr ',' '\n' |
         sed 's/^[[:space:]]*//;s/[[:space:]]*$//' |

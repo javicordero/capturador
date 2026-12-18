@@ -83,7 +83,7 @@ The script:
 2. Stages `usr/bin/capturador`, the desktop entry, hicolor PNGs + scalable
    SVG, the rendered metainfo, `copyright`, `TERCEROS.txt` and
    `licenses/`.
-3. Writes `DEBIAN/control` (`Depends` from `readelf` + the dlopen libraries,
+3. Writes `DEBIAN/control` (runtime dependencies and glibc floor,
    `Recommends`, `Installed-Size`) and `md5sums`.
 4. Packs with `dpkg-deb --root-owner-group` when available; otherwise with
    `tar` and a built-in `ar` writer, so a minimal host still works.
@@ -98,10 +98,10 @@ Useful options: `--keep-stage` keeps the staged tree for inspection,
 
 ### Runtime dependencies
 
-`Depends` is derived at build time: linked libraries are mapped to Debian
-packages with `readelf` + `dpkg -S`, and the libraries Rune loads with
-`dlopen` are added explicitly (`libxkbcommon0`, `libwayland-client0`,
-`libxcb1`, `libvulkan1`, plus `libgstreamer1.0-0`). `Recommends` carries the optional
+`Depends` lists the runtime packages for GCC, GLib and GStreamer, plus
+the libraries Rune loads with `dlopen` (`libxkbcommon0`, `libwayland-client0`,
+`libxcb1`, `libvulkan1`). Check the list against `readelf -d` when changing
+dependencies. `Recommends` carries the optional
 desktop pieces: Vulkan drivers, the portal frontend and a backend, Zenity or
 KDialog, fontconfig, hicolor icons and a D-Bus session.
 
