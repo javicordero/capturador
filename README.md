@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="#my-pc-my-software">The project</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
-  · <a href="#highlights">Highlights</a> · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
+  · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
 
 ## Download Capturador 1.0.0
@@ -37,28 +37,28 @@ Tested on Linux and Windows. Linux requires glibc 2.39 or later.
 [Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
 **Capture sessions**
-Start a capture session. Chain captures and work with them as a batch. On Windows, press `Ctrl+Print Screen` for each region and finish with `Ctrl+Shift+Print Screen`; on Linux, the desktop's global shortcuts can trigger the same actions. The floating counter keeps the batch close at hand so you can review, select, reorder, copy or save every shot together.
+Start a capture session. Chain captures and work with them as a batch.
 
 **Scrolling capture**
-Scroll down a long page and save it as one image. In **Region**, drag to select an area, keep the left mouse button down and scroll with the wheel in either direction or rest the pointer at the top or bottom edge. Resize, change direction and release when the whole page is captured. On Wayland, keep the page focused and share the monitor for automatic scrolling.
+Scroll down a long page and save it as one image.
 
-**Paste the whole batch**
-Open an empty folder and press `Ctrl+V` to paste every capture in the session as separate PNG files. In an image editor, the same shortcut pastes the latest capture. You can also drag a single screenshot or a selection straight into a folder or app.
+**Drag a capture anywhere**
+Drag one capture or the whole batch into a folder, an editor or another app as PNG, or paste it into a folder with `Ctrl+V`.
 
-**Pin references**
-Keep screenshots above other windows while you work. Move them with the mouse or arrow keys and press `Esc` to unpin.
+**Pin on screen**
+Keep one or several captures above other windows.
 
-**Combine screenshots**
-Arrange captures in the gallery and export them as a row, a column or a two-column grid in one PNG. The original files stay untouched.
+**Save, copy and open**
+Save, copy, copy the path, open in the viewer or show the file in its folder, for one capture or the whole batch.
 
-**Capture any surface**
-Pick a region, a window, the monitor under the pointer, the primary monitor or the entire desktop. On Wayland, the desktop portal decides which modes are available.
+**Reorder and combine**
+Reorder the captures in the gallery and combine them horizontally, vertically or into a two-column grid. The result is a new capture.
 
-**Save and share**
-Save one PNG or send the whole batch to a folder without overwriting existing files. Copy an image or its path, open it in the default app or reveal it in your file manager.
+**Capture modes**
+Region, window, monitor under the pointer, primary monitor or full desktop.
 
-**Local history, private by default**
-Browse earlier captures and limit history by age, count or size; review what will be removed before cleaning it up. Capturador works offline, without accounts or telemetry, and stores history and preferences on your computer. Default per-user builds can check GitHub for signed stable updates, and you can manage or disable checks in **Settings → General**.
+**Local history**
+Go back to earlier captures and choose how long and how much space to keep. Everything stays on your computer.
 
 ## My PC, My Software
 
@@ -136,19 +136,6 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 ```
 
 **X11** supports direct region, window, monitor and desktop capture. **Wayland** uses the desktop’s Screenshot portal. Choose Region to open its picker. Available options depend on the desktop, which may ask for permission or keep a copy. Direct window selection is unavailable. The desktop manages `Print Screen`.
-
-## Highlights
-
-![Light panel with the capture mode picker expanded](docs/capturas/actual/panel-modos-claro.png)
-
-- **Capture a session.** Take screenshots in sequence. Click the floating counter to review the batch and select individual shots.
-- **Capture a long page.** In **Region**, drag to select an area. On Windows, keep holding the left mouse button and scroll in either direction with the wheel or rest the pointer at the top or bottom edge. Drag to resize and release to finish. On Wayland, keep the page focused and share the monitor for automatic scrolling. [Linux permissions and manual scrolling](docs/scroll-manual.md).
-- **Drag or paste.** Drop one PNG or a selection into a folder or editor. With `Ctrl+V`, file managers can paste the batch and image editors can paste the latest shot. Linux support depends on the desktop and destination.
-- **Pin references.** Keep screenshots above other windows, move them with the mouse or arrow keys and press `Esc` to unpin.
-- **Save and share.** Save a single PNG or choose a folder for the batch. Existing files are preserved. Copy images or paths, open a capture or reveal it in your file manager.
-- **Reorder and combine.** Arrange the shots in the gallery and export a row, a column or a two-column grid as one PNG. The originals stay intact.
-- **Choose what to capture.** Select a region, a window, the monitor under the pointer, the primary monitor or the entire desktop. On Wayland, the portal determines the available modes.
-- **Find earlier captures.** Open local history and set limits by age, count or size. Protect recent copies and review what will be removed before confirming cleanup.
 
 ## Performance
 

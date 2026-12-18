@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="#my-pc-my-software">El proyecto</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
-  · <a href="#funciones-destacadas">Funciones destacadas</a> · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
+  · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
 ## Descargar Capturador 1.0.0
@@ -36,29 +36,29 @@ Probado en Linux y Windows. Linux requiere glibc 2.39 o posterior.
 
 [Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
-**Sesiones de captura**
-Inicia una sesión de captura. Encadena capturas y trabaja con ellas como un lote. En Windows, pulsa `Ctrl+Impr Pant` por cada región y termina con `Ctrl+Mayús+Impr Pant`; en Linux, los atajos globales del escritorio pueden activar las mismas acciones. El contador flotante mantiene el lote a mano para revisar, seleccionar, reordenar, copiar o guardar todas las capturas juntas.
+**Sesión de capturas**
+Lanza una sesión de capturas. Encadena capturas y trabaja con ellas en bloque.
 
-**Captura con desplazamiento**
-Desplázate por una página larga y guárdala como una sola imagen. En **Región**, arrastra para seleccionar un área, sin soltar el botón izquierdo, gira la rueda en cualquier sentido o mantén el puntero en el borde superior o inferior. Ajusta el tamaño, cambia de dirección y suelta cuando tengas toda la página. En Wayland, mantén la página activa y comparte el monitor para el desplazamiento automático.
+**Captura con scroll**
+Recorre una página larga y guárdala en una sola imagen.
 
-**Pega el lote entero**
-Abre una carpeta vacía y pulsa `Ctrl+V` para pegar todas las capturas de la sesión como archivos PNG separados. En un editor de imágenes, el mismo atajo pega la última captura. También puedes arrastrar una captura o una selección directamente a una carpeta o aplicación.
+**Arrastra la captura donde quieras**
+Lleva una captura o todo el lote a una carpeta, un editor u otra app como PNG, o pégala con `Ctrl+V` en una carpeta.
 
-**Fija referencias**
-Mantén capturas sobre otras ventanas mientras trabajas. Muévelas con el ratón o las flechas y pulsa `Esc` para desfijarlas.
+**Fijar en pantalla**
+Deja una o varias capturas encima de las demás ventanas.
 
-**Combina capturas**
-Ordena las imágenes en la galería y expórtalas como una fila, una columna o una cuadrícula de dos columnas en un solo PNG. Los archivos originales quedan intactos.
+**Guardar, copiar y abrir**
+Guarda, copia, copia la ruta, abre en el visor o muestra el archivo en su carpeta, con una captura o todo el lote.
 
-**Captura cualquier superficie**
-Elige una región, una ventana, el monitor bajo el puntero, el monitor principal o todo el escritorio. En Wayland, el portal del escritorio decide qué modos están disponibles.
+**Ordena y combina**
+Reordena las capturas en la galería y únelas en horizontal, vertical o cuadrícula de dos columnas. El resultado es una captura nueva.
 
-**Guarda y comparte**
-Guarda un PNG o envía todo el lote a una carpeta sin sobrescribir los archivos existentes. Copia una imagen o su ruta, ábrela en la aplicación predeterminada o muéstrala en el gestor de archivos.
+**Modos de captura**
+Región, ventana, monitor bajo el puntero, principal o escritorio completo.
 
-**Historial local, privado por defecto**
-Consulta capturas anteriores y limita el historial por antigüedad, cantidad o tamaño; revisa qué se eliminará antes de limpiarlo. Capturador funciona sin conexión, sin cuentas ni telemetría, y guarda el historial y las preferencias en tu equipo. Las compilaciones por usuario predeterminadas pueden buscar actualizaciones estables firmadas en GitHub; puedes gestionarlas o desactivarlas en **Ajustes → General**.
+**Historial local**
+Recupera capturas anteriores y elige cuánto tiempo y espacio guardar. Todo se queda en tu equipo.
 
 ## My PC, My Software
 
@@ -136,19 +136,6 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 ```
 
 **X11** permite capturar directamente una región, ventana, monitor o escritorio. **Wayland** usa el portal Screenshot del escritorio. Elige Región para abrir su selector. Las opciones dependen del escritorio, que puede pedir permiso o conservar una copia. No hay selección directa de ventana. El escritorio gestiona `Impr Pant`.
-
-## Funciones destacadas
-
-![Panel claro con la fila de modos de captura desplegada](docs/capturas/actual/panel-modos-claro.png)
-
-- **Captura una sesión.** Haz varias capturas seguidas. Pulsa el contador flotante para revisar el lote y seleccionar las que quieras.
-- **Captura una página larga.** En **Región**, arrastra para seleccionar un área. En Windows, sin soltar el botón izquierdo, gira la rueda en cualquier sentido o mantén el puntero en el borde superior o inferior. Arrastra para ajustar el tamaño y suelta para terminar. En Wayland, mantén la página activa y comparte el monitor para el desplazamiento automático. [Permisos y desplazamiento manual en Linux](docs/scroll-manual.md).
-- **Arrastra o pega.** Arrastra un PNG o una selección a una carpeta o a un editor. Con `Ctrl+V` puedes pegar el lote en una carpeta o la última imagen en un editor. En Linux depende del escritorio y de la aplicación de destino.
-- **Fija referencias.** Mantén capturas sobre otras ventanas, muévelas con el ratón o las flechas y pulsa `Esc` para desfijarlas.
-- **Guarda y comparte.** Guarda un PNG o elige una carpeta para el lote. Se conservan los archivos existentes. Copia imágenes o rutas, abre una captura o muéstrala en el gestor de archivos.
-- **Reordena y combina.** Ordena las capturas en la galería y exporta una fila, una columna o una cuadrícula de dos columnas en un solo PNG. Los originales quedan intactos.
-- **Elige qué capturar.** Selecciona una región, una ventana, el monitor bajo el puntero, el principal o todo el escritorio. En Wayland, el portal determina los modos disponibles.
-- **Recupera capturas anteriores.** Abre el historial local y fija límites por antigüedad, cantidad o espacio. Protege las copias recientes y revisa qué se eliminará antes de confirmar la limpieza.
 
 ## Rendimiento
 
