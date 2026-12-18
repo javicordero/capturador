@@ -6,7 +6,35 @@ use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, ClientToScreen, GdiFlush, GetDC, ReleaseDC, SRCCOPY,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+use windows_sys::Win32::Storage::Xps::{PW_CLIENTONLY, PrintWindow};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, PW_RENDERFULLCONTENT};
+
+/// `PW_CLIENTONLY | PW_RENDERFULLCONTENT`: solo el área de cliente y el
+/// contenido compuesto completo (ventanas aceleradas como Chrome).
+const PRINT_CLIENT_FULL: u32 = PW_CLIENTONLY | PW_RENDERFULLCONTENT;
+
+/// Lector de píxeles de la superficie.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reader {
+    /// `BitBlt` del DC de la ventana: rápido y fiel en ventanas GDI.
+    BitBlt,
+    /// `PrintWindow` con contenido compuesto: necesario cuando el DC de la
+    /// ventana no entrega píxeles (ventanas aceleradas por GPU).
+    PrintWindow,
+}
+
+/// Decide si una muestra negra de `BitBlt` pasa a `PrintWindow`.
+///
+/// Solo se cambia cuando `PrintWindow` funciona y devuelve contenido: un
+/// frame legítimamente negro (o una ventana que tampoco responde) conserva el
+/// lector actual y no gasta el intento en cada muestra.
+fn upgrade_reader(reader: Reader, blit_black: bool, print_ok: bool, print_black: bool) -> Reader {
+    if reader == Reader::BitBlt && blit_black && print_ok && !print_black {
+        Reader::PrintWindow
+    } else {
+        reader
+    }
+}
 
 /// `HDC` de cliente prestado; `ReleaseDC` en `Drop`.
 struct ClientDc {
@@ -60,6 +88,7 @@ impl ClientDc {
 pub(super) struct Surface {
     hwnd: HWND,
     dib: Dib,
+    reader: Reader,
 }
 
 impl Surface {
@@ -69,16 +98,19 @@ impl Surface {
         Ok(Self {
             hwnd,
             dib: Dib::new_blank(source.dc, width, height)?,
+            reader: Reader::BitBlt,
         })
     }
 
-    /// El préstamo termina antes del siguiente BitBlt. Solo el acumulador
-    /// retiene los píxeles que pasan a formar parte de la captura.
-    pub(super) fn sample(&mut self) -> Result<Frame<&[u8]>, String> {
-        let source = ClientDc::acquire(self.hwnd)?;
+    #[cfg(test)]
+    pub(super) fn reader(&self) -> Reader {
+        self.reader
+    }
+
+    fn blit(&self, source: &ClientDc) -> i32 {
         let (width, height) = (self.dib.width(), self.dib.height());
         // SAFETY: new_blank validó ambas dimensiones como i32 y posee el DC.
-        let ok = unsafe {
+        unsafe {
             BitBlt(
                 self.dib.dc(),
                 0,
@@ -90,10 +122,56 @@ impl Surface {
                 0,
                 SRCCOPY,
             )
+        }
+    }
+
+    fn print_client_full(&self) -> i32 {
+        // SAFETY: el DIB es compatible con el DC de la ventana y `PrintWindow`
+        // solo escribe en él durante la llamada.
+        unsafe { PrintWindow(self.hwnd, self.dib.dc(), PRINT_CLIENT_FULL) }
+    }
+
+    /// ¿La muestra actual no tiene ningún píxel con color (todo negro)?
+    ///
+    /// `BitBlt` de una ventana acelerada deja el DIB a cero: ese es el caso que
+    /// justifica probar `PrintWindow`.
+    fn is_blank(&self) -> bool {
+        let len = self.dib.width() as usize * self.dib.height() as usize * 4;
+        // SAFETY: new_blank comprobó longitud, bits no nulos y formato top-down;
+        // GDI terminó de escribir y &self impide otro acceso al DIB.
+        let pixels = unsafe { std::slice::from_raw_parts(self.dib.bits().cast::<u8>(), len) };
+        pixels
+            .chunks_exact(4)
+            .all(|pixel| pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0)
+    }
+
+    /// El préstamo termina antes del siguiente BitBlt. Solo el acumulador
+    /// retiene los píxeles que pasan a formar parte de la captura.
+    pub(super) fn sample(&mut self) -> Result<Frame<&[u8]>, String> {
+        let source = ClientDc::acquire(self.hwnd)?;
+        let ok = match self.reader {
+            Reader::BitBlt => self.blit(&source),
+            Reader::PrintWindow => {
+                let printed = self.print_client_full();
+                if printed != 0 {
+                    printed
+                } else {
+                    // La ventana dejó de responder a PrintWindow: no repetir
+                    // el intento en cada muestra.
+                    self.reader = Reader::BitBlt;
+                    self.blit(&source)
+                }
+            }
         };
         if ok == 0 || unsafe { GdiFlush() } == 0 {
             return Err(os_error("No se pudo leer el área de cliente"));
         }
+        if self.reader == Reader::BitBlt && self.is_blank() {
+            let print_ok = self.print_client_full() != 0 && unsafe { GdiFlush() } != 0;
+            let print_black = !print_ok || self.is_blank();
+            self.reader = upgrade_reader(self.reader, true, print_ok, print_black);
+        }
+        let (width, height) = (self.dib.width(), self.dib.height());
         // SAFETY: new_blank comprobó longitud, bits no nulos y formato top-down.
         // GDI terminó de escribir y &mut self impide otro acceso al DIB.
         let pixels = unsafe {
@@ -107,5 +185,38 @@ impl Surface {
             pixel[3] = 255;
         }
         Frame::new(width, height, &*pixels).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_black_blit_upgrades_only_when_print_window_has_content() {
+        // DC de ventana acelerada y PrintWindow con contenido: se cambia.
+        assert_eq!(
+            upgrade_reader(Reader::BitBlt, true, true, false),
+            Reader::PrintWindow
+        );
+        // BitBlt con contenido: nunca se cambia.
+        assert_eq!(
+            upgrade_reader(Reader::BitBlt, false, true, false),
+            Reader::BitBlt
+        );
+        // PrintWindow falla o también está negro: se conserva BitBlt.
+        assert_eq!(
+            upgrade_reader(Reader::BitBlt, true, false, true),
+            Reader::BitBlt
+        );
+        assert_eq!(
+            upgrade_reader(Reader::BitBlt, true, true, true),
+            Reader::BitBlt
+        );
+        // Ya en PrintWindow no hay vuelta atrás por esta vía.
+        assert_eq!(
+            upgrade_reader(Reader::PrintWindow, true, true, false),
+            Reader::PrintWindow
+        );
     }
 }

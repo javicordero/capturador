@@ -1,3 +1,4 @@
+use super::surface::Reader;
 use super::*;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -404,6 +405,17 @@ fn unique_directory(prefix: &str) -> PathBuf {
 }
 
 // --- integración -------------------------------------------------------
+
+#[test]
+fn a_gdi_window_is_read_with_bitblt_and_keeps_the_fast_reader() {
+    let window = TestWindow::create(9, 120).expect("ventana de prueba");
+    let mut surface =
+        Surface::new(window.hwnd, TEST_WIDTH as u32, TEST_HEIGHT as u32).expect("superficie");
+    let frame = surface.sample().expect("muestra");
+    assert_eq!(frame.rgba, expected_content(window.tag(), 0, VISIBLE_ROWS));
+    // Con contenido por BitBlt no se gasta PrintWindow.
+    assert_eq!(surface.reader(), Reader::BitBlt);
+}
 
 #[test]
 fn live_session_stitches_scrolled_frames_into_the_full_content() {
