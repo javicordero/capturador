@@ -659,12 +659,12 @@ mod tests {
     fn byte_accounting_counts_each_decoded_raster_once() {
         let path = write_png("bytes", 100, 50, [10, 10, 10, 255]);
         let mut thumbs = Thumbs::new();
+        assert_eq!(thumbs.bytes(), 0);
         assert!(thumbs.sync(vec![(1, path.clone()), (2, path.clone())], 1.0));
-        assert_eq!(
-            thumbs.bytes(),
-            0,
-            "mientras decodifica no hay raster que contar"
-        );
+        // El trabajador puede haber terminado incluso antes de volver de sync.
+        let raster_bytes = 100 * 50 * 4;
+        let bytes = thumbs.bytes();
+        assert!(bytes == 0 || bytes == raster_bytes, "bytes: {bytes}");
         thumbs.get(1).unwrap().wait().unwrap();
         thumbs.get(2).unwrap().wait().unwrap();
         assert_eq!(
@@ -674,7 +674,7 @@ mod tests {
         );
         // Un sync idéntico solo reaplica la contabilidad.
         assert!(!thumbs.sync(vec![(1, path.clone()), (2, path.clone())], 1.0));
-        assert_eq!(thumbs.bytes(), 100 * 50 * 4, "w*h*4 una sola vez");
+        assert_eq!(thumbs.bytes(), raster_bytes, "w*h*4 una sola vez");
 
         cleanup(&path);
     }
