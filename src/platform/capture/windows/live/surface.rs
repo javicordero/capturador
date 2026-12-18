@@ -85,14 +85,18 @@ impl ClientDc {
     }
 }
 
-pub(super) struct Surface {
+pub(in crate::platform::capture::windows) struct Surface {
     hwnd: HWND,
     dib: Dib,
     reader: Reader,
 }
 
 impl Surface {
-    pub(super) fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self, String> {
+    pub(in crate::platform::capture::windows) fn new(
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
         check_snapshot_size(width, height)?;
         let source = ClientDc::acquire(hwnd)?;
         Ok(Self {
@@ -147,7 +151,9 @@ impl Surface {
 
     /// El préstamo termina antes del siguiente BitBlt. Solo el acumulador
     /// retiene los píxeles que pasan a formar parte de la captura.
-    pub(super) fn sample(&mut self) -> Result<Frame<&[u8]>, String> {
+    pub(in crate::platform::capture::windows) fn sample_bgra(
+        &mut self,
+    ) -> Result<&mut [u8], String> {
         let source = ClientDc::acquire(self.hwnd)?;
         let ok = match self.reader {
             Reader::BitBlt => self.blit(&source),
@@ -180,6 +186,12 @@ impl Surface {
                 width as usize * height as usize * 4,
             )
         };
+        Ok(pixels)
+    }
+
+    pub(super) fn sample(&mut self) -> Result<Frame<&[u8]>, String> {
+        let (width, height) = (self.dib.width(), self.dib.height());
+        let pixels = self.sample_bgra()?;
         for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             pixel[3] = 255;

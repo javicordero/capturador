@@ -42,7 +42,7 @@ use super::super::{
     mousemove_invalidation, os_error, overlay_paint_budget, region_from_outcome, rgb,
     selection_rect_client, wide,
 };
-use super::auto_scroll::{Direction, ScrollDrive, ScrollPlan, edge_direction};
+use super::auto_scroll::{ScrollDrive, ScrollPlan, edge_direction};
 use super::gdi::{BorrowedGdiObj, BorrowedHdc, Dib, GDI_ERROR_SENTINEL, GdiObject, PaintBuffer};
 use super::modes::{window_is_own_or_unknown_process, window_is_shell_class};
 
@@ -1149,22 +1149,19 @@ unsafe fn overlay_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     }
                     // No `InvalidateRect(NULL)` per mouse move.
                     invalidate_rects(hwnd, &rects);
-                    // Borde inferior del destino: mismo gesto que Linux
-                    // (arrastre hacia abajo que alcanza la franja inferior).
+                    // Ambos extremos activan el seguimiento durante el arrastre.
                     if let Some(target) = unsafe { (*ctx_ptr).target } {
                         let selection = selection_rect_client(anchor, p, origin, width, height);
                         let screen = screen_rect(selection, origin);
                         if !selection.is_empty()
-                            && edge_direction(screen, anchor, p, target.top, target.bottom, false)
-                                == Some(Direction::Down)
+                            && edge_direction(screen, anchor, p, target.top, target.bottom)
+                                .is_some()
                         {
                             unsafe {
                                 (*ctx_ptr).scroll = Some(ScrollPlan {
                                     drive: ScrollDrive::Edge,
                                     anchor,
-                                    selection: screen,
-                                    edge_top: target.top,
-                                    edge_bottom: target.bottom,
+                                    corner: p,
                                 });
                                 (*ctx_ptr).selecting = false;
                                 (*ctx_ptr).outcome = Outcome::Selected(selection);
@@ -1182,37 +1179,24 @@ unsafe fn overlay_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         WM_MOUSEWHEEL => {
             let delta = ((wparam >> 16) as u16 as i16) as i32;
             let selecting = unsafe { (*ctx_ptr).selecting };
-            // La rueda hacia abajo inicia la extensión; hacia arriba solo
-            // tiene sentido cuando ya se extendió y eso lo decide el bucle.
-            if selecting && delta < 0 {
+            if selecting && delta != 0 {
                 let fallback = unsafe { (*ctx_ptr).current };
                 let p = cursor_pos(fallback);
-                let (anchor, origin, width, height, target) = unsafe {
+                let (anchor, origin, width, height) = unsafe {
                     (
                         (*ctx_ptr).anchor,
                         (*ctx_ptr).origin,
                         (*ctx_ptr).width,
                         (*ctx_ptr).height,
-                        (*ctx_ptr).target,
                     )
                 };
                 let selection = selection_rect_client(anchor, p, origin, width, height);
                 if !selection.is_empty() {
-                    let screen = screen_rect(selection, origin);
-                    let (edge_top, edge_bottom) =
-                        target.map(|rect| (rect.top, rect.bottom)).unwrap_or((
-                            origin.y,
-                            origin
-                                .y
-                                .saturating_add(i32::try_from(height).unwrap_or(i32::MAX)),
-                        ));
                     unsafe {
                         (*ctx_ptr).scroll = Some(ScrollPlan {
-                            drive: ScrollDrive::Wheel,
+                            drive: ScrollDrive::Wheel(delta),
                             anchor,
-                            selection: screen,
-                            edge_top,
-                            edge_bottom,
+                            corner: p,
                         });
                         (*ctx_ptr).current = p;
                         (*ctx_ptr).selecting = false;

@@ -154,7 +154,7 @@ impl Live {
     pub fn position(&self) -> i64 {
         self.position
     }
-    pub fn finish(self) -> Region {
+    fn output_range(&self) -> (i64, i64, i64) {
         let c = self.crop;
         // La coordenada de pantalla se traslada al intervalo cosido incluso
         // tras volver por filas ya visitadas. Conservar los extremos intactos.
@@ -169,6 +169,18 @@ impl Live {
         } else {
             origin + i64::from(c.top + c.height)
         };
+        (origin, top, bottom)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn output_height(&self) -> i64 {
+        let (_, top, bottom) = self.output_range();
+        bottom - top
+    }
+
+    pub fn finish(self) -> Region {
+        let c = self.crop;
+        let (origin, top, bottom) = self.output_range();
         let height = (bottom - top) as usize;
         let stride = c.frame.0 as usize * 4;
         let width = c.width as usize * 4;

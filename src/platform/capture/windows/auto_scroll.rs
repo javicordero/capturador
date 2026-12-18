@@ -1,13 +1,16 @@
 //! Extensión automática de la captura de **Región** en Windows.
 //!
-//! El overlay de región detecta el gesto (rueda hacia abajo o puntero en el
-//! borde inferior) y se cierra entregando el rectángulo seleccionado. Este
-//! módulo toma el relevo sobre la ventana real: la activa, inyecta rueda con
-//! `SendInput` mientras el botón izquierdo siga pulsado y cose cada fotograma
-//! nuevo en la imagen. Soltar termina; `Esc` cancela. Sin gesto, el overlay
-//! devuelve el recorte fijo de siempre.
-
+//! El hilo de entrada mueve el marco y dosifica la rueda sin esperar a GDI.
+//! El lector conserva toda la anchura del cliente y recorta al soltar.
+mod outline;
+use super::live::surface::Surface;
+use desktop_region::Crop;
+use outline::Outline;
 use std::mem::size_of;
+use std::sync::{
+    atomic::{AtomicI64, Ordering},
+    mpsc,
+};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
@@ -22,36 +25,23 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, IsWindow, SetForegroundWindow, WindowFromPoint,
 };
 
-use super::super::stitching::{Frame, FrameStitcher, PushOutcome};
+use super::super::region_scroll::Live;
 use super::super::{PointI, RectI, Region, os_error};
-use super::modes::{
-    ScreenRect, capture_screen_rect, window_is_own_or_unknown_process, window_is_shell_class,
-};
+use super::modes::{window_is_own_or_unknown_process, window_is_shell_class};
 
 /// Franja del borde (inferior o superior) que activa el desplazamiento.
 const EDGE_ZONE: i32 = 24;
 /// Una muesca de rueda estándar.
 const WHEEL_DELTA: i32 = 120;
-/// Pausa tras cada muesca antes de muestrear (deja asentar la animación).
-const SETTLE: Duration = Duration::from_millis(180);
-/// Espera extra antes de reintentar una muestra sin solape (animación lenta).
-const RETRY: Duration = Duration::from_millis(90);
-/// Cadencia por tick del modo borde.
-const STEP: Duration = Duration::from_millis(320);
-/// Cadencia de muestreo del modo rueda.
-const WHEEL_POLL: Duration = Duration::from_millis(32);
-/// Ticks sin filas nuevas antes de dar por agotado el modo borde.
-const EDGE_MAX_STALL_TICKS: u32 = 12;
-/// Tope absoluto de una sesión de desplazamiento.
+const STEP: Duration = Duration::from_millis(40);
 const MAX_DURATION: Duration = Duration::from_secs(180);
-
 /// Quién impulsa el desplazamiento tras cerrar el overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScrollDrive {
     /// El puntero en el borde: se inyecta rueda en cada tick.
     Edge,
     /// La rueda del usuario: se repone la primera muesca y se observa.
-    Wheel,
+    Wheel(i32),
 }
 
 /// Lo que el overlay entrega para continuar la captura sobre la ventana real.
@@ -60,12 +50,7 @@ pub(crate) struct ScrollPlan {
     pub(crate) drive: ScrollDrive,
     /// Esquina inicial del arrastre, en píxeles de pantalla.
     pub(crate) anchor: PointI,
-    /// Rectángulo seleccionado, en píxeles de pantalla.
-    pub(crate) selection: RectI,
-    /// Borde superior del destino (pantalla).
-    pub(crate) edge_top: i32,
-    /// Borde inferior del destino (pantalla).
-    pub(crate) edge_bottom: i32,
+    pub(crate) corner: PointI,
 }
 
 /// Sentido del desplazamiento pedido por el gesto.
@@ -73,170 +58,6 @@ pub(crate) struct ScrollPlan {
 pub(crate) enum Direction {
     Up,
     Down,
-}
-
-/// Decide si el puntero pide desplazar y en qué sentido.
-///
-/// - Abajo: solo si el arrastre va hacia abajo, el puntero alcanza la
-///   zona inferior del destino (misma regla que Linux).
-/// - Arriba: solo cuando la imagen ya creció (`extended`) y el puntero subió
-///   por encima del ancla hasta la zona superior. Antes de crecer no se activa,
-///   para no convertir un arrastre hacia arriba en un desplazamiento inverso.
-pub(crate) fn edge_direction(
-    selection: RectI,
-    anchor: PointI,
-    point: PointI,
-    edge_top: i32,
-    edge_bottom: i32,
-    extended: bool,
-) -> Option<Direction> {
-    if selection.is_empty() {
-        return None;
-    }
-    let bottom_zone = edge_bottom.saturating_sub(EDGE_ZONE);
-    if point.y >= anchor.y && point.y >= bottom_zone {
-        return Some(Direction::Down);
-    }
-    let top_zone = edge_top.saturating_add(EDGE_ZONE);
-    if extended && point.y <= anchor.y && point.y <= top_zone {
-        return Some(Direction::Up);
-    }
-    None
-}
-
-/// Entrada/salida mínima del bucle: Win32 en producción, guion en pruebas.
-trait ScrollIo {
-    fn now(&self) -> Instant;
-    fn sleep(&mut self, duration: Duration);
-    fn pointer(&mut self) -> Option<PointI>;
-    fn button_down(&self) -> bool;
-    fn escape(&self) -> bool;
-    fn wheel(&mut self, delta: i32) -> Result<(), String>;
-    fn capture(&mut self) -> Result<Region, String>;
-}
-
-/// Ritmo y topes del bucle; las pruebas los acortan.
-#[derive(Clone, Copy, Debug)]
-struct ScrollConfig {
-    settle: Duration,
-    retry: Duration,
-    step: Duration,
-    wheel_poll: Duration,
-    max_stall_edge: u32,
-    max_duration: Duration,
-}
-
-impl Default for ScrollConfig {
-    fn default() -> Self {
-        Self {
-            settle: SETTLE,
-            retry: RETRY,
-            step: STEP,
-            wheel_poll: WHEEL_POLL,
-            max_stall_edge: EDGE_MAX_STALL_TICKS,
-            max_duration: MAX_DURATION,
-        }
-    }
-}
-
-/// Cose un fotograma nuevo; `true` solo si añadió filas.
-fn sample(io: &mut dyn ScrollIo, stitcher: &mut FrameStitcher) -> Result<bool, String> {
-    let region = io.capture()?;
-    let frame =
-        Frame::new(region.width, region.height, &region.rgba).map_err(|error| error.to_string())?;
-    match stitcher.push(&frame) {
-        Ok(PushOutcome::Appended { .. }) => Ok(true),
-        Ok(_) => Ok(false),
-        Err(error) => Err(error.to_string()),
-    }
-}
-
-/// Bucle de desplazamiento y costura. Devuelve `None` solo si `Esc` cancela.
-fn run_scroll(
-    io: &mut dyn ScrollIo,
-    plan: ScrollPlan,
-    first: Region,
-    config: ScrollConfig,
-) -> Result<Option<Region>, String> {
-    let mut stitcher = FrameStitcher::live();
-    let frame =
-        Frame::new(first.width, first.height, &first.rgba).map_err(|error| error.to_string())?;
-    stitcher.push(&frame).map_err(|error| error.to_string())?;
-    let initial_height = stitcher.height();
-    let start = io.now();
-    let mut stalled = 0_u32;
-    let mut extended = false;
-
-    let mut paused = false;
-    let mut replay = plan.drive == ScrollDrive::Wheel;
-    loop {
-        if io.escape() {
-            return Ok(None);
-        }
-        if !io.button_down() || io.now().duration_since(start) >= config.max_duration {
-            break;
-        }
-        let Some(point) = io.pointer() else { break };
-        let direction = edge_direction(
-            plan.selection,
-            plan.anchor,
-            point,
-            plan.edge_top,
-            plan.edge_bottom,
-            extended,
-        );
-        // Salir del borde pausa el avance sin cerrar el marco ni perder la rueda.
-        if direction.is_none() {
-            paused = false;
-            stalled = 0;
-        }
-        let step = if replay {
-            replay = false;
-            Some(Direction::Down)
-        } else {
-            direction.filter(|_| !paused)
-        };
-        if let Some(dir) = step {
-            io.wheel(if dir == Direction::Up {
-                WHEEL_DELTA
-            } else {
-                -WHEEL_DELTA
-            })?;
-            io.sleep(config.settle);
-            if io.escape() {
-                return Ok(None);
-            }
-            if dir == Direction::Up {
-                // El acumulador solo añade filas hacia abajo.
-                io.sleep(config.step.saturating_sub(config.settle));
-                continue;
-            }
-        } else {
-            io.sleep(config.wheel_poll);
-        }
-        let mut appended = sample(io, &mut stitcher)?;
-        if !appended && step.is_some() && io.button_down() {
-            io.sleep(config.retry);
-            appended = sample(io, &mut stitcher)?;
-        }
-        if appended {
-            extended = stitcher.height() > initial_height;
-            stalled = 0;
-        } else if step.is_some() {
-            stalled += 1;
-            paused = stalled >= config.max_stall_edge;
-        }
-        if step.is_some() {
-            io.sleep(config.step.saturating_sub(config.settle));
-        }
-    }
-
-    let image = stitcher.finish();
-    Ok(Some(Region {
-        width: image.width,
-        height: image.height,
-        rgba: image.rgba,
-    }))
 }
 
 /// Ventana de nivel superior bajo `point`, sin contar el overlay.
@@ -311,94 +132,11 @@ fn activate(target: HWND) {
     }
 }
 
-/// Franjas exteriores al recorte, transparentes al ratón incluso en el borde.
-struct Outline(Vec<HWND>);
-impl Outline {
-    fn show(rect: RectI) -> Result<Self, String> {
-        use std::ptr::{null, null_mut};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{
-            CreateWindowExW, LWA_ALPHA, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow,
-            WS_BORDER, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-            WS_EX_TRANSPARENT, WS_POPUP,
-        };
-        let mut outline = Self(Vec::with_capacity(4));
-        let (x, y) = (rect.left, rect.top);
-        let (w, h) = (rect.right - x, rect.bottom - y);
-        let b = 4;
-        for (left, top, width, height) in [
-            (x - b, y - b, w + 2 * b, b),
-            (x - b, rect.bottom, w + 2 * b, b),
-            (x - b, y, b, h),
-            (rect.right, y, b, h),
-        ] {
-            // SAFETY: STATIC es una clase del sistema, sin datos de usuario.
-            let hwnd = unsafe {
-                CreateWindowExW(
-                    WS_EX_LAYERED
-                        | WS_EX_TRANSPARENT
-                        | WS_EX_NOACTIVATE
-                        | WS_EX_TOOLWINDOW
-                        | WS_EX_TOPMOST,
-                    windows_sys::w!("STATIC"),
-                    null(),
-                    WS_POPUP | WS_BORDER,
-                    left,
-                    top,
-                    width,
-                    height,
-                    null_mut(),
-                    null_mut(),
-                    null_mut(),
-                    null(),
-                )
-            };
-            if hwnd.is_null() {
-                return Err(os_error("CreateWindowExW (marco)"));
-            }
-            outline.0.push(hwnd);
-            // SAFETY: ventana propia viva hasta soltar el marco.
-            unsafe {
-                if SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) == 0 {
-                    return Err(os_error("SetLayeredWindowAttributes (marco)"));
-                }
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            }
-        }
-        Ok(outline)
-    }
-}
-impl Drop for Outline {
-    fn drop(&mut self) {
-        for &hwnd in &self.0 {
-            // SAFETY: ventanas creadas en este mismo hilo.
-            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd) };
-        }
-    }
-}
-
-/// Implementación real: captura de pantalla del rectángulo y rueda sintética.
-struct Win32ScrollIo {
+struct Input {
     target: HWND,
     anchor: PointI,
-    selection: ScreenRect,
 }
-
-impl ScrollIo for Win32ScrollIo {
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-
-    fn sleep(&mut self, duration: Duration) {
-        let end = Instant::now() + duration;
-        while self.button_down() && !self.escape() && Instant::now() < end {
-            super::live::pump_messages();
-            std::thread::sleep(
-                end.saturating_duration_since(Instant::now())
-                    .min(Duration::from_millis(12)),
-            );
-        }
-    }
-
+impl Input {
     fn pointer(&mut self) -> Option<PointI> {
         let mut point = POINT::default();
         // SAFETY: `point` is a valid out-param.
@@ -466,41 +204,243 @@ impl ScrollIo for Win32ScrollIo {
         }
         Ok(())
     }
-
-    fn capture(&mut self) -> Result<Region, String> {
-        capture_screen_rect(self.selection)
+}
+pub(crate) fn edge_direction(
+    selection: RectI,
+    anchor: PointI,
+    point: PointI,
+    top: i32,
+    bottom: i32,
+) -> Option<Direction> {
+    if selection.is_empty() {
+        return None;
+    }
+    if point.y > anchor.y && point.y >= bottom.saturating_sub(EDGE_ZONE) {
+        Some(Direction::Down)
+    } else if point.y < anchor.y && point.y <= top.saturating_add(EDGE_ZONE) {
+        Some(Direction::Up)
+    } else {
+        None
     }
 }
 
-/// Punto de entrada desde el overlay: activa el destino y cose su desplazamiento.
+fn selection(client: RectI, anchor: PointI, point: PointI) -> RectI {
+    let span = |a: i32, b: i32, start: i32, end: i32| {
+        let lo = a.min(b).clamp(start, end - 1);
+        (lo, a.max(b).clamp(lo + 1, end))
+    };
+    let (left, right) = span(anchor.x, point.x, client.left, client.right);
+    let (top, bottom) = span(anchor.y, point.y, client.top, client.bottom);
+    RectI::new(left, top, right, bottom)
+}
+
+fn crop(client: RectI, r: RectI) -> Crop {
+    Crop {
+        left: r.left - client.left,
+        top: r.top - client.top,
+        width: r.width(),
+        height: r.height(),
+        frame: (client.width(), client.height()),
+    }
+}
+
+struct Progress {
+    height: AtomicI64,
+    position: AtomicI64,
+}
+
+enum Update {
+    Resize(RectI),
+    Finish(RectI),
+}
+
+/// El DIB contiene BGRX. Comparar en el orden nativo evita convertir
+/// toda la ventana en cada muestra. Solo se convierte el recorte final.
+fn collect(
+    target: usize,
+    client: RectI,
+    initial: RectI,
+    rx: mpsc::Receiver<Update>,
+    progress: &Progress,
+    ready: mpsc::SyncSender<()>,
+) -> Result<Option<Region>, String> {
+    let hwnd = target as HWND;
+    let mut surface = Surface::new(hwnd, client.width_u32(), client.height_u32())?;
+    let mut live =
+        Live::new(crop(client, initial), surface.sample_bgra()?).map_err(|e| e.to_string())?;
+    if ready.send(()).is_err() {
+        return Ok(None);
+    }
+    loop {
+        let start = Instant::now();
+        let finish = loop {
+            match rx.try_recv() {
+                Ok(Update::Resize(rect)) => live.crop = crop(client, rect),
+                Ok(Update::Finish(rect)) => {
+                    live.crop = crop(client, rect);
+                    break true;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => return Ok(None),
+                Err(mpsc::TryRecvError::Empty) => break false,
+            }
+        };
+        if client_rect(hwnd) != Some(client) {
+            return Err("La ventana cambió durante la captura".into());
+        }
+        live.fold(client.width(), client.height(), surface.sample_bgra()?)
+            .map_err(|e| e.to_string())?;
+        progress.position.store(live.position(), Ordering::Relaxed);
+        progress
+            .height
+            .store(live.output_height(), Ordering::Relaxed);
+        if finish {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25).saturating_sub(start.elapsed()));
+    }
+    let mut region = live.finish();
+    for px in region.rgba.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+    }
+    Ok(Some(region))
+}
+
+/// Pausar al perder el solape o llegar al final. Para reanudar basta
+/// retirar el puntero o recuperar el movimiento con la rueda manual.
+struct Drive {
+    zone: Option<Direction>,
+    next: Instant,
+    last_change: Instant,
+    position: i64,
+    replay: Option<i32>,
+}
+impl Drive {
+    fn new(start: Instant, drive: ScrollDrive) -> Self {
+        Self {
+            zone: None,
+            next: start,
+            last_change: start,
+            position: 0,
+            replay: match drive {
+                ScrollDrive::Wheel(delta) => Some(delta),
+                ScrollDrive::Edge => None,
+            },
+        }
+    }
+    fn tick(&mut self, now: Instant, zone: Option<Direction>, position: i64) -> Option<i32> {
+        if self.zone != zone {
+            self.zone = zone;
+            self.next = now + Duration::from_millis(200);
+            self.last_change = now;
+        }
+        if self.position != position {
+            self.position = position;
+            self.last_change = now;
+        }
+        if let Some(delta) = self.replay.take() {
+            return Some(delta);
+        }
+        if now < self.next || now.duration_since(self.last_change) >= Duration::from_millis(1200) {
+            return None;
+        }
+        let dir = zone?;
+        self.next = now + STEP;
+        Some(match dir {
+            Direction::Up => WHEEL_DELTA / 4,
+            Direction::Down => -WHEEL_DELTA / 4,
+        })
+    }
+}
+
+fn track(
+    mut input: Input,
+    client: RectI,
+    plan: ScrollPlan,
+    progress: &Progress,
+    tx: mpsc::Sender<Update>,
+    mut outline: Outline,
+    worker: &std::thread::ScopedJoinHandle<'_, Result<Option<Region>, String>>,
+) -> Result<(), String> {
+    let start = Instant::now();
+    let mut drive = Drive::new(start, plan.drive);
+    let mut previous = None;
+    loop {
+        super::live::pump_messages();
+        if worker.is_finished() || input.escape() {
+            return Ok(());
+        }
+        let Some(point) = input.pointer() else {
+            return Ok(());
+        };
+        let rect = selection(client, plan.anchor, point);
+        let now = Instant::now();
+        if !input.button_down() || now.duration_since(start) >= MAX_DURATION {
+            let _ = tx.send(Update::Finish(rect));
+            return Ok(());
+        }
+        if previous != Some(rect) {
+            if tx.send(Update::Resize(rect)).is_err() {
+                return Ok(());
+            }
+            previous = Some(rect);
+        }
+        outline.update(rect, progress.height.load(Ordering::Relaxed))?;
+        let zone = edge_direction(rect, plan.anchor, point, client.top, client.bottom);
+        if let Some(delta) = drive.tick(now, zone, progress.position.load(Ordering::Relaxed)) {
+            input.wheel(delta)?;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
 pub(crate) fn scroll_region(plan: ScrollPlan, first: Region) -> Result<Option<Region>, String> {
     let Some(target) = target_under(plan.anchor) else {
         return Ok(Some(first));
     };
     activate(target);
-    let mut plan = plan;
-    if let Some(rect) = client_rect(target) {
-        plan.edge_top = rect.top;
-        plan.edge_bottom = rect.bottom;
-    }
-    let selection = ScreenRect {
-        left: plan.selection.left,
-        top: plan.selection.top,
-        width: plan.selection.width_u32(),
-        height: plan.selection.height_u32(),
+    let Some(client) = client_rect(target) else {
+        return Ok(Some(first));
     };
-    if selection.width == 0 || selection.height == 0 {
+    let initial = selection(client, plan.anchor, plan.corner);
+    if !super::super::rect_contains_i64(client, plan.anchor.x.into(), plan.anchor.y.into()) {
         return Ok(Some(first));
     }
-    let _outline = Outline::show(plan.selection)?;
-    let mut io = Win32ScrollIo {
-        selection,
-        target,
-        anchor: plan.anchor,
+    drop(first);
+    let mut outline = Outline::new()?;
+    outline.update(initial, initial.height() as i64)?;
+    super::live::pump_messages();
+    let progress = Progress {
+        height: AtomicI64::new(initial.height() as i64),
+        position: AtomicI64::new(0),
     };
-    run_scroll(&mut io, plan, first, ScrollConfig::default())
+    let (tx, rx) = mpsc::channel();
+    let (ready, started) = mpsc::sync_channel(1);
+    let id = target as usize;
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| collect(id, client, initial, rx, &progress, ready));
+        let status = if started.recv().is_ok() {
+            track(
+                Input {
+                    target,
+                    anchor: plan.anchor,
+                },
+                client,
+                plan,
+                &progress,
+                tx,
+                outline,
+                &worker,
+            )
+        } else {
+            Ok(())
+        };
+        let image = worker
+            .join()
+            .map_err(|_| "Falló la lectura de la ventana")?;
+        status?;
+        image
+    })
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,301 +458,85 @@ mod tests {
         let selection = r(100, 100, 300, 500);
         let anchor = p(150, 120);
         assert_eq!(
-            edge_direction(selection, anchor, p(150, 490), 0, 500, false),
+            edge_direction(selection, anchor, p(150, 490), 0, 500),
             Some(Direction::Down)
         );
         assert_eq!(
-            edge_direction(selection, anchor, p(150, 520), 0, 500, false),
+            edge_direction(selection, anchor, p(150, 520), 0, 500),
             Some(Direction::Down),
             "más allá del borde también desplaza"
         );
         // Puntero fuera de la zona.
-        assert_eq!(
-            edge_direction(selection, anchor, p(150, 400), 0, 500, false),
-            None
-        );
+        assert_eq!(edge_direction(selection, anchor, p(150, 400), 0, 500), None);
         // También se puede llegar al borde después de comenzar con la rueda.
         assert_eq!(
-            edge_direction(r(100, 100, 300, 300), anchor, p(150, 490), 0, 500, false),
+            edge_direction(r(100, 100, 300, 300), anchor, p(150, 490), 0, 500),
             Some(Direction::Down)
         );
         // Arrastre hacia arriba: el borde inferior no se activa.
         assert_eq!(
-            edge_direction(selection, p(150, 490), p(150, 300), 0, 500, false),
+            edge_direction(selection, p(150, 490), p(150, 300), 0, 500),
             None
         );
         // Selección vacía.
         assert_eq!(
-            edge_direction(r(0, 0, 0, 0), anchor, p(150, 490), 0, 500, false),
+            edge_direction(r(0, 0, 0, 0), anchor, p(150, 490), 0, 500),
             None
         );
     }
 
     #[test]
-    fn top_edge_only_activates_after_the_capture_grew() {
+    fn top_edge_can_begin_a_reverse_drag() {
         let selection = r(100, 100, 300, 500);
         let anchor = p(150, 300);
         let top = p(150, 5);
-        assert_eq!(edge_direction(selection, anchor, top, 0, 520, false), None);
+
         assert_eq!(
-            edge_direction(selection, anchor, top, 0, 520, true),
+            edge_direction(selection, anchor, top, 0, 520),
             Some(Direction::Up)
         );
         // Solo por encima del ancla y dentro de la zona superior.
+        assert_eq!(edge_direction(selection, anchor, p(150, 40), 0, 520), None);
         assert_eq!(
-            edge_direction(selection, anchor, p(150, 40), 0, 520, true),
-            None
-        );
-        assert_eq!(
-            edge_direction(selection, p(150, 10), p(150, 40), 0, 520, true),
+            edge_direction(selection, p(150, 10), p(150, 40), 0, 520),
             None
         );
     }
 
-    /// Fuente sintética: filas únicas y desplazamiento entero de 10 px por muesca.
-    struct FakeIo {
-        clock: Instant,
-        elapsed: Duration,
-        pointer: PointI,
-        /// Posiciones que se consumen una por iteración; luego vale `pointer`.
-        pointers: std::collections::VecDeque<PointI>,
-        button: bool,
-        escape: bool,
-        wheels: Vec<i32>,
-        offset: i32,
-        max_offset: i32,
-        window: i32,
-        release_after: Option<u32>,
-        release_after_wheels: Option<u32>,
-    }
-
-    const FAKE_WIDTH: u32 = 40;
-    const FAKE_WINDOW: i32 = 100;
-
-    impl FakeIo {
-        fn new(pointer: PointI) -> Self {
-            Self {
-                clock: Instant::now(),
-                elapsed: Duration::ZERO,
-                pointer,
-                pointers: std::collections::VecDeque::new(),
-                button: true,
-                escape: false,
-                wheels: Vec::new(),
-                offset: 0,
-                max_offset: 200,
-                window: FAKE_WINDOW,
-                release_after: None,
-                release_after_wheels: None,
-            }
-        }
-
-        fn source_row(y: i32) -> [u8; 4] {
-            [y as u8, (y >> 8) as u8, 7, 255]
-        }
-
-        fn frame(&self) -> Region {
-            let mut rgba = Vec::with_capacity((FAKE_WIDTH as usize) * (self.window as usize) * 4);
-            for y in 0..self.window {
-                let row = Self::source_row(self.offset + y);
-                for _ in 0..FAKE_WIDTH {
-                    rgba.extend_from_slice(&row);
-                }
-            }
-            Region {
-                width: FAKE_WIDTH,
-                height: self.window as u32,
-                rgba,
-            }
-        }
-    }
-
-    impl ScrollIo for FakeIo {
-        fn now(&self) -> Instant {
-            self.clock + self.elapsed
-        }
-
-        fn sleep(&mut self, duration: Duration) {
-            self.elapsed += duration;
-        }
-
-        fn pointer(&mut self) -> Option<PointI> {
-            self.pointers.pop_front().or(Some(self.pointer))
-        }
-
-        fn button_down(&self) -> bool {
-            self.button
-        }
-
-        fn escape(&self) -> bool {
-            self.escape
-        }
-
-        fn wheel(&mut self, delta: i32) -> Result<(), String> {
-            self.wheels.push(delta);
-            self.offset = (self.offset - delta / WHEEL_DELTA * 10).clamp(0, self.max_offset);
-            if let Some(left) = &mut self.release_after_wheels {
-                *left = left.saturating_sub(1);
-                if *left == 0 {
-                    self.button = false;
-                }
-            }
-            Ok(())
-        }
-
-        fn capture(&mut self) -> Result<Region, String> {
-            if let Some(left) = &mut self.release_after {
-                *left = left.saturating_sub(1);
-                if *left == 0 {
-                    self.button = false;
-                }
-            }
-            Ok(self.frame())
-        }
-    }
-
-    fn first_frame(io: &FakeIo) -> Region {
-        io.frame()
-    }
-
-    fn plan(drive: ScrollDrive) -> ScrollPlan {
-        ScrollPlan {
-            drive,
-            anchor: p(10, 10),
-            selection: r(0, 0, FAKE_WIDTH as i32, FAKE_WINDOW),
-            edge_top: 0,
-            edge_bottom: FAKE_WINDOW,
-        }
-    }
-
-    fn short_config() -> ScrollConfig {
-        ScrollConfig {
-            settle: Duration::from_millis(10),
-            retry: Duration::from_millis(5),
-            step: Duration::from_millis(20),
-            wheel_poll: Duration::from_millis(1),
-            max_stall_edge: 3,
-            max_duration: Duration::from_secs(10),
-        }
-    }
-
     #[test]
-    fn edge_drive_extends_the_image_while_the_button_is_held() {
-        let mut io = FakeIo::new(p(10, 95));
-        io.release_after = Some(6);
-        let first = first_frame(&io);
-        let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
-            .unwrap()
-            .unwrap();
-        assert!(io.wheels.len() >= 3, "{:?}", io.wheels);
-        assert!(io.wheels.iter().all(|delta| *delta == -WHEEL_DELTA));
-        assert!(result.height > FAKE_WINDOW as u32, "{}", result.height);
-        // Filas continuas desde el origen: ni huecos ni duplicados.
-        for (i, row) in result.rgba.chunks(FAKE_WIDTH as usize * 4).enumerate() {
-            let expected = FakeIo::source_row(i as i32);
-            assert_eq!(row[..4], expected, "fila {i}");
-        }
-    }
-
-    #[test]
-    fn top_edge_scrolls_up_only_after_rows_were_appended() {
-        let mut io = FakeIo::new(p(10, 95));
-        io.pointers = [p(10, 95), p(10, 95), p(10, 95), p(10, 5), p(10, 5)]
-            .into_iter()
-            .collect();
-        io.release_after_wheels = Some(5);
-        let first = first_frame(&io);
-        let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
-            .unwrap()
-            .unwrap();
+    fn resize_across_anchor_and_clamp_to_negative_monitor() {
+        let client = r(-800, -50, 0, 600);
+        let anchor = p(-400, 200);
         assert_eq!(
-            io.wheels,
-            vec![
-                -WHEEL_DELTA,
-                -WHEEL_DELTA,
-                -WHEEL_DELTA,
-                WHEEL_DELTA,
-                WHEEL_DELTA
-            ]
+            selection(client, anchor, p(-700, 80)),
+            r(-700, 80, -400, 200)
         );
-        assert!(result.height > FAKE_WINDOW as u32);
+        assert_eq!(selection(client, anchor, p(200, 720)), r(-400, 200, 0, 600));
+        assert_eq!(selection(client, anchor, anchor), r(-400, 200, -399, 201));
     }
-
     #[test]
-    fn top_edge_does_nothing_before_the_image_grows() {
-        let mut io = FakeIo::new(p(10, 5));
-        io.release_after = Some(2);
-        let first = first_frame(&io);
-        let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
-            .unwrap()
-            .unwrap();
-        assert!(io.wheels.is_empty());
-        assert_eq!(result.height, FAKE_WINDOW as u32);
+    fn manual_wheel_replays_once_in_either_direction() {
+        for d in [-120, 120, -30] {
+            let now = Instant::now();
+            let mut drive = Drive::new(now, ScrollDrive::Wheel(d));
+            assert_eq!(drive.tick(now, None, 0), Some(d));
+            assert_eq!(drive.tick(now + STEP, None, 0), None);
+        }
     }
-
     #[test]
-    fn stalled_edge_pauses_injection_until_release() {
-        let mut io = FakeIo::new(p(10, 95));
-        io.release_after = Some(10);
-        io.max_offset = 0; // La rueda no mueve nada: no hay filas nuevas.
-        let first = first_frame(&io);
-        let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
-            .unwrap()
-            .unwrap();
-        assert!(!io.button);
-        assert_eq!(io.wheels.len(), 3, "tope de ticks sin avance");
-        assert_eq!(result.height, FAKE_WINDOW as u32);
-    }
-
-    #[test]
-    fn leaving_the_edge_pauses_until_reentry_or_release() {
-        let mut io = FakeIo::new(p(10, 50));
-        io.pointers = [p(10, 95), p(10, 50), p(10, 95)].into_iter().collect();
-        io.release_after = Some(5);
-        let first = first_frame(&io);
-        let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
-            .unwrap()
-            .unwrap();
-        assert_eq!(io.wheels, vec![-120, -120]);
-        assert_eq!(result.height, FAKE_WINDOW as u32 + 20);
-    }
-
-    #[test]
-    fn wheel_drive_repumps_once_and_observes_until_release() {
-        let mut io = FakeIo::new(p(10, 50));
-        io.release_after = Some(4);
-        let first = first_frame(&io);
-        let result = run_scroll(&mut io, plan(ScrollDrive::Wheel), first, short_config())
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            io.wheels,
-            vec![-WHEEL_DELTA],
-            "solo repone la primera muesca"
-        );
-        assert!(result.height > FAKE_WINDOW as u32, "{}", result.height);
-    }
-
-    #[test]
-    fn wheel_then_edge_keeps_the_same_capture() {
-        let mut io = FakeIo::new(p(10, 95));
-        io.pointers.push_back(p(10, 50));
-        io.release_after = Some(3);
-        let first = first_frame(&io);
-        let result = run_scroll(&mut io, plan(ScrollDrive::Wheel), first, short_config())
-            .unwrap()
-            .unwrap();
-        assert_eq!(io.wheels, vec![-120; 3]);
-        assert_eq!(result.height, FAKE_WINDOW as u32 + 30);
-    }
-
-    #[test]
-    fn escape_cancels_without_an_image() {
-        let mut io = FakeIo::new(p(10, 95));
-        io.escape = true;
-        let first = first_frame(&io);
-        let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config()).unwrap();
-        assert_eq!(result, None);
-        assert!(io.wheels.is_empty());
+    fn edge_pulses_pause_resume_and_reverse() {
+        let now = Instant::now();
+        let mut drive = Drive::new(now, ScrollDrive::Edge);
+        let mut tick = |ms, zone, pos| drive.tick(now + Duration::from_millis(ms), zone, pos);
+        let down = Some(Direction::Down);
+        let up = Some(Direction::Up);
+        assert_eq!(tick(0, down, 0), None);
+        assert_eq!(tick(200, down, 0), Some(-30));
+        assert_eq!(tick(215, down, 0), None);
+        assert_eq!(tick(240, down, 12), Some(-30));
+        assert_eq!(tick(1500, down, 12), None);
+        assert_eq!(tick(1600, None, 12), None);
+        assert_eq!(tick(1700, up, 12), None);
+        assert_eq!(tick(1900, up, 12), Some(30));
     }
 }

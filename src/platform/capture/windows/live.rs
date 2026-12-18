@@ -274,13 +274,21 @@ pub(crate) fn hud_rect(client: RectI, work: RectI, width: i32, height: i32) -> R
 }
 
 /// Registro de clase de ventana con `UnregisterClassW` en `Drop`.
-struct WindowClass {
-    name: Vec<u16>,
-    instance: HINSTANCE,
+pub(super) struct WindowClass {
+    pub(super) name: Vec<u16>,
+    pub(super) instance: HINSTANCE,
 }
 
 impl WindowClass {
     fn register(prefix: &str, procedure: WNDPROC) -> Result<Self, String> {
+        Self::with_background(prefix, procedure, null_mut())
+    }
+
+    pub(super) fn with_background(
+        prefix: &str,
+        procedure: WNDPROC,
+        brush: windows_sys::Win32::Graphics::Gdi::HBRUSH,
+    ) -> Result<Self, String> {
         static CLASS_COUNTER: AtomicU32 = AtomicU32::new(0);
         // SAFETY: NULL module name returns this process's HMODULE; no invariants.
         let instance = unsafe { GetModuleHandleW(null()) };
@@ -292,6 +300,7 @@ impl WindowClass {
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: procedure,
+            hbrBackground: brush,
             hInstance: instance,
             lpszClassName: name.as_ptr(),
             ..WNDCLASSEXW::default()
@@ -763,7 +772,7 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
 
 mod motion;
 use motion::Motion;
-mod surface;
+pub(super) mod surface;
 use surface::{Surface, client_screen_rect};
 
 // ---------------------------------------------------------------------------
