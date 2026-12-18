@@ -92,6 +92,40 @@ if [ "$APPDIR_ONLY" -eq 1 ]; then
     exit 0
 fi
 
+# The scroll-capture pipeline (pipewiresrc ! videoconvert ! fakesink) loads
+# its GStreamer plugins with dlopen, so linuxdeploy would never bundle them
+# from DT_NEEDED alone. Stage the plugins and the plugin scanner next to the
+# bundled libgstreamer before linuxdeploy runs: it then bundles their
+# libraries too, and the bundled libgstreamer finds the plugins beside
+# itself instead of in the host plugin directory (which the AppImage
+# runtime does not shadow, but a relocated libgstreamer does not search).
+GST_PLUGIN_SRC=
+for dir in /usr/lib/gstreamer-1.0 \
+    /usr/lib/x86_64-linux-gnu/gstreamer-1.0 \
+    /usr/lib/aarch64-linux-gnu/gstreamer-1.0 \
+    /usr/lib/arm-linux-gnueabihf/gstreamer-1.0 \
+    /usr/local/lib/gstreamer-1.0; do
+    if [ -f "$dir/libgstpipewire.so" ]; then
+        GST_PLUGIN_SRC=$dir
+        break
+    fi
+done
+[ -n "$GST_PLUGIN_SRC" ] || die "libgstpipewire.so not found: install the GStreamer PipeWire plugin (gstreamer1.0-pipewire on Debian/Ubuntu)"
+GST_PLUGIN_DEST=$APPDIR/usr/lib/gstreamer-1.0
+mkdir -p "$GST_PLUGIN_DEST"
+cp "$GST_PLUGIN_SRC/libgstpipewire.so" "$GST_PLUGIN_DEST/"
+if [ -f "$GST_PLUGIN_SRC/libgstvideoconvert.so" ]; then
+    cp "$GST_PLUGIN_SRC/libgstvideoconvert.so" "$GST_PLUGIN_DEST/"
+elif [ -f "$GST_PLUGIN_SRC/libgstvideoconvertscale.so" ]; then
+    cp "$GST_PLUGIN_SRC/libgstvideoconvertscale.so" "$GST_PLUGIN_DEST/"
+else
+    die "no videoconvert plugin in $GST_PLUGIN_SRC: install gstreamer1.0-plugins-base"
+fi
+[ -f "$GST_PLUGIN_SRC/libgstcoreelements.so" ] || die "libgstcoreelements.so (fakesink) not found in $GST_PLUGIN_SRC: install gstreamer1.0-plugins-base"
+cp "$GST_PLUGIN_SRC/libgstcoreelements.so" "$GST_PLUGIN_DEST/"
+[ -f "$GST_PLUGIN_SRC/gst-plugin-scanner" ] || die "gst-plugin-scanner not found in $GST_PLUGIN_SRC: install libgstreamer1.0-0"
+cp "$GST_PLUGIN_SRC/gst-plugin-scanner" "$GST_PLUGIN_DEST/"
+
 LINUXDEPLOY=${LINUXDEPLOY:-$(command -v linuxdeploy || true)}
 APPIMAGETOOL=${APPIMAGETOOL:-$(command -v appimagetool || true)}
 if [ -z "$LINUXDEPLOY" ] && [ -z "$APPIMAGETOOL" ]; then

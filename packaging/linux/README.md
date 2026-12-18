@@ -5,9 +5,14 @@ install. The real binary is built on Linux (or in the Linux CI job); Windows
 can only prepare metadata and test the package structure, as
 `docs/swarm/reports/XPLAT-06-linux-packaging-research.md` concludes.
 
-**Status (2026-12-11):** the scripts and metadata are validated structurally on
-Windows only. No real package has been built or installed on Linux, and the CI
-`linux-package` job has never run on GitHub. Nothing here is published.
+**Status (2026-12-18):** the AppImage build was validated on a real Linux
+desktop (Arch Linux, KDE Plasma Wayland): packaging with `linuxdeploy` and
+`appimagetool`, launch via FUSE and with `--appimage-extract-and-run`,
+`--desktop-capabilities` output identical to the bare binary, and a panel
+smoke test. Interactive capture, tray and global shortcuts were not re-tested
+through the AppImage. The `.deb` was verified on WSL2; see
+`docs/linux-validacion.md`. CI and the release workflow now build the
+AppImage; the first GitHub run happens with the next push/tag.
 
 ## Formats
 
@@ -153,6 +158,21 @@ bundle libraries, and `appimagetool` to produce
 with install instructions. On Ubuntu 24.04 the AppImage needs `libfuse2t64`
 or `--appimage-extract-and-run`.
 
+The scroll pipeline loads its GStreamer plugins (`pipewiresrc`,
+`videoconvert`, `fakesink`) with `dlopen`, so the script also stages those
+plugin files plus `gst-plugin-scanner` into `usr/lib/gstreamer-1.0/` before
+`linuxdeploy` runs; their libraries are bundled too and the bundled
+`libgstreamer` finds the plugins next to itself. Without this the AppImage
+reports `GStreamer: missing pipewiresrc, videoconvert` in
+`--desktop-capabilities` even on a host with the plugins installed.
+
+`linuxdeploy`'s bundled `strip` (binutils 2.35) cannot read RELR sections
+(`.relr.dyn`) in current distribution libraries; on Arch Linux the build
+fails with `unknown type [0x13] section '.relr.dyn'`. Extract the
+`linuxdeploy` AppImage (`--appimage-extract`) and copy the host `strip`
+over `squashfs-root/usr/bin/strip`, then point `LINUXDEPLOY` at the
+extracted binary. The CI workflow does exactly this.
+
 ## Building the tarball
 
 ```sh
@@ -205,10 +225,13 @@ registration even when its service `PATH` lacks `~/.local/bin`.
 
 `.github/workflows/ci.yml` gets a `linux-package` job on `ubuntu-24.04`:
 it installs the build libraries plus `desktop-file-utils` and `appstream`,
-builds the `.deb` and the tarball, and uploads them with
-`actions/upload-artifact`. The AppImage step is commented out: it needs two
-downloaded AppImages and FUSE, and the AppDir has not been validated on a real
-Linux desktop yet.
+builds the `.deb`, the tarball and the AppImage, and uploads them with
+`actions/upload-artifact`. The AppImage step downloads a pinned `linuxdeploy`
+and `appimagetool`, runs the extracted `linuxdeploy` with the runner's
+`strip` (see the RELR note above) and `appimagetool` via
+`--appimage-extract-and-run` (no FUSE needed on the runner). The release
+workflow builds the AppImage the same way and copies it next to the `.deb`
+and tarball in `dist/`.
 
 Signing: a standalone `.deb` is not signed; for now GitHub Releases plus a
 `SHA256SUMS` file is enough. An apt repository (signed `InRelease`) is only
@@ -241,7 +264,16 @@ Not validated (needs real Linux):
 - `cargo build --release` for Linux and the real `.deb` with `dpkg-deb`,
   `appstreamcli validate`, `desktop-file-validate`, `lintian`,
   `apt install`, menu integration and uninstall.
-- `build-appimage.sh` with `linuxdeploy`/`appimagetool` and FUSE.
+- `build-appimage.sh` end to end on Arch Linux (KDE Plasma Wayland,
+  2026-12-18) with the extracted `linuxdeploy` and the host `strip`:
+  AppImage built, launched via FUSE and with
+  `--appimage-extract-and-run`, `--desktop-capabilities` identical to the
+  bare binary (`GStreamer: OK` after bundling the PipeWire/videoconvert/
+  coreelements plugins), and a `CAPTURADOR_SHOT=panel` smoke test on an
+  isolated D-Bus session (process alive, no panic). The local Arch build
+  is not the portable reference: the `ubuntu-24.04` CI build (glibc 2.39)
+  is. Interactive capture, tray and global shortcuts through the AppImage
+  were not re-tested.
 - `build-tarball.sh` with a real binary and `install.sh`.
 - Runtime behaviour: X11 capture, global hotkeys, tray, clipboard, portals,
   Vulkan drivers, Wayland.
