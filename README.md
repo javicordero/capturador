@@ -16,21 +16,9 @@
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
 <p align="center">
-  <a href="#my-pc-my-software">The project</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
+  <a href="#my-pc-my-software">The project</a> · <a href="#download-capturador-100">Download</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
   · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
-
-## Download Capturador 1.0.0
-
-Tested on Linux and Windows. Linux requires glibc 2.39 or later.
-
-| Platform | Direct download |
-| --- | --- |
-| Windows x64 | [Installer (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x64-setup.exe) |
-| Debian / Ubuntu amd64 | [Package (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.0/capturador_1.0.0-1_amd64.deb) |
-| Linux x86_64 | [Per-user install (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x86_64.tar.gz) |
-
-[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.0/SHA256SUMS) · [Release notes](https://github.com/javicordero/capturador/releases/tag/v1.0.0)
 
 [![Capturador in action: sessions, scrolling, combining screenshots and local history](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4)
 
@@ -67,6 +55,18 @@ I wanted to build something, but I couldn’t decide what. Then I thought: why n
 I started with a bare Arch Linux install and began building every app I needed. Capturador became **#001** because I needed a screenshot just to show you the empty desktop.
 
 [Explore My PC, My Software →](https://mypcmysoftware.com/en/)
+
+## Download Capturador 1.0.0
+
+Tested on Linux and Windows. Linux requires glibc 2.39 or later.
+
+| Platform | Direct download |
+| --- | --- |
+| Windows x64 | [Installer (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x64-setup.exe) |
+| Debian / Ubuntu amd64 | [Package (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.0/capturador_1.0.0-1_amd64.deb) |
+| Linux x86_64 | [Per-user install (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x86_64.tar.gz) |
+
+[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.0/SHA256SUMS) · [Release notes](https://github.com/javicordero/capturador/releases/tag/v1.0.0)
 
 ## Install with AI
 
