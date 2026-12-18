@@ -5,6 +5,10 @@
 //! - `Png` → los bytes PNG de la captura.
 //! - `UnicodeText` → `text/plain;charset=utf-8` con una ruta por línea.
 //!
+//! Copiar la imagen publica la oferta completa; «copiar ruta» publica solo
+//! `UnicodeText`, sin lista de archivos ni PNG, para que al pegar en otra
+//! aplicación llegue el texto de la ruta y no la captura como archivo o imagen.
+//!
 //! `Dib`/`DibV5` y los marcadores de Windows no se preparan: en Linux no
 //! tienen equivalente (el backend los omite) y un lote con imagen sigue
 //! llevando su PNG.
@@ -53,21 +57,19 @@ pub fn publish(
     owner.publish(expected_sequence, &mut formats)
 }
 
-/// Publica solo rutas: lista de archivos y su texto plano.
+/// Formato de «copiar ruta»: solo texto Unicode, una ruta por línea.
+fn path_formats(paths: &[PathBuf]) -> Result<[(ClipboardFormat, ClipboardBlock); 1], String> {
+    let text = path_lines(paths)?;
+    Ok([(ClipboardFormat::UnicodeText, block(text.as_bytes())?)])
+}
+
+/// Publica solo las rutas como texto plano.
 pub fn publish_paths(
     owner: &ClipboardOwner,
     paths: &[PathBuf],
     expected_sequence: u32,
 ) -> Result<(), String> {
-    if paths.is_empty() {
-        return Err("Selecciona al menos una captura".to_string());
-    }
-    let files = uri_list(paths)?;
-    let text = path_lines(paths)?;
-    let mut formats = [
-        (ClipboardFormat::FileList, block(files.as_bytes())?),
-        (ClipboardFormat::UnicodeText, block(text.as_bytes())?),
-    ];
+    let mut formats = path_formats(paths)?;
     owner.publish(expected_sequence, &mut formats)
 }
 
@@ -149,6 +151,15 @@ mod tests {
         assert!(uri_list(&[PathBuf::from("foto.png")]).is_err());
         assert!(path_lines(&[PathBuf::from("foto.png")]).is_err());
         assert!(uri_list(&[]).is_err());
+    }
+
+    #[test]
+    fn copy_path_publishes_only_plain_text() {
+        let formats =
+            path_formats(&[PathBuf::from("/a/b.png"), PathBuf::from("/c d/e.png")]).unwrap();
+        assert_eq!(formats.len(), 1);
+        assert_eq!(formats[0].0, ClipboardFormat::UnicodeText);
+        assert_eq!(formats[0].1.bytes(), b"/a/b.png\n/c d/e.png");
     }
 
     #[test]
