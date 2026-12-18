@@ -195,6 +195,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod geometry;
 mod limits;
 mod pixels;
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) mod region_scroll;
 pub(crate) mod stitching;
 
 #[cfg(windows)]

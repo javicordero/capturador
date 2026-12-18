@@ -21,8 +21,7 @@ use std::{
 
 mod focus;
 mod kwin;
-mod live;
-use live::Live;
+use crate::platform::capture::region_scroll::Live;
 
 enum Command {
     Arm(Option<Instant>),

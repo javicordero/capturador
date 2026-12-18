@@ -1,9 +1,11 @@
 //! La franja de referencia permanece estable mientras el usuario ajusta
 //! la selección. El último fotograma permite ampliarla fuera de la franja.
-use super::*;
+use super::Region;
 use crate::platform::capture::stitching::DEFAULT_MAX_STITCH_BYTES;
+use anyhow::{Result, ensure};
+use desktop_region::Crop;
 
-pub(super) struct Live {
+pub(crate) struct Live {
     pub crop: Crop,
     initial: Crop,
     rows: std::collections::VecDeque<u8>,
@@ -33,6 +35,7 @@ impl Live {
         Ok(this)
     }
 
+    #[cfg(target_os = "linux")]
     pub fn strip_height(&self) -> i32 {
         self.initial.height
     }
