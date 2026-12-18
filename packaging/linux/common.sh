@@ -102,7 +102,12 @@ render_metainfo() {
     version=$(app_version)
     date=$(release_date)
     mkdir -p "$(dirname "$out")"
-    sed -e "s/@VERSION@/$version/g" -e "s/@RELEASE_DATE@/$date/g" \
+    release_type=development
+    if [ "${GITHUB_REF:-}" = "refs/tags/v$version" ]; then
+        release_type=stable
+    fi
+    sed -e "s/type=\"development\"/type=\"$release_type\"/" \
+        -e "s/@VERSION@/$version/g" -e "s/@RELEASE_DATE@/$date/g" \
         "$LINUX_DIR/$APP_ID.metainfo.xml" > "$out"
 }
 
@@ -170,12 +175,19 @@ runtime_depends() {
         for soname in $(readelf -d "$binary" 2>/dev/null |
             sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
             package=$(dpkg -S "$soname" 2>/dev/null | head -n 1 | cut -d: -f1) || true
-            if [ -n "$package" ]; then packages="$packages,$package"; fi
+            if [ -n "$package" ] && [ "$package" != libc6 ]; then packages="$packages,$package"; fi
         done
+    fi
+    # Require the highest GLIBC symbol version imported by this binary.
+    libc=libc6
+    if command -v readelf >/dev/null 2>&1; then
+        minimum=$(LC_ALL=C readelf --version-info "$binary" 2>/dev/null |
+            sed -n 's/.*Name: GLIBC_\([0-9][0-9.]*\) .*/\1/p' | sort -V | tail -1)
+        if [ -n "$minimum" ]; then libc="libc6 (>= $minimum)"; fi
     fi
     # Loaded at run time (dlopen), so readelf cannot see them:
     # xkbcommon (keyboard), wayland-client, libxcb (X11) and Vulkan (rendering).
-    packages="$packages,libc6,libxkbcommon0,libwayland-client0,libxcb1,libvulkan1,libgstreamer1.0-0"
+    packages="$packages,$libc,libxkbcommon0,libwayland-client0,libxcb1,libvulkan1,libgstreamer1.0-0"
     printf '%s\n' "$packages" |
         tr ',' '\n' |
         sed 's/^[[:space:]]*//;s/[[:space:]]*$//' |
