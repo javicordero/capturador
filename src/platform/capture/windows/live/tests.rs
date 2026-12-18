@@ -70,6 +70,30 @@ fn machine_escape_cancels_and_a_second_down_does_not_restart() {
     assert_eq!(machine.on_event(down()), LiveAction::Ignore);
 }
 
+// --- hilo de hooks: la cola llega a la sesión en orden --------------------
+
+#[test]
+fn the_pump_drains_queued_hook_events_in_order() {
+    HOOK_EVENTS.with(|queue| queue.borrow_mut().clear());
+    push_hook_event(LiveEvent::ButtonDown { x: 1, y: 2 });
+    push_hook_event(LiveEvent::Wheel {
+        delta: -120,
+        horizontal: false,
+    });
+    let (tx, rx) = channel();
+    drain_hook_events(&tx);
+    assert_eq!(rx.try_recv(), Ok(LiveEvent::ButtonDown { x: 1, y: 2 }));
+    assert_eq!(
+        rx.try_recv(),
+        Ok(LiveEvent::Wheel {
+            delta: -120,
+            horizontal: false
+        })
+    );
+    assert!(rx.try_recv().is_err());
+    assert!(HOOK_EVENTS.with(|queue| queue.borrow().is_empty()));
+}
+
 // --- hook de ratón: carrera del clic rápido ------------------------------
 
 #[test]

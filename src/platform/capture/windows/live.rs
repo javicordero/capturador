@@ -63,7 +63,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::mem::size_of;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -184,8 +187,10 @@ trait LiveInput {
     }
 }
 
-/// Entrada real: drena lo que los hooks de bajo nivel encolaron en este hilo.
-struct HookInput;
+/// Entrada real: recibe los eventos que el hilo de hooks encola.
+struct HookInput {
+    events: Receiver<LiveEvent>,
+}
 
 impl LiveInput for HookInput {
     fn cursor(&self) -> Option<PointI> {
@@ -195,7 +200,7 @@ impl LiveInput for HookInput {
     }
 
     fn next_event(&mut self) -> Option<LiveEvent> {
-        HOOK_EVENTS.with(|events| events.borrow_mut().pop_front())
+        self.events.try_recv().ok()
     }
 }
 
@@ -563,6 +568,99 @@ impl Drop for LowLevelHooks {
     }
 }
 
+/// Hilo dedicado al bombeo de los hooks de bajo nivel.
+///
+/// El callback del hook solo encola; el hilo de la sesión hace la captura, el
+/// cosido y el reenvío de la rueda. Si ambos compartieran hilo, una muestra
+/// lenta superaría `LowLevelHooksTimeout` y Windows descartaría eventos (la
+/// rueda intermedia se perdía y la ventana objetivo no se desplazaba).
+struct HookPump {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl HookPump {
+    /// Arranca el bombeo y devuelve el extremo receptor de sus eventos.
+    fn start() -> Result<(Self, Receiver<LiveEvent>), String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (events_tx, events_rx) = channel();
+        let (ready_tx, ready_rx) = channel();
+        let thread = std::thread::Builder::new()
+            .name("capturador-hook-pump".into())
+            .spawn({
+                let stop = Arc::clone(&stop);
+                move || pump_hooks(&stop, &events_tx, &ready_tx)
+            })
+            .map_err(|error| format!("No se pudo crear el hilo de hooks: {error}"))?;
+        match ready_rx.recv() {
+            Ok(Ok(())) => Ok((
+                Self {
+                    stop,
+                    thread: Some(thread),
+                },
+                events_rx,
+            )),
+            Ok(Err(error)) => {
+                let _ = thread.join();
+                Err(error)
+            }
+            Err(_) => Err("El hilo de hooks terminó antes de arrancar.".to_string()),
+        }
+    }
+}
+
+impl Drop for HookPump {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Cuerpo del hilo de hooks: instala, bombea y encamina los eventos.
+fn pump_hooks(stop: &AtomicBool, events: &Sender<LiveEvent>, ready: &Sender<Result<(), String>>) {
+    let hooks = match LowLevelHooks::install() {
+        Ok(hooks) => hooks,
+        Err(error) => {
+            let _ = ready.send(Err(error));
+            return;
+        }
+    };
+    let _ = ready.send(Ok(()));
+    let mut message = MSG::default();
+    while !stop.load(Ordering::Acquire) {
+        // SAFETY: `message` is a valid out-param; this thread owns the hooks and
+        // pumps their callbacks here. No window of this thread needs dispatch.
+        while unsafe { PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) } != 0 {
+            // SAFETY: `message` was filled by `PeekMessageW`.
+            unsafe {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+        drain_hook_events(events);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // Últimos callbacks pendientes antes de desinstalar.
+    drain_hook_events(events);
+    HOOK_MODE.with(|mode| mode.set(HookMode::Disengaged));
+    drop(hooks);
+}
+
+/// Vacía la cola del hilo de hooks hacia el canal de la sesión.
+fn drain_hook_events(events: &Sender<LiveEvent>) {
+    HOOK_EVENTS.with(|queue| {
+        let mut queue = queue.borrow_mut();
+        while let Some(event) = queue.pop_front() {
+            if events.send(event).is_err() {
+                queue.clear();
+                break;
+            }
+        }
+    });
+}
+
 /// Acción del hook de ratón para un mensaje.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MouseHookAction {
@@ -759,9 +857,8 @@ struct SessionConfig {
 
 fn pump_messages() {
     let mut message = MSG::default();
-    // SAFETY: `message` is a valid out-param; this thread owns the hooks and
-    // windows pumped here. `PeekMessageW` also dispatches pending low-level hook
-    // callbacks, which only enqueue events.
+    // SAFETY: `message` is a valid out-param; this thread owns the HUD window
+    // pumped here. The hooks are pumped by their own thread (`HookPump`).
     while unsafe { PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) } != 0 {
         // SAFETY: `message` was filled by `PeekMessageW`.
         unsafe {
@@ -969,9 +1066,9 @@ impl TargetSource for CursorTargets {
 /// terminar; `Esc` cancela. Devuelve `Ok(None)` solo al cancelar.
 pub fn live_capture() -> Result<Option<Region>, String> {
     ensure_per_monitor_v2()?;
-    let _hooks = LowLevelHooks::install()?;
+    let (pump, events) = HookPump::start()?;
     let mut targets = CursorTargets;
-    let mut input = HookInput;
+    let mut input = HookInput { events };
     let config = SessionConfig {
         poll_interval: POLL_INTERVAL,
         deadline: None,
@@ -979,7 +1076,7 @@ pub fn live_capture() -> Result<Option<Region>, String> {
     };
     let result = run_session(&mut targets, &mut input, config);
     // También en los caminos de error: el hook deja de consumir entrada.
-    HOOK_MODE.with(|mode| mode.set(HookMode::Disengaged));
+    drop(pump);
     result
 }
 // ---------------------------------------------------------------------------
