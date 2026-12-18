@@ -2,6 +2,8 @@
 
 El panel y la CLI `--scroll-capture` seleccionan la misma ruta. El ancho lo fija la selección; crece la imagen de salida, no la geometría visible del escritorio. El selector usa las dimensiones exactas al soltar. El primer fotograma se guarda antes de abrirlo.
 
+> **OpenCode en Wayland:** las flechas pueden recorrer el historial del editor. Antes de retomar el envío de rueda, consulta el [incidente del 18 de diciembre de 2026](#incidente-de-entrada-en-kde-wayland-2026-12-18).
+
 ## Gestos
 
 - **X11 nativo con XTEST**: arrastra hasta las últimas 24 filas de la ventana para bajar automáticamente o gira la rueda hacia abajo durante el arrastre. Al comenzar el desplazamiento desaparece el selector y queda fija la región. Se repone el primer giro que recibió el selector; los siguientes llegan directamente a la aplicación. En el borde se genera un giro cada 320 ms. Al soltar se toma una última muestra y se entrega lo cosido. Sin ninguno de los gestos se entrega la selección original.
@@ -46,6 +48,33 @@ Si falla el solape exacto, se buscan filas únicas en la última pantalla. Debe 
 - Prueba nativa del 17-12-2026: con Chrome Wayland, perfil temporal, página numerada, monitor 1920 × 1080 al 125 %, portal KDE y arrastre físico, la sonda de diagnóstico recibió 26 flechas en Chrome, 1040 px de avance CSS y una imagen de 1032 × 2124 en memoria. La sonda limitó el destino al proceso de prueba y verificó el foco antes de cada tecla. No se guardó ni se comparó el PNG del escritorio. La pestaña de la página local muestra flechas y desplazamiento para repetir la prueba sin la sonda.
 - Repetir con escala fraccionaria, desplazamiento rápido, una página con elementos animados y cambio de tamaño de la fuente. Confirmar que al perder solape se avisa y al cambiar dimensiones se interrumpe. Verificar que se cierra el indicador de compartir. En CLI, éxito imprime una ruta y no copia.
 - Probar el mismo lote con Dolphin y un editor de imágenes; un PNG de más de 32 MiB supera el límite por formato de Rune, por lo que se conservan archivos y rutas. Comprobar por separado el comportamiento tras cerrar la aplicación.
+
+## Incidente de entrada en KDE Wayland (2026-12-18)
+
+**Estado: experimento retirado.** El commit `696064b` revirtió `98ad5be` y restauró el árbol de `c982de3`. Se recompiló el ejecutable de depuración, se detuvo la instancia que KDE había vuelto a abrir al iniciar sesión y se eliminó el token local `portal-scroll-pointer-token`. El problema de OpenCode sigue pendiente.
+
+### Qué se intentó
+
+En Windows, Capturador envía rueda mediante `SendInput` o `WM_MOUSEWHEEL`. En Wayland, el flujo restaurado convierte los giros en flechas dirigidas a la aplicación activa. Si el editor de OpenCode tiene el foco, puede mostrar mensajes anteriores en vez de desplazar la conversación. Ambas plataformas ya comparten la unión de imágenes en `src/platform/capture/region_scroll.rs`.
+
+Durante el arrastre, Wayland entrega la rueda al selector. El experimento aplazaba los giros hasta soltar, fijaba el marco y enviaba los impulsos pendientes mediante `NotifyPointerAxisDiscrete`. El interior dejaba pasar la rueda y los clics; el exterior interceptaba el ratón. Otra capa mantenía el teclado en exclusiva para terminar con Intro o cancelar con Esc. Para consultar el cambio sin activarlo:
+
+```sh
+git show 98ad5be -- src/ui/scroll.rs src/platform/linux/remote_desktop.rs
+```
+
+### Qué ocurrió
+
+Al girar la rueda durante la captura, el usuario perdió el control del escritorio y tuvo que reiniciar el equipo. El diario de la unidad `capturador-wheel-debug.service` registró a las 05:40:59 el marco fijo, la exclusión del selector y el inicio de un giro hacia abajo sin borde automático. A las 05:43:39, durante el apagado, apareció `stream error: target not found`. En esos 160 segundos no consta que terminara la captura. No se encontraron indicios de agotamiento de memoria ni de fallo de GPU.
+
+**Causa sin confirmar.** La combinación de teclado exclusivo y bloqueo del ratón fuera del marco pudo impedir recuperar el control. El error al apagar no demuestra qué inició el bloqueo. Las 1.113 pruebas que pasaron y la prueba de vídeo con GStreamer no verificaban la recuperación del escritorio real.
+
+### Condiciones para retomar la investigación
+
+1. Usar una máquina virtual o una sesión de KWin aislada, con el portal y los dispositivos de entrada de esa sesión. No sustituir el binario de inicio automático del escritorio personal.
+2. Preparar primero un supervisor externo con plazo corto que termine la instancia de prueba aunque el selector deje de procesar eventos. Verificar que se recuperan teclado y ratón sin depender de Intro ni de Esc.
+3. Probar primero la rueda física con el selector sin capturar el teclado ni bloquear el resto del escritorio. Evaluar después, por separado, si hace falta inyectar rueda. Comprobar que los giros sintéticos no vuelven al selector.
+4. Verificar cancelación, pérdida de foco, desconexión del portal y cierre del flujo. Confirmar que desaparecen las capas, se libera la entrada y el historial de OpenCode permanece intacto.
 
 ## Límites
 
