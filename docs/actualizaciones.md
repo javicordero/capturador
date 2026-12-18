@@ -24,7 +24,8 @@ temporal incluso si la verificación falla. La prueba firma un mensaje de uso
 ## Cada versión
 
 1. Subir la versión estable en `Cargo.toml`, `Cargo.lock` y `AppVersion` en
-   `packaging/capturador.iss`. Probar `cargo test --workspace --locked`.
+   `packaging/capturador.iss`. Actualizar la cabecera de `packaging/TERCEROS.txt`
+   y redactar las notas públicas en inglés en `docs/release-notes-X.Y.Z.md`. Probar `cargo test --workspace --locked`.
 2. Lanzar manualmente [Signed desktop release](../.github/workflows/release.yml)
    sobre la rama con `verify_only=false` para obtener artefactos de prueba sin publicar. Comprobar
    instalación inicial, ajustes, cierre, reinicio y conservación de datos en
