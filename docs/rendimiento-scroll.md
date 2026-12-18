@@ -2,9 +2,15 @@
 
 Catálogo común (unión de cinco imágenes): [capturador-windows](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows.json).
 
+## Linux, medición actual (2026-12-18)
+
+Sonda de unión, sonda de PNG y muestras del catálogo actualizado en
+[rendimiento-linux.md](rendimiento-linux.md#captura-con-scroll-ms) y
+[capturador-linux-scroll.json](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux-scroll.json).
+
 ## Linux, A/B de recorte y unión (2026-12-15)
 
-[Serie y muestras del catálogo](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux-scroll.json). Referencia A: `11cf866`. Variante B: `88db53b`. Equipo pavilion-15-v1, Arch Linux 7.3.8-arch1-1, KDE Wayland, conectado a la red eléctrica, gobernador powersave. Sin captura de escritorio, interfaz, espera de GStreamer, PNG ni disco.
+Serie histórica del A/B (la medición absoluta actual está en la sección anterior). Referencia A: `11cf866`. Variante B: `88db53b`. Referencia A: `11cf866`. Variante B: `88db53b`. Equipo pavilion-15-v1, Arch Linux 7.3.8-arch1-1, KDE Wayland, conectado a la red eléctrica, gobernador powersave. Sin captura de escritorio, interfaz, espera de GStreamer, PNG ni disco.
 
 Medianas de diez muestras por caso, en ms por cuatro fotogramas. Región quieta: 3,39 → 1,57. Desplazamiento: 6,70 → 6,57; la diferencia es pequeña frente a la dispersión (6,27–7,87 y 5,69–7,61). El ensayo no mide FPS reales.
 

@@ -1,0 +1,6 @@
+{"muestra": 0, "calentamiento": true, "arranque_ms": 530.0, "cpu_ms": 375.862, "memoria_actual_mib": 46.4336, "memoria_pico_mib": 86.4336, "rss_mib": 72.6836, "rss_pico_mib": 114.5586, "reposo_s": 90}
+{"muestra": 1, "calentamiento": false, "arranque_ms": 429.0, "cpu_ms": 421.322, "memoria_actual_mib": 46.4688, "memoria_pico_mib": 86.3828, "rss_mib": 61.4688, "rss_pico_mib": 115.0117, "reposo_s": 90}
+{"muestra": 2, "calentamiento": false, "arranque_ms": 377.0, "cpu_ms": 364.287, "memoria_actual_mib": 46.4922, "memoria_pico_mib": 88.9414, "rss_mib": 72.8086, "rss_pico_mib": 115.9805, "reposo_s": 90}
+{"muestra": 3, "calentamiento": false, "arranque_ms": 343.0, "cpu_ms": 343.102, "memoria_actual_mib": 46.4609, "memoria_pico_mib": 88.4414, "rss_mib": 70.4648, "rss_pico_mib": 116.1875, "reposo_s": 90}
+{"muestra": 4, "calentamiento": false, "arranque_ms": 359.0, "cpu_ms": 351.532, "memoria_actual_mib": 46.4375, "memoria_pico_mib": 88.9102, "rss_mib": 72.4375, "rss_pico_mib": 116.25, "reposo_s": 90}
+{"muestra": 5, "calentamiento": false, "arranque_ms": 362.0, "cpu_ms": 352.664, "memoria_actual_mib": 46.3594, "memoria_pico_mib": 89.0977, "rss_mib": 72.1523, "rss_pico_mib": 115.8945, "reposo_s": 90}
