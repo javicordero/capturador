@@ -118,24 +118,31 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 
 ## Performance
 
+Synthetic headless release benchmarks: five runs after one warm-up, excluding screen capture and UI; the combined PNG is not written to disk. Each machine uses different hardware; compare results within each platform, not across them.
+
 **Arch Linux · HP Pavilion 15 · Intel Core i7-1255U · 16 GB · NVMe**
 
 | Operation | Median |
 | :--- | ---: |
 | Scan 50 cached 1080p history entries | **1.0 ms** |
-| Import a 4K PNG into history, including disk sync | **4.4 ms** |
-| Combine eight 1080p images and encode a 3840 × 4320 PNG in memory | **265.5 ms** |
+| Import a 4K PNG into history, including disk sync | **5.8 ms** |
+| Combine eight 1080p images and encode a 3840 × 4320 PNG in memory | **261.2 ms** |
+| Preview a 4K capture (pin) | **68.8 ms** |
 
-[Five release runs after one warm-up](docs/rendimiento-linux.md) with synthetic images. These times exclude screen capture and UI. The combined PNG was not written to disk.
+[Full table and method](docs/rendimiento-linux.md).
 
-**Windows 11 Pro · Ryzen 7 7800X3D · 32 GB**
+**Windows 11 Pro · desktop · Ryzen 7 7800X3D · 32 GB · NVMe**
 
 | Operation | Median |
 | :--- | ---: |
-| Process start to first Rune frame (5 launches) | **27 ms** |
-| Resident memory after 90 seconds idle (3 runs) | **102.5 MiB** |
+| Scan 50 cached 1080p history entries | **7.2 ms** |
+| Import a 4K PNG into history, including disk sync | **12.7 ms** |
+| Combine eight 1080p images and encode a 3840 × 4320 PNG in memory | **239.6 ms** |
+| Preview a 4K capture (pin) | **60.9 ms** |
 
-[Windows release build with Rune tooling](docs/swarm/reports/PERF-AFTER-3.md). Diagnostics were enabled only for startup. Separate Windows tests cover [scroll stitching](docs/rendimiento-scroll.md) and [gallery selection](docs/rendimiento-historial-galeria.md). Expanded Windows headless measurements are in [docs/rendimiento-windows.md](docs/rendimiento-windows.md).
+[Full table and method](docs/rendimiento-windows.md).
+
+Historical app-level Windows measurements: **27 ms** from process start to the first Rune frame (5 launches) and **102.5 MiB** resident after 90 seconds idle (3 runs); see [PERF-AFTER-3](docs/swarm/reports/PERF-AFTER-3.md). Separate benchmarks cover [scroll stitching](docs/rendimiento-scroll.md) and [gallery selection](docs/rendimiento-historial-galeria.md).
 
 ## Shortcuts
 

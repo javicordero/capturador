@@ -118,24 +118,31 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 
 ## Rendimiento
 
+Pruebas headless sintéticas en release: cinco pasadas tras una de calentamiento, sin captura de pantalla ni interfaz; el PNG combinado no se escribe en disco. Cada máquina usa hardware distinto; conviene comparar resultados dentro de cada plataforma, no entre ellas.
+
 **Arch Linux · HP Pavilion 15 · Intel Core i7-1255U · 16 GB · NVMe**
 
 | Operación | Mediana |
 | :--- | ---: |
 | Revisar 50 capturas 1080p con el historial en caché | **1,0 ms** |
-| Importar un PNG 4K al historial, incluida la sincronización a disco | **4,4 ms** |
-| Combinar ocho imágenes 1080p y codificar un PNG de 3840 × 4320 en memoria | **265,5 ms** |
+| Importar un PNG 4K al historial, incluida la sincronización a disco | **5,8 ms** |
+| Combinar ocho imágenes 1080p y codificar un PNG de 3840 × 4320 en memoria | **261,2 ms** |
+| Vista previa de una captura 4K (pin) | **68,8 ms** |
 
-[Cinco pasadas en release tras una de calentamiento](docs/rendimiento-linux.md) con imágenes sintéticas. Se excluyen la captura de pantalla y la interfaz. El PNG combinado no se escribió en disco.
+[Tabla completa y método](docs/rendimiento-linux.md).
 
-**Windows 11 Pro · Ryzen 7 7800X3D · 32 GB**
+**Windows 11 Pro · sobremesa · Ryzen 7 7800X3D · 32 GB · NVMe**
 
 | Operación | Mediana |
 | :--- | ---: |
-| Desde el inicio del proceso hasta el primer fotograma de Rune (5 arranques) | **27 ms** |
-| Memoria residente tras 90 segundos en reposo (3 pasadas) | **102,5 MiB** |
+| Revisar 50 capturas 1080p con el historial en caché | **7,2 ms** |
+| Importar un PNG 4K al historial, incluida la sincronización a disco | **12,7 ms** |
+| Combinar ocho imágenes 1080p y codificar un PNG de 3840 × 4320 en memoria | **239,6 ms** |
+| Vista previa de una captura 4K (pin) | **60,9 ms** |
 
-[Compilación release de Windows con las herramientas de Rune](docs/swarm/reports/PERF-AFTER-3.md). El diagnóstico solo se activó para el arranque. Otras pruebas de Windows miden la [unión con desplazamiento](docs/rendimiento-scroll.md) y la [selección en la galería](docs/rendimiento-historial-galeria.md). Las mediciones ampliadas del motor headless en Windows están en [docs/rendimiento-windows.md](docs/rendimiento-windows.md).
+[Tabla completa y método](docs/rendimiento-windows.md).
+
+Mediciones históricas de la app en Windows: **27 ms** desde el inicio del proceso hasta el primer fotograma de Rune (5 arranques) y **102,5 MiB** residentes tras 90 segundos en reposo (3 pasadas); consulta [PERF-AFTER-3](docs/swarm/reports/PERF-AFTER-3.md). Otras pruebas cubren la [unión con desplazamiento](docs/rendimiento-scroll.md) y la [selección en la galería](docs/rendimiento-historial-galeria.md).
 
 ## Atajos
 
