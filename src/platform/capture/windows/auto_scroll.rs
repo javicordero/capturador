@@ -110,7 +110,7 @@ pub(crate) fn edge_direction(
 trait ScrollIo {
     fn now(&self) -> Instant;
     fn sleep(&mut self, duration: Duration);
-    fn pointer(&self) -> Option<PointI>;
+    fn pointer(&mut self) -> Option<PointI>;
     fn button_down(&self) -> bool;
     fn escape(&self) -> bool;
     fn wheel(&mut self, delta: i32) -> Result<(), String>;
@@ -204,12 +204,17 @@ fn run_scroll(
                 ) else {
                     break;
                 };
-                let delta = if direction == Direction::Down {
-                    -WHEEL_DELTA
-                } else {
-                    WHEEL_DELTA
-                };
-                if io.wheel(delta).is_err() {
+                if direction == Direction::Up {
+                    // Subir solo recoloca la vista: el acumulador es hacia
+                    // abajo, así que no se le entregan fotogramas inversos
+                    // (evita un falso solape por contenido repetido).
+                    if io.wheel(WHEEL_DELTA).is_err() {
+                        break;
+                    }
+                    io.sleep(config.step);
+                    continue;
+                }
+                if io.wheel(-WHEEL_DELTA).is_err() {
                     break;
                 }
                 io.sleep(config.settle);
@@ -229,15 +234,13 @@ fn run_scroll(
                     }
                 };
                 extended |= stitcher.height() > initial_height;
-                if direction == Direction::Down {
-                    if appended {
-                        stalled = 0;
-                    } else {
-                        stalled = stalled.saturating_add(1);
-                    }
-                    if stalled >= config.max_stall_edge {
-                        break;
-                    }
+                if appended {
+                    stalled = 0;
+                } else {
+                    stalled = stalled.saturating_add(1);
+                }
+                if stalled >= config.max_stall_edge {
+                    break;
                 }
                 io.sleep(config.step.saturating_sub(config.settle));
             }
@@ -354,7 +357,7 @@ impl ScrollIo for Win32ScrollIo {
         std::thread::sleep(duration);
     }
 
-    fn pointer(&self) -> Option<PointI> {
+    fn pointer(&mut self) -> Option<PointI> {
         let mut point = POINT::default();
         // SAFETY: `point` is a valid out-param.
         (unsafe { GetCursorPos(&mut point) } != 0).then(|| PointI::new(point.x, point.y))
@@ -495,6 +498,8 @@ mod tests {
         clock: Instant,
         elapsed: Duration,
         pointer: PointI,
+        /// Posiciones que se consumen una por iteración; luego vale `pointer`.
+        pointers: std::collections::VecDeque<PointI>,
         button: bool,
         escape: bool,
         wheels: Vec<i32>,
@@ -502,6 +507,7 @@ mod tests {
         max_offset: i32,
         window: i32,
         release_after: Option<u32>,
+        release_after_wheels: Option<u32>,
     }
 
     const FAKE_WIDTH: u32 = 40;
@@ -513,6 +519,7 @@ mod tests {
                 clock: Instant::now(),
                 elapsed: Duration::ZERO,
                 pointer,
+                pointers: std::collections::VecDeque::new(),
                 button: true,
                 escape: false,
                 wheels: Vec::new(),
@@ -520,6 +527,7 @@ mod tests {
                 max_offset: 200,
                 window: FAKE_WINDOW,
                 release_after: None,
+                release_after_wheels: None,
             }
         }
 
@@ -552,8 +560,8 @@ mod tests {
             self.elapsed += duration;
         }
 
-        fn pointer(&self) -> Option<PointI> {
-            Some(self.pointer)
+        fn pointer(&mut self) -> Option<PointI> {
+            self.pointers.pop_front().or(Some(self.pointer))
         }
 
         fn button_down(&self) -> bool {
@@ -567,6 +575,12 @@ mod tests {
         fn wheel(&mut self, delta: i32) -> Result<(), String> {
             self.wheels.push(delta);
             self.offset = (self.offset - delta / WHEEL_DELTA * 10).clamp(0, self.max_offset);
+            if let Some(left) = &mut self.release_after_wheels {
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    self.button = false;
+                }
+            }
             Ok(())
         }
 
@@ -623,6 +637,41 @@ mod tests {
             let expected = FakeIo::source_row(i as i32);
             assert_eq!(row[..4], expected, "fila {i}");
         }
+    }
+
+    #[test]
+    fn top_edge_scrolls_up_only_after_rows_were_appended() {
+        let mut io = FakeIo::new(p(10, 95));
+        io.pointers = [p(10, 95), p(10, 95), p(10, 95), p(10, 5), p(10, 5)]
+            .into_iter()
+            .collect();
+        io.release_after_wheels = Some(5);
+        let first = first_frame(&io);
+        let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            io.wheels,
+            vec![
+                -WHEEL_DELTA,
+                -WHEEL_DELTA,
+                -WHEEL_DELTA,
+                WHEEL_DELTA,
+                WHEEL_DELTA
+            ]
+        );
+        assert!(result.height > FAKE_WINDOW as u32);
+    }
+
+    #[test]
+    fn top_edge_does_nothing_before_the_image_grows() {
+        let mut io = FakeIo::new(p(10, 5));
+        let first = first_frame(&io);
+        let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
+            .unwrap()
+            .unwrap();
+        assert!(io.wheels.is_empty());
+        assert_eq!(result.height, FAKE_WINDOW as u32);
     }
 
     #[test]
