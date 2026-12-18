@@ -422,16 +422,31 @@ fn blocked_policy_disables_the_fix_and_keeps_the_settings_link() {
     assert!(runtime.find("panel-printscreen-why").is_some());
 }
 
+/// Estado con una captura cuyo PNG no existe: abrirla avisa sin lanzar un
+/// visor real durante las pruebas.
+fn missing_thumbnail_state(id: u64, count: u64) -> State {
+    let mut state = State::default();
+    for offset in 0..count {
+        let id = id + offset;
+        state.batch.complete(
+            crate::batch::Capture {
+                id,
+                created: std::time::UNIX_EPOCH,
+                dimensions: (1, 1),
+                path: format!("no-existe-panel-{id}.png").into(),
+            },
+            true,
+        );
+    }
+    state.sync_thumbs();
+    state
+}
+
 #[test]
 fn root_primary_press_arms_without_swallowing_child_actions() {
     // El observador pasivo de `panel-root` corre en el mismo press que la
-    // miniatura: si consumiera el clic, la selección no cambiaría.
-    let state = populated();
-    let ids = state
-        .batch
-        .entries()
-        .map(|capture| capture.id)
-        .collect::<Vec<_>>();
+    // miniatura: si consumiera el clic, la acción de abrir no llegaría.
+    let state = missing_thumbnail_state(11, 1);
     let mut runtime = Runtime::new(
         state,
         view,
@@ -442,17 +457,71 @@ fn root_primary_press_arms_without_swallowing_child_actions() {
         },
     );
     runtime.frame(0.0);
-    let (x, y) = runtime
-        .find(&format!("panel-thumb-{}", ids[0]))
-        .expect("sin miniatura");
+    let (x, y) = runtime.find("panel-thumb-11").expect("sin miniatura");
     runtime.pointer_down(x, y);
     runtime.pointer_up(x, y);
     runtime.frame(0.0);
-    assert!(
-        runtime.state.panel_is_selected(ids[0]),
+    assert_eq!(
+        runtime.state.message,
+        crate::i18n::tr(
+            crate::preferences::Language::Es,
+            "message.open_missing"
+        ),
         "el clic no llegó a la miniatura"
     );
-    assert_eq!(runtime.state.panel_selected_count(), 1);
+    assert_eq!(runtime.state.panel_selected_count(), 0);
+}
+
+#[test]
+fn panel_thumbnail_left_click_opens_and_right_click_selects_for_multiple() {
+    let state = missing_thumbnail_state(21, 2);
+    let mut runtime = Runtime::new(
+        state,
+        view,
+        (PANEL_SIZE.0, PANEL_SIZE.1),
+        Env {
+            system_dark: true,
+            scale: 2.0,
+        },
+    );
+    runtime.frame(0.0);
+
+    let (x, y) = runtime.find("panel-thumb-21").expect("sin miniatura 21");
+    runtime.pointer_move(x, y);
+    runtime.pointer_down(x, y);
+    runtime.pointer_up(x, y);
+    runtime.frame(0.0);
+    assert_eq!(
+        runtime.state.message,
+        crate::i18n::tr(
+            crate::preferences::Language::Es,
+            "message.open_missing"
+        ),
+        "clic izquierdo abre la captura"
+    );
+    assert_eq!(
+        runtime.state.panel_selected_count(),
+        0,
+        "abrir no cambia la selección"
+    );
+
+    runtime.state.message.clear();
+    for id in [21, 22] {
+        let (x, y) = runtime
+            .find(&format!("panel-thumb-{id}"))
+            .expect("sin miniatura");
+        runtime.pointer_move(x, y);
+        runtime.secondary_down(x, y);
+        runtime.secondary_up(x, y);
+        runtime.frame(0.0);
+    }
+    assert!(runtime.state.panel_is_selected(21));
+    assert!(runtime.state.panel_is_selected(22));
+    assert_eq!(runtime.state.panel_selected_count(), 2);
+    assert!(
+        runtime.state.message.is_empty(),
+        "clic derecho no abre ni deja mensaje"
+    );
 }
 
 #[test]
@@ -646,7 +715,7 @@ fn click_in_header_is_the_only_zone_that_skips_arming() {
 #[test]
 fn primary_press_arms_only_outside_the_header() {
     let mut runtime = Runtime::new(
-        populated(),
+        missing_thumbnail_state(31, 1),
         view,
         (PANEL_SIZE.0, PANEL_SIZE.1),
         Env {
@@ -677,7 +746,7 @@ fn primary_press_arms_only_outside_the_header() {
     runtime.pointer_up(cx, cy);
     runtime.frame(0.0);
 
-    // Miniaturas: sí arma, y la acción de selección sigue llegando.
+    // Miniaturas: sí arma, y la acción de abrir sigue llegando.
     let id = runtime
         .state
         .batch
@@ -692,7 +761,13 @@ fn primary_press_arms_only_outside_the_header() {
     runtime.pointer_up(tx, ty);
     runtime.frame(0.0);
     assert_eq!(arming_probe::take(), 1, "un clic en una miniatura no armó");
-    assert!(runtime.state.panel_is_selected(id));
+    assert_eq!(
+        runtime.state.message,
+        crate::i18n::tr(
+            crate::preferences::Language::Es,
+            "message.open_missing"
+        )
+    );
 
     // Línea de estado: también arma.
     let (sx, sy) = runtime.find("panel-status").expect("sin estado");
@@ -984,10 +1059,10 @@ fn thumbnail_labels_name_the_capture_in_both_languages() {
             label.contains(&name),
             "{lang:?}: la etiqueta {label:?} no nombra {name:?}"
         );
-        if crate::i18n::try_tr(lang, KEY_THUMB_SELECT).is_some() {
+        if crate::i18n::try_tr(lang, KEY_THUMB_OPEN).is_some() {
             assert_eq!(
                 label,
-                crate::i18n::trf(lang, KEY_THUMB_SELECT, &[("name", &name)]),
+                crate::i18n::trf(lang, KEY_THUMB_OPEN, &[("name", &name)]),
                 "{lang:?}: la clave existe y la etiqueta no la usa"
             );
         }
@@ -1134,7 +1209,7 @@ fn requested_i18n_keys_keep_their_exact_names() {
     assert_eq!(KEY_FIX_HELP, "panel.printscreen.fix_help");
     assert_eq!(KEY_WHY, "panel.printscreen.why");
     assert_eq!(KEY_POLICY, "panel.printscreen.policy");
-    assert_eq!(KEY_THUMB_SELECT, "panel.thumb.select");
-    assert_eq!(KEY_THUMB_DESELECT, "panel.thumb.deselect");
+    assert_eq!(KEY_THUMB_OPEN, "panel.thumb.open");
+    assert_eq!(KEY_THUMB_OPEN_SELECTED, "panel.thumb.open_selected");
     assert_eq!(KEY_MORE, "panel.more");
 }

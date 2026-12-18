@@ -301,6 +301,30 @@ fn render_toolbar(s: &Gallery, look: Look, selection: super::selection::Selectio
         .gap(m.px(4.0))
         .child(icon_button(
             look,
+            "gallery-open",
+            &icons::OPEN,
+            i18n::tr(lang, "gallery.toolbar.open"),
+            target.is_some(),
+            move |s: &mut Gallery, tx| {
+                if let Some(id) = target {
+                    s.request_open(id, tx);
+                }
+            },
+        ))
+        .child(icon_button(
+            look,
+            "gallery-show-in-folder",
+            &icons::FOLDER,
+            i18n::tr(lang, "gallery.toolbar.show_in_folder"),
+            target.is_some(),
+            move |s: &mut Gallery, tx| {
+                if let Some(id) = target {
+                    s.request_show_in_folder(id, tx);
+                }
+            },
+        ))
+        .child(icon_button(
+            look,
             "gallery-copy",
             &icons::COPY,
             i18n::tr(lang, "gallery.toolbar.copy"),
@@ -529,7 +553,11 @@ fn render_card(s: &Gallery, index: usize, look: Look, cols: usize, now: SystemTi
             if selected { p.accent } else { p.border },
         )
         .focusable(true)
-        .on_press_tx(move |s: &mut Gallery, tx| s.click_item(id, tx.mods()))
+        .on_press_tx(move |s: &mut Gallery, tx| {
+            let mods = tx.mods();
+            s.press_card(id, mods, tx);
+        })
+        .on_secondary_press(move |s: &mut Gallery, _point, _tx| s.secondary_click_item(id))
         .on_key(move |s: &mut Gallery, event: &KeyEvent, tx| on_card_key(s, id, event, tx, cols))
         .on_visible(move |s: &mut Gallery, visible, tx| {
             if s.set_thumbnail_visible(id, visible) {
@@ -600,7 +628,6 @@ fn render_thumb(s: &Gallery, id: u64, texts: &CardTexts, look: Look) -> El {
     art.label(texts.thumb_label.as_str())
 }
 
-
 fn render_check(
     id: u64,
     selected: bool,
@@ -669,6 +696,10 @@ fn on_card_key(s: &mut Gallery, id: u64, event: &KeyEvent, tx: &mut Tx, cols: us
     }
     if event.is_command('c') {
         s.request_copy_paths(tx);
+        return true;
+    }
+    if event.key == Key::Enter {
+        s.request_open(id, tx);
         return true;
     }
     if matches!(&event.key, Key::Text(t) if t.as_str() == " ") {
@@ -843,6 +874,8 @@ mod tests {
                     "gallery-header",
                     "gallery-toolbar",
                     "gallery-grid",
+                    "gallery-open",
+                    "gallery-show-in-folder",
                     "gallery-copy",
                     "gallery-copy-paths",
                     "gallery-save",
@@ -944,6 +977,58 @@ mod tests {
         assert!(texts.iter().any(|text| text.contains("aparecerá aquí")));
     }
 
+    /// Clic izquierdo abre la tarjeta en el visor predeterminado; clic derecho
+    /// la alterna en la selección múltiple y no abre nada.
+    #[test]
+    fn left_click_opens_card_and_right_click_selects_without_opening() {
+        use std::sync::Arc;
+
+        use crate::gallery::Action;
+
+        let actions = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&actions);
+        let mut gallery = Gallery::with_items(
+            move |action, _tx| sink.lock().unwrap().push(action),
+            items(),
+        );
+        gallery.sync_thumbnails(1.0);
+        let mut runtime = Runtime::new(gallery, view, WINDOW_SIZE, Env::new(true, 1.0));
+        runtime.frame(0.0);
+
+        let click = |rt: &mut Runtime<Gallery>, key: &str| {
+            let (x, y) = rt.find(key).expect(key);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+        };
+        let right_click = |rt: &mut Runtime<Gallery>, key: &str| {
+            let (x, y) = rt.find(key).expect(key);
+            rt.pointer_move(x, y);
+            rt.secondary_down(x, y);
+            rt.secondary_up(x, y);
+            rt.frame(1.0 / 60.0);
+        };
+
+        click(&mut runtime, &item_key(2));
+        assert_eq!(actions.lock().unwrap().as_slice(), [Action::Open(2)]);
+        assert!(
+            runtime.state.selected_ids().is_empty(),
+            "abrir con clic izquierdo no cambia la selección"
+        );
+
+        right_click(&mut runtime, &item_key(3));
+        right_click(&mut runtime, &item_key(1));
+        assert_eq!(runtime.state.selected_ids(), [1, 3]);
+        assert_eq!(
+            actions.lock().unwrap().len(),
+            1,
+            "el clic derecho solo selecciona, no abre"
+        );
+        right_click(&mut runtime, &item_key(3));
+        assert_eq!(runtime.state.selected_ids(), [1]);
+    }
+
 
     #[test]
     fn rendered_drag_affordance_starts_copy_only_drag_from_stable_id() {
@@ -1006,6 +1091,8 @@ mod tests {
             );
 
             for (key, text_key) in [
+                ("gallery-open", "gallery.toolbar.open"),
+                ("gallery-show-in-folder", "gallery.toolbar.show_in_folder"),
                 ("gallery-copy", "gallery.toolbar.copy"),
                 ("gallery-copy-paths", "gallery.toolbar.copy_paths"),
                 ("gallery-save", "gallery.toolbar.save"),

@@ -65,6 +65,27 @@ impl State {
             .find(|capture| capture.id == id)
             .map(|capture| capture.path.clone())
     }
+
+    /// Abre una captura del lote en el visor predeterminado. La usan la tira
+    /// de miniaturas del panel y la galería.
+    pub fn open_capture_by_id(&mut self, id: u64) {
+        let language = self.preferences.language;
+        if let Some(path) = self.capture_path(id) {
+            self.open_capture(&path, toast::open_in_default_app);
+        } else {
+            self.message = crate::i18n::tr(language, "message.open_missing").into();
+        }
+    }
+
+    /// Muestra una captura del lote seleccionada en su carpeta.
+    pub fn show_capture_in_folder_by_id(&mut self, id: u64) {
+        let language = self.preferences.language;
+        if let Some(path) = self.capture_path(id) {
+            self.show_capture_in_folder(&path, toast::show_in_folder);
+        } else {
+            self.message = crate::i18n::tr(language, "message.show_in_folder_missing").into();
+        }
+    }
     pub(super) fn apply_gallery_action(&mut self, action: gallery::Action, tx: &mut Tx) {
         if self.busy && !matches!(action, gallery::Action::Close) {
             return;
@@ -96,6 +117,8 @@ impl State {
                     self.pin_path(path);
                 }
             }
+            gallery::Action::Open(id) => self.open_capture_by_id(id),
+            gallery::Action::ShowInFolder(id) => self.show_capture_in_folder_by_id(id),
             gallery::Action::Remove(ids) => {
                 let removed = self.batch.remove_ids(&ids);
                 if removed == 0 {

@@ -294,8 +294,8 @@ pub const LABELS: &[Label] = &[
     },
     Label {
         key: "gallery.hint",
-        es: "Supr quita · Ctrl+A todo · Ctrl+C rutas",
-        en: "Del removes · Ctrl+A all · Ctrl+C paths",
+        es: "Clic abre · der. marca · Supr quita",
+        en: "Click opens · right marks · Del removes",
     },
     Label {
         key: "gallery.open",
@@ -338,6 +338,11 @@ pub const LABELS: &[Label] = &[
         en: "Move before",
     },
     Label {
+        key: "gallery.toolbar.open",
+        es: "Abrir en visor predeterminado",
+        en: "Open in default viewer",
+    },
+    Label {
         key: "gallery.toolbar.pin",
         es: "Fijar en pantalla",
         en: "Pin on screen",
@@ -356,6 +361,11 @@ pub const LABELS: &[Label] = &[
         key: "gallery.toolbar.select_all",
         es: "Seleccionar todo (Ctrl+A)",
         en: "Select all (Ctrl+A)",
+    },
+    Label {
+        key: "gallery.toolbar.show_in_folder",
+        es: "Mostrar en carpeta",
+        en: "Show in folder",
     },
     Label {
         key: "history.description",
@@ -867,14 +877,14 @@ pub const LABELS: &[Label] = &[
         en: "Start capture session",
     },
     Label {
-        key: "panel.thumb.deselect",
-        es: "Quitar {name} de la selección",
-        en: "Remove {name} from selection",
+        key: "panel.thumb.open",
+        es: "Abrir {name}",
+        en: "Open {name}",
     },
     Label {
-        key: "panel.thumb.select",
-        es: "Seleccionar {name}",
-        en: "Select {name}",
+        key: "panel.thumb.open_selected",
+        es: "Abrir {name} (seleccionada)",
+        en: "Open {name} (selected)",
     },
     Label {
         key: "pin.drag_help",
@@ -1408,28 +1418,28 @@ mod tests {
 
         // Miniaturas y contador de desbordamiento, con sus marcadores.
         assert_eq!(
-            trf(Language::Es, "panel.thumb.select", &[("name", "captura 3")]),
-            "Seleccionar captura 3"
+            trf(Language::Es, "panel.thumb.open", &[("name", "captura 3")]),
+            "Abrir captura 3"
         );
         assert_eq!(
-            trf(Language::En, "panel.thumb.select", &[("name", "capture 3")]),
-            "Select capture 3"
+            trf(Language::En, "panel.thumb.open", &[("name", "capture 3")]),
+            "Open capture 3"
         );
         assert_eq!(
             trf(
                 Language::Es,
-                "panel.thumb.deselect",
+                "panel.thumb.open_selected",
                 &[("name", "captura 3")]
             ),
-            "Quitar captura 3 de la selección"
+            "Abrir captura 3 (seleccionada)"
         );
         assert_eq!(
             trf(
                 Language::En,
-                "panel.thumb.deselect",
+                "panel.thumb.open_selected",
                 &[("name", "capture 3")]
             ),
-            "Remove capture 3 from selection"
+            "Open capture 3 (selected)"
         );
         assert_eq!(
             trf(Language::Es, "panel.more", &[("n", "4")]),
@@ -1474,10 +1484,12 @@ mod tests {
             "gallery.toolbar.copy_paths",
             "gallery.toolbar.move_after",
             "gallery.toolbar.move_before",
+            "gallery.toolbar.open",
             "gallery.toolbar.pin",
             "gallery.toolbar.remove",
             "gallery.toolbar.save",
             "gallery.toolbar.select_all",
+            "gallery.toolbar.show_in_folder",
         ] {
             let es = tr(Language::Es, key);
             let en = tr(Language::En, key);

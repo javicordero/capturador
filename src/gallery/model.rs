@@ -69,6 +69,10 @@ pub enum Action {
     Save(Vec<u64>),
     /// Fijar esta captura en pantalla.
     Pin(u64),
+    /// Abrir esta captura con la aplicación predeterminada del sistema.
+    Open(u64),
+    /// Mostrar esta captura seleccionada en su carpeta.
+    ShowInFolder(u64),
     /// Quitar estos IDs del lote; nunca borra el PNG ni toca el portapapeles.
     Remove(Vec<u64>),
     /// Mover los IDs seleccionados una posición contigua antes/después.
@@ -115,6 +119,20 @@ impl Gallery {
     pub fn request_pin(&self, id: u64, tx: &mut Tx) {
         if self.contains(id) {
             self.emit(Action::Pin(id), tx);
+        }
+    }
+
+    /// Emite `Open` para una captura presente en el lote.
+    pub fn request_open(&self, id: u64, tx: &mut Tx) {
+        if self.contains(id) {
+            self.emit(Action::Open(id), tx);
+        }
+    }
+
+    /// Emite `ShowInFolder` para una captura presente en el lote.
+    pub fn request_show_in_folder(&self, id: u64, tx: &mut Tx) {
+        if self.contains(id) {
+            self.emit(Action::ShowInFolder(id), tx);
         }
     }
 
@@ -278,6 +296,8 @@ mod tests {
         gallery.request_copy_paths(&mut tx);
         gallery.request_save(&mut tx);
         gallery.request_pin(20, &mut tx);
+        gallery.request_open(20, &mut tx);
+        gallery.request_show_in_folder(20, &mut tx);
         gallery.request_remove(&mut tx);
         gallery.request_move(Direction::Before, &mut tx);
         gallery.request_close(&mut tx);
@@ -288,6 +308,8 @@ mod tests {
                 Action::CopyPaths(vec![10, 20]),
                 Action::Save(vec![10, 20]),
                 Action::Pin(20),
+                Action::Open(20),
+                Action::ShowInFolder(20),
                 Action::Remove(vec![10, 20]),
                 Action::Move(vec![10, 20], Direction::Before),
                 Action::Close,
@@ -297,6 +319,8 @@ mod tests {
         gallery.clear_selection();
         actions.lock().unwrap().clear();
         gallery.request_pin(999, &mut tx);
+        gallery.request_open(999, &mut tx);
+        gallery.request_show_in_folder(999, &mut tx);
         gallery.request_copy(&mut tx);
         gallery.request_copy_paths(&mut tx);
         gallery.request_save(&mut tx);

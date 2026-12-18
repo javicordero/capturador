@@ -1,7 +1,7 @@
 //! Selección, ancla y arrastre. Todo se resuelve por [`Item::id`] estable,
 //! nunca por la posición del vector.
 
-use rune::{DragItem, DragOperation, Mods};
+use rune::{DragItem, DragOperation, Mods, Tx};
 
 use super::{Direction, Gallery};
 
@@ -110,6 +110,23 @@ impl Gallery {
             self.selected.insert(id);
             self.anchor = Some(id);
         }
+    }
+
+    /// Pulsación primaria en una tarjeta: sin modificadores abre la captura
+    /// en la aplicación predeterminada; Ctrl/Cmd o Shift mantienen la
+    /// selección múltiple de siempre.
+    pub fn press_card(&mut self, id: u64, mods: Mods, tx: &mut Tx) {
+        if mods.ctrl || mods.cmd || mods.shift {
+            self.click_item(id, mods);
+        } else {
+            self.request_open(id, tx);
+        }
+    }
+
+    /// Pulsación secundaria: alterna la captura en la selección múltiple sin
+    /// abrirla y conserva el resto de la selección.
+    pub fn secondary_click_item(&mut self, id: u64) {
+        self.toggle_item(id);
     }
 
     /// Arrastre externo de archivos reales, solo copia.
@@ -310,6 +327,34 @@ mod tests {
         );
     }
 
+    #[test]
+    fn primary_press_opens_and_right_press_selects_for_multiple() {
+        let actions = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&actions);
+        let mut gallery = Gallery::with_items(
+            move |action, _tx| sink.lock().unwrap().push(action),
+            items(),
+        );
+        let mut tx = Tx::default();
+
+        gallery.press_card(2, mods(false, false), &mut tx);
+        assert_eq!(actions.lock().unwrap().pop(), Some(Action::Open(2)));
+        assert!(
+            gallery.selected_ids().is_empty(),
+            "abrir con clic izquierdo no cambia la selección"
+        );
+
+        gallery.press_card(4, mods(true, false), &mut tx);
+        gallery.press_card(1, mods(true, false), &mut tx);
+        assert_eq!(gallery.selected_ids(), [1, 4]);
+        assert!(actions.lock().unwrap().is_empty(), "Ctrl+clic no abre");
+
+        gallery.secondary_click_item(2);
+        assert_eq!(gallery.selected_ids(), [1, 2, 4]);
+        gallery.secondary_click_item(2);
+        assert_eq!(gallery.selected_ids(), [1, 4]);
+        assert!(actions.lock().unwrap().is_empty(), "clic derecho no abre");
+    }
 
     #[test]
     fn drag_out_is_copy_only_real_paths_from_selection_in_visible_order() {

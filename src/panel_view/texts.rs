@@ -14,8 +14,8 @@ pub(super) const KEY_FIX: &str = "panel.printscreen.fix";
 pub(super) const KEY_FIX_HELP: &str = "panel.printscreen.fix_help";
 pub(super) const KEY_WHY: &str = "panel.printscreen.why";
 pub(super) const KEY_POLICY: &str = "panel.printscreen.policy";
-pub(super) const KEY_THUMB_SELECT: &str = "panel.thumb.select";
-pub(super) const KEY_THUMB_DESELECT: &str = "panel.thumb.deselect";
+pub(super) const KEY_THUMB_OPEN: &str = "panel.thumb.open";
+pub(super) const KEY_THUMB_OPEN_SELECTED: &str = "panel.thumb.open_selected";
 pub(super) const KEY_MORE: &str = "panel.more";
 
 // Tooltips de los controles que no se explican con su etiqueta. Se usan como

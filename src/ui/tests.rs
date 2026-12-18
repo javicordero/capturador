@@ -1126,6 +1126,49 @@ fn toast_show_in_folder_reports_failures_without_opening_a_file_manager() {
     );
 }
 
+/// Abrir y mostrar en carpeta desde la galería reutilizan los mismos
+/// helpers que el aviso: si el PNG falta, avisan sin lanzar visor ni gestor.
+#[test]
+fn gallery_open_and_show_in_folder_report_missing_files() {
+    let mut state = State::default();
+    let item = crate::batch::Capture {
+        id: 5,
+        created: std::time::UNIX_EPOCH,
+        dimensions: (2, 1),
+        path: std::path::PathBuf::from("no-existe-galeria.png"),
+    };
+    state.batch.complete(item, true);
+
+    state.apply_gallery_action(gallery::Action::Open(5), &mut Tx::default());
+    assert_eq!(
+        state.message,
+        crate::i18n::tr(crate::preferences::Language::Es, "message.open_missing")
+    );
+
+    state.apply_gallery_action(gallery::Action::ShowInFolder(5), &mut Tx::default());
+    assert_eq!(
+        state.message,
+        crate::i18n::tr(
+            crate::preferences::Language::Es,
+            "message.show_in_folder_missing"
+        )
+    );
+
+    state.apply_gallery_action(gallery::Action::Open(999), &mut Tx::default());
+    assert_eq!(
+        state.message,
+        crate::i18n::tr(crate::preferences::Language::Es, "message.open_missing")
+    );
+    state.apply_gallery_action(gallery::Action::ShowInFolder(999), &mut Tx::default());
+    assert_eq!(
+        state.message,
+        crate::i18n::tr(
+            crate::preferences::Language::Es,
+            "message.show_in_folder_missing"
+        )
+    );
+}
+
 /// Prueba estructural: terminar una captura ya **no** abre la galería; el
 /// aviso la sustituye. El módulo del aviso no abre diálogos ni toca el
 /// portapapeles: solo emite `Action`, y `ui.rs` las cablea a los helpers

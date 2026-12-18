@@ -11,7 +11,7 @@ use crate::{
 use rune::{El, col, el, icon, text};
 
 use super::{
-    texts::{KEY_THUMB_DESELECT, KEY_THUMB_SELECT, trf_or},
+    texts::{KEY_THUMB_OPEN, KEY_THUMB_OPEN_SELECTED, trf_or},
     widgets::label,
 };
 
@@ -34,13 +34,13 @@ pub(super) fn thumbnail(
         .label(if selected {
             trf_or(
                 lang,
-                KEY_THUMB_DESELECT,
-                "Quitar {name} de la selección",
+                KEY_THUMB_OPEN_SELECTED,
+                "Abrir {name} (seleccionada)",
                 "name",
                 name,
             )
         } else {
-            trf_or(lang, KEY_THUMB_SELECT, "Seleccionar {name}", "name", name)
+            trf_or(lang, KEY_THUMB_OPEN, "Abrir {name}", "name", name)
         })
         .help(name)
         .size(width, height)
@@ -60,7 +60,15 @@ pub(super) fn thumbnail(
         )
         .hover_brightness(1.08)
         .focusable(true)
-        .on_press_tx(move |s: &mut State, _tx| s.toggle_panel_selection(id));
+        .on_press_tx(move |s: &mut State, tx| {
+            let mods = tx.mods();
+            if mods.ctrl || mods.cmd || mods.shift {
+                s.toggle_panel_selection(id);
+            } else {
+                s.open_capture_by_id(id);
+            }
+        })
+        .on_secondary_press(move |s: &mut State, _point, _tx| s.toggle_panel_selection(id));
     if let Some(image) = image {
         card = card.child(
             el().w_full()
