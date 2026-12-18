@@ -34,6 +34,8 @@ const EDGE_ZONE: i32 = 24;
 const WHEEL_DELTA: i32 = 120;
 /// Pausa tras cada muesca antes de muestrear (deja asentar la animación).
 const SETTLE: Duration = Duration::from_millis(180);
+/// Espera extra antes de reintentar una muestra sin solape (animación lenta).
+const RETRY: Duration = Duration::from_millis(90);
 /// Cadencia por tick del modo borde.
 const STEP: Duration = Duration::from_millis(320);
 /// Cadencia de muestreo del modo rueda.
@@ -119,6 +121,7 @@ trait ScrollIo {
 #[derive(Clone, Copy, Debug)]
 struct ScrollConfig {
     settle: Duration,
+    retry: Duration,
     step: Duration,
     wheel_poll: Duration,
     max_stall_edge: u32,
@@ -130,6 +133,7 @@ impl Default for ScrollConfig {
     fn default() -> Self {
         Self {
             settle: SETTLE,
+            retry: RETRY,
             step: STEP,
             wheel_poll: WHEEL_POLL,
             max_stall_edge: EDGE_MAX_STALL_TICKS,
@@ -212,6 +216,17 @@ fn run_scroll(
                 let appended = match sample(io, &mut stitcher) {
                     Ok(appended) => appended,
                     Err(_) => break,
+                };
+                // Una animación de scroll más larga que el asentamiento deja
+                // el primer fotograma a medias: reintentar una vez sin solape.
+                let appended = if appended {
+                    true
+                } else {
+                    io.sleep(config.retry);
+                    match sample(io, &mut stitcher) {
+                        Ok(appended) => appended,
+                        Err(_) => break,
+                    }
                 };
                 extended |= stitcher.height() > initial_height;
                 if direction == Direction::Down {
@@ -583,6 +598,7 @@ mod tests {
     fn short_config() -> ScrollConfig {
         ScrollConfig {
             settle: Duration::from_millis(10),
+            retry: Duration::from_millis(5),
             step: Duration::from_millis(20),
             wheel_poll: Duration::from_millis(1),
             max_stall_edge: 3,
