@@ -34,9 +34,11 @@
 //! ## Límites documentados
 //!
 //! - Solo se captura el área de cliente de la ventana raíz bajo el cursor, en
-//!   píxeles físicos (PMv2). Ventanas minimizadas, protegidas, con DRM o
-//!   contenido acelerado pueden salir en negro o no actualizarse: `BitBlt` solo
-//!   ve lo que el compositor entrega.
+//!   píxeles físicos (PMv2). Ventanas minimizadas, protegidas o con DRM pueden
+//!   salir en negro o no actualizarse: `BitBlt` solo ve lo que el compositor
+//!   entrega y, si entrega un frame totalmente negro, se reintenta con
+//!   `PrintWindow(PW_CLIENTONLY | PW_RENDERFULLCONTENT)`, que sí compone
+//!   ventanas aceleradas como Chrome.
 //! - Las bandas fijas se estiman al primer avance. Una animación, carga
 //!   diferida o salto sin solape puede impedir que avance el contador.
 //!   El HUD indica la altura que realmente se ha podido unir.

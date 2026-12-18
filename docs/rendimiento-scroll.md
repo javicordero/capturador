@@ -27,7 +27,7 @@ Esc cancela incluso antes de elegir ventana. El panel usa el flujo habitual
 de lote y portapapeles. La opción de diagnóstico `--scroll-capture` solo
 escribe un PNG en el directorio temporal e imprime su ruta.
 
-El primer avance verificado estima las bandas fijas. Para comparar se excluye
+La lectura usa `BitBlt` del área de cliente. Si el frame sale totalmente negro (ventanas aceleradas por GPU, como Chrome), se reintenta con `PrintWindow` de contenido compuesto y se conserva ese lector para el resto de la sesión. El primer avance verificado estima las bandas fijas. Para comparar se excluye
 hasta 1/8 del ancho, con máximo de 24 px a la derecha, por la barra de scroll;
 el PNG conserva todo el ancho. Se exige solape de al menos cuatro filas con
 variación y coincidencia de bytes en el área comparada. Un repintado sin
