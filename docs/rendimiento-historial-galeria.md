@@ -1,7 +1,7 @@
 # Historial y galería: mediciones locales en Windows
 
-Catálogo común: [capturador-windows](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows.json) (importación) y
-[capturador-windows-gallery](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-gallery.json) (selección).
+Catálogo común: `capturador-windows.json` (importación) y
+`capturador-windows-gallery.json` (selección).
 
 Datos sintéticos, compilación release. Tiempos de referencia de esta máquina,
 no umbrales de CI. La medición ampliada actual del banco headless está en

@@ -14,12 +14,12 @@ las mediciones.
 
 Las muestras de este documento y las del catálogo común son las originales,
 en orden de ejecución y sin calentamiento. El catálogo tiene una serie por
-unidad: [capturador-linux](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux.json),
-[capturador-linux-galeria](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux-galeria.json),
-[capturador-linux-scroll](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux-scroll.json),
-[capturador-linux-memoria](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux-memoria.json),
-[capturador-linux-cpu](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux-cpu.json) y
-[capturador-linux-arranque](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-linux-arranque.json).
+unidad: `capturador-linux.json`,
+`capturador-linux-galeria.json`,
+`capturador-linux-scroll.json`,
+`capturador-linux-memoria.json`,
+`capturador-linux-cpu.json` y
+`capturador-linux-arranque.json`.
 
 ## Qué se puede medir: referencia de otros proyectos
 
@@ -31,7 +31,7 @@ externas:
 |---|---|---|
 | Grabador ([docs/rendimiento.md](../../grabador/docs/rendimiento.md)) | Motor listo para grabar (ms), CPU acumulada del scope (ms), memoria actual y pico del cgroup (MiB), primera presentación virtual y panel en reposo. | Arranque hasta confirmación del compositor, CPU y memoria por cgroup con un scope nuevo por proceso y medición a 90 s. |
 | Marco ([docs/rendimiento.md](../../marco/docs/rendimiento.md)) | Primer fotograma presentado, tiempo hasta presentar una imagen, RSS y pico del proceso, CPU, pico del cgroup, apertura de PNG/JPEG y latencia de navegación con flechas; comparaciones A/B alternando orden. | Separar tiempo de presentación, memoria del proceso y del grupo; no confundir pintado con presentado; muestras alternas y descartar el calentamiento cuando se compara. |
-| Folio ([folio-search.json](../../rune-desktop-guidelines/rendimiento/folio/folio-search.json)) | Mediana de búsquedas literal, regex y hacia atrás sobre texto sintético, sin disco ni interfaz. | Trabajo de motor en memoria con datos sintéticos y mediana de varias muestras. |
+| Folio ([folio-search.json](../../mypc/projects/folio/performance/folio-search.json)) | Mediana de búsquedas literal, regex y hacia atrás sobre texto sintético, sin disco ni interfaz. | Trabajo de motor en memoria con datos sintéticos y mediana de varias muestras. |
 | Capturador en Windows ([rendimiento-historial-galeria.md](rendimiento-historial-galeria.md)) | Arranque, importación 4K, escaneo caliente del historial, combinación de 8 × 1080p, selección de galería por fotograma en µs, overlay 4K y memoria en reposo. | Mantener paridad de operaciones entre plataformas y separar unidades (`ms` y `µs`). |
 | screencapturekit-rs | Latencia al primer fotograma y CPU por resolución del flujo de captura. | Medir el arranque por hitos reales y no confundir captura del escritorio con procesado sintético. |
 | ShareX ([incidencia de rendimiento](https://github.com/ShareX/ShareX/issues/8956)) | Tiempo desde el atajo hasta el overlay, arranque hasta estar listo, RAM tras varias capturas y apertura del overlay por versión. | La latencia de entrada a overlay y el crecimiento de memoria son indicadores de usuario; hoy solo se mide la parte headless. |

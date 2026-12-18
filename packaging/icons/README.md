@@ -7,12 +7,12 @@ recolorea y no se retoca ningún píxel.
 ## Origen
 
 - `capturador-36x32.png`: 36 × 32 px, PNG RGBA.
-- Copia byte a byte de `iconos/capturador/icon.png` del repositorio
-  `rune-desktop-guidelines` (la misma imagen que publica la web en
+- Copia byte a byte de `projects/capturador/identity/icon.png` del repositorio
+  `mypc` (la misma imagen que publica la web en
   `public/projects/capturador.png`; ambas copias se compararon por SHA-256).
 - SHA-256:
   `6e2b598584fd88ab6fc5dda18b7f1f2807541f7ae73543759fcaf0a8ce87e800`
-- Ficha de la aplicación: `paletas/capturador.md` del repositorio de guías.
+- Ficha de la aplicación: `projects/capturador/identity/palette.md` del repositorio de guías.
 
 No se guarda ninguna ruta local en este documento: el archivo versionado aquí
 es la fuente de verdad y el script no necesita el repositorio de guías.

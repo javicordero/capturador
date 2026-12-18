@@ -15,17 +15,17 @@ no es el portátil de referencia y sus series no llevan `machine`.
 
 Las muestras de este documento y las del catálogo común son las originales, en
 orden de ejecución y sin calentamiento. El catálogo tiene las series
-[capturador-windows](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows.json)
+`capturador-windows.json`
 (ms, banco headless),
-[capturador-windows-gallery](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-gallery.json)
+`capturador-windows-gallery.json`
 (µs, selección de galería),
-[capturador-windows-scroll](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-scroll.json)
+`capturador-windows-scroll.json`
 (ms, sonda `scroll_4k`),
-[capturador-windows-compositor](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-compositor.json)
+`capturador-windows-compositor.json`
 (ms, `DwmFlush`) y
-[capturador-windows-combine-store](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-combine-store.json)
+`capturador-windows-combine-store.json`
 (ms, combinar con almacén temporal); el arranque histórico queda en
-[capturador-windows-startup](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-startup.json).
+`capturador-windows-startup.json`.
 Se repiten las operaciones del banco ampliado de `6a8aea4` y se añaden las
 sondas Windows `compositor_flush` y `scroll_4k`; las sondas
 `linux_scroll_probe` y `linux_scroll_png_probe` y el script
@@ -196,9 +196,9 @@ Remove-Item Env:LOCALAPPDATA -ErrorAction SilentlyContinue
 - No se repitieron el arranque con ventana, la CPU ni la memoria en reposo. El
   primer fotograma de Rune del catálogo es histórico de `47af9e8` (2026-12-12,
   Rune con tooling y diagnóstico activo, serie
-  [capturador-windows-startup](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-startup.json))
+  `capturador-windows-startup.json`)
   y la serie
-  [capturador-windows-idle](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-idle.json)
+  `capturador-windows-idle.json`
   sigue siendo histórica. El pico del cgroup o `VmHWM` de Linux no equivalen al
   working set ni a `PeakWorkingSet64` de Windows.
 - La latencia de captura real (BitBlt/PrintWindow, captura por monitor o

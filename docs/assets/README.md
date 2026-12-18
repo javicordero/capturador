@@ -12,7 +12,7 @@ El sufijo `-light` es histórico: nació cuando la cabecera cambiaba de variante
 con `prefers-color-scheme`. Hoy `README.md` y `README.es.md` sirven este único
 PNG con un `<img>` normal en los dos temas. El renombrado a un nombre neutro
 (por ejemplo `capturador-header.png`) queda pendiente y debe coordinarse con la
-ficha `paletas/capturador.md` del repositorio de guías, que puede referenciar la
+ficha `projects/capturador/identity/palette.md` del repositorio de guías, que puede referenciar la
 ruta actual; renombrarlo aquí sin esa coordinación crearía una incoherencia.
 
 La cabecera es **solo presentación**: el asset no forma parte del binario ni de
@@ -58,10 +58,10 @@ del autor**, aceptando el coste de contraste medido.
 - En claro (`#FFFFFF`) el resultado es aceptable para el dibujo: mediana 9,13 y
   27,1 % del área por debajo de 3:1, que son las luces del glifo.
 
-Es una **excepción documentada** a la norma de `rune-desktop-guidelines` (placa
+Es una **excepción documentada** a la norma de `mypc` (placa
 condicional cuando el glifo no alcanza contraste suficiente sobre el fondo). La
 norma común **no se modifica** por este caso: la excepción vive aquí y no cambia
-el criterio para otros proyectos. La ficha `paletas/capturador.md` del
+el criterio para otros proyectos. La ficha `projects/capturador/identity/palette.md` del
 repositorio de guías queda **pendiente de actualizar por su dueño**; desde este
 repositorio no hay acceso a ella.
 
