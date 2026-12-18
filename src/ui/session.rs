@@ -307,6 +307,18 @@ impl State {
                 crate::i18n::tr(self.preferences.language, "message.capture_in_progress").into();
             return;
         }
+        self.begin_session();
+        // Iniciar sesión captura de inmediato: el mismo flujo que el atajo de
+        // captura (región, reemplazar). No hay un modo activo guardado que
+        // respetar. El aviso de sesión ya se emitió una sola vez; la tarjeta
+        // de la captura solo lo sustituirá al completarse (AVI-01).
+        self.start_capture(CaptureMode::Region, false);
+        // Si la captura no pudo arrancar (sin runtime), la tarjeta ya puede
+        // mostrarse porque no hay selección en curso.
+        self.sync_hud_visibility();
+    }
+
+    pub(super) fn begin_session(&mut self) {
         self.batch.toggle_session();
         self.sync_hud();
         self.sync_gallery();
@@ -318,25 +330,12 @@ impl State {
             hud.place_top_right();
         }
         self.message = crate::i18n::tr(self.preferences.language, "message.session_started").into();
-        // Iniciar sesión captura de inmediato: el mismo flujo que el atajo de
-        // captura (región, reemplazar). No hay un modo activo guardado que
-        // respetar. El aviso de sesión ya se emitió una sola vez; la tarjeta
-        // de la captura solo lo sustituirá al completarse (AVI-01).
-        self.start_capture(CaptureMode::Region, false);
-        // Si la captura no pudo arrancar (sin runtime), la tarjeta ya puede
-        // mostrarse porque no hay selección en curso.
-        self.sync_hud_visibility();
     }
-    /// Atajo global de sesión: si no hay sesión la inicia (y hace la primera
-    /// captura); si ya está activa, captura y añade al lote. Nunca finaliza:
-    /// esa es la ranura [`ShortcutAction::Finish`]. La bandeja y el botón del
-    /// panel siguen usando [`Self::toggle_session`], que sí alterna.
+
+    /// El atajo solo abre una sesión si se completa la primera captura.
+    /// Una sesión que ya existía sigue activa aunque se cancele la selección.
     pub fn session_shortcut(&mut self) {
-        if self.batch.in_session() {
-            self.start_capture(CaptureMode::Region, false);
-            return;
-        }
-        self.toggle_session();
+        self.start_capture(CaptureMode::Region, !self.batch.in_session());
     }
     /// Finaliza la sesión si existe; sin sesión no hace nada (sin aviso).
     pub fn finish(&mut self) {

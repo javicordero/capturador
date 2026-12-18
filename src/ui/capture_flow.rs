@@ -178,7 +178,17 @@ impl State {
     ) -> bool {
         matches!(outcome, Ok(Some(_))) && crate::sound::request_capture(enabled, play)
     }
-    pub(super) fn start_capture(&mut self, mode: CaptureMode, append: bool) {
+    pub(super) fn confirm_session_start(
+        &mut self,
+        start_session: bool,
+        result: &Result<Option<batch::Capture>, String>,
+    ) {
+        if start_session && matches!(result, Ok(Some(_))) && !self.batch.in_session() {
+            self.begin_session();
+        }
+    }
+
+    pub(super) fn start_capture(&mut self, mode: CaptureMode, start_session: bool) {
         if let Some(CaptureRefusal::Busy) =
             capture_refusal(self.busy, self.handle.is_some(), self.panel.is_some())
         {
@@ -210,7 +220,7 @@ impl State {
             self.end_capture_without_worker(None);
             return;
         };
-        let append = append || self.batch.in_session();
+        let append = self.batch.in_session();
         let expected_sequence = crate::clipboard::sequence();
         let hud = self.hud_native.as_ref().filter(|_| self.batch.in_session());
         let gallery = self.gallery_native.as_ref();
@@ -324,6 +334,7 @@ impl State {
                             s.preferences.capture_sound,
                             &mut play,
                         );
+                        s.confirm_session_start(start_session, &result);
                         match result {
                             Ok(Some(item)) => {
                                 // A capture outside a session replaces the

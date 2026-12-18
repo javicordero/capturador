@@ -218,34 +218,25 @@ fn finishing_without_a_session_requests_no_capture() {
     assert!(!state.busy);
 }
 
-/// Cancelar la primera captura deja la sesión iniciada, sin `busy` ni
-/// `capturing`. La limpieza es la que comparte una captura que no llega a
-/// su worker; en headless no hay worker real para ejercer `Ok(None)`.
+/// Sin runtime no se confirma ninguna captura: el atajo deja el lote intacto.
 #[test]
-fn a_cancelled_first_capture_keeps_the_session_and_does_not_relaunch() {
+fn cancelling_the_session_shortcut_preserves_the_previous_batch() {
     let mut state = State::default();
-    state.toggle_session();
-    state
-        .panel_visibility
-        .apply(crate::panel_state::Event::CaptureStarted);
-    state.busy = true;
+    state.batch.complete(test_item(1), false);
+    let before = state.batch.paths();
+    state.session_shortcut();
+    state.confirm_session_start(true, &Ok(None));
+    assert!(!state.batch.in_session());
+    assert_eq!(state.batch.paths(), before);
+    assert!(!state.busy);
+    assert!(!state.panel_visibility.is_capturing());
 
-    state.end_capture_without_worker(Some("Captura cancelada.".into()));
-
-    assert!(state.batch.in_session(), "cancelar no termina la sesión");
-    assert!(!state.busy, "busy no queda colgado");
-    assert!(
-        !state.panel_visibility.is_capturing(),
-        "capturing no queda colgado"
-    );
-
-    state.toggle_session();
-    assert!(!state.batch.in_session(), "el siguiente toggle finaliza");
+    state.confirm_session_start(true, &Ok(Some(test_item(2))));
+    assert!(state.batch.in_session());
+    assert_eq!(state.batch.count(), 0);
 }
 
-/// Ctrl+Impr Pant con la primera captura aún viva finaliza la sesión y no
-/// lanza una segunda captura (tampoco cancela la que está en curso): el
-/// mensaje final, no el de ocupado, lo demuestra.
+/// El botón del panel puede finalizar la sesión con la captura en curso.
 #[test]
 fn toggling_during_the_first_capture_finishes_the_session_without_relaunching() {
     let mut state = State::default();
@@ -308,7 +299,11 @@ fn the_session_shortcut_captures_in_session_and_never_finishes() {
     let mut state = State::default();
     assert!(!state.batch.in_session());
     state.session_shortcut();
-    assert!(state.batch.in_session(), "sin sesión la inicia");
+    assert!(
+        !state.batch.in_session(),
+        "sin imagen no se confirma la sesión"
+    );
+    state.confirm_session_start(true, &Ok(Some(test_item(1))));
     assert!(
         !state.panel_visibility.is_visible(),
         "la primera captura oculta el panel"
@@ -317,6 +312,13 @@ fn the_session_shortcut_captures_in_session_and_never_finishes() {
     state.show_panel();
     assert!(state.panel_visibility.is_visible());
     state.session_shortcut();
+    state.confirm_session_start(false, &Ok(None));
+    assert_eq!(state.batch.count(), 0);
+    state.batch.complete(test_item(2), true);
+    let before = state.batch.paths();
+    state.session_shortcut();
+    state.confirm_session_start(false, &Ok(None));
+    assert_eq!(state.batch.paths(), before);
     assert!(
         state.batch.in_session(),
         "Ctrl+Impr Pant en sesión no la finaliza"
