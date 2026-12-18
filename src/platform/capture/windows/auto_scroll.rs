@@ -42,8 +42,6 @@ const STEP: Duration = Duration::from_millis(320);
 const WHEEL_POLL: Duration = Duration::from_millis(32);
 /// Ticks sin filas nuevas antes de dar por agotado el modo borde.
 const EDGE_MAX_STALL_TICKS: u32 = 12;
-/// Ticks sin filas nuevas antes de dar por agotado el modo rueda.
-const WHEEL_MAX_STALL_TICKS: u32 = 400;
 /// Tope absoluto de una sesión de desplazamiento.
 const MAX_DURATION: Duration = Duration::from_secs(180);
 
@@ -79,8 +77,8 @@ pub(crate) enum Direction {
 
 /// Decide si el puntero pide desplazar y en qué sentido.
 ///
-/// - Abajo: solo si el arrastre va hacia abajo, la selección alcanza la zona
-///   inferior del destino y el puntero está en ella (misma regla que Linux).
+/// - Abajo: solo si el arrastre va hacia abajo, el puntero alcanza la
+///   zona inferior del destino (misma regla que Linux).
 /// - Arriba: solo cuando la imagen ya creció (`extended`) y el puntero subió
 ///   por encima del ancla hasta la zona superior. Antes de crecer no se activa,
 ///   para no convertir un arrastre hacia arriba en un desplazamiento inverso.
@@ -96,7 +94,7 @@ pub(crate) fn edge_direction(
         return None;
     }
     let bottom_zone = edge_bottom.saturating_sub(EDGE_ZONE);
-    if point.y >= anchor.y && selection.bottom >= bottom_zone && point.y >= bottom_zone {
+    if point.y >= anchor.y && point.y >= bottom_zone {
         return Some(Direction::Down);
     }
     let top_zone = edge_top.saturating_add(EDGE_ZONE);
@@ -125,7 +123,6 @@ struct ScrollConfig {
     step: Duration,
     wheel_poll: Duration,
     max_stall_edge: u32,
-    max_stall_wheel: u32,
     max_duration: Duration,
 }
 
@@ -137,7 +134,6 @@ impl Default for ScrollConfig {
             step: STEP,
             wheel_poll: WHEEL_POLL,
             max_stall_edge: EDGE_MAX_STALL_TICKS,
-            max_stall_wheel: WHEEL_MAX_STALL_TICKS,
             max_duration: MAX_DURATION,
         }
     }
@@ -171,95 +167,67 @@ fn run_scroll(
     let mut stalled = 0_u32;
     let mut extended = false;
 
-    if plan.drive == ScrollDrive::Wheel {
-        // El overlay consumió la primera muesca: reponerla una sola vez.
-        if io.button_down() {
-            let _ = io.wheel(-WHEEL_DELTA);
-        }
-        io.sleep(config.settle);
-    }
-
+    let mut paused = false;
+    let mut replay = plan.drive == ScrollDrive::Wheel;
     loop {
-        if io.now().duration_since(start) >= config.max_duration {
-            break;
-        }
         if io.escape() {
             return Ok(None);
         }
-        if !io.button_down() {
+        if !io.button_down() || io.now().duration_since(start) >= config.max_duration {
             break;
         }
-        let Some(point) = io.pointer() else {
-            break;
+        let Some(point) = io.pointer() else { break };
+        let direction = edge_direction(
+            plan.selection,
+            plan.anchor,
+            point,
+            plan.edge_top,
+            plan.edge_bottom,
+            extended,
+        );
+        // Salir del borde pausa el avance sin cerrar el marco ni perder la rueda.
+        if direction.is_none() {
+            paused = false;
+            stalled = 0;
+        }
+        let step = if replay {
+            replay = false;
+            Some(Direction::Down)
+        } else {
+            direction.filter(|_| !paused)
         };
-        match plan.drive {
-            ScrollDrive::Edge => {
-                let Some(direction) = edge_direction(
-                    plan.selection,
-                    plan.anchor,
-                    point,
-                    plan.edge_top,
-                    plan.edge_bottom,
-                    extended,
-                ) else {
-                    break;
-                };
-                if direction == Direction::Up {
-                    // Subir solo recoloca la vista: el acumulador es hacia
-                    // abajo, así que no se le entregan fotogramas inversos
-                    // (evita un falso solape por contenido repetido).
-                    if io.wheel(WHEEL_DELTA).is_err() {
-                        break;
-                    }
-                    io.sleep(config.step);
-                    continue;
-                }
-                if io.wheel(-WHEEL_DELTA).is_err() {
-                    break;
-                }
-                io.sleep(config.settle);
-                let appended = match sample(io, &mut stitcher) {
-                    Ok(appended) => appended,
-                    Err(_) => break,
-                };
-                // Una animación de scroll más larga que el asentamiento deja
-                // el primer fotograma a medias: reintentar una vez sin solape.
-                let appended = if appended {
-                    true
-                } else {
-                    io.sleep(config.retry);
-                    match sample(io, &mut stitcher) {
-                        Ok(appended) => appended,
-                        Err(_) => break,
-                    }
-                };
-                extended |= stitcher.height() > initial_height;
-                if appended {
-                    stalled = 0;
-                } else {
-                    stalled = stalled.saturating_add(1);
-                }
-                if stalled >= config.max_stall_edge {
-                    break;
-                }
+        if let Some(dir) = step {
+            io.wheel(if dir == Direction::Up {
+                WHEEL_DELTA
+            } else {
+                -WHEEL_DELTA
+            })?;
+            io.sleep(config.settle);
+            if io.escape() {
+                return Ok(None);
+            }
+            if dir == Direction::Up {
+                // El acumulador solo añade filas hacia abajo.
                 io.sleep(config.step.saturating_sub(config.settle));
+                continue;
             }
-            ScrollDrive::Wheel => {
-                io.sleep(config.wheel_poll);
-                let appended = match sample(io, &mut stitcher) {
-                    Ok(appended) => appended,
-                    Err(_) => break,
-                };
-                extended |= stitcher.height() > initial_height;
-                if appended {
-                    stalled = 0;
-                } else {
-                    stalled = stalled.saturating_add(1);
-                }
-                if stalled >= config.max_stall_wheel {
-                    break;
-                }
-            }
+        } else {
+            io.sleep(config.wheel_poll);
+        }
+        let mut appended = sample(io, &mut stitcher)?;
+        if !appended && step.is_some() && io.button_down() {
+            io.sleep(config.retry);
+            appended = sample(io, &mut stitcher)?;
+        }
+        if appended {
+            extended = stitcher.height() > initial_height;
+            stalled = 0;
+        } else if step.is_some() {
+            stalled += 1;
+            paused = stalled >= config.max_stall_edge;
+        }
+        if step.is_some() {
+            io.sleep(config.step.saturating_sub(config.settle));
         }
     }
 
@@ -343,8 +311,75 @@ fn activate(target: HWND) {
     }
 }
 
+/// Franjas exteriores al recorte, transparentes al ratón incluso en el borde.
+struct Outline(Vec<HWND>);
+impl Outline {
+    fn show(rect: RectI) -> Result<Self, String> {
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, LWA_ALPHA, SW_SHOWNOACTIVATE, SetLayeredWindowAttributes, ShowWindow,
+            WS_BORDER, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+            WS_EX_TRANSPARENT, WS_POPUP,
+        };
+        let mut outline = Self(Vec::with_capacity(4));
+        let (x, y) = (rect.left, rect.top);
+        let (w, h) = (rect.right - x, rect.bottom - y);
+        let b = 4;
+        for (left, top, width, height) in [
+            (x - b, y - b, w + 2 * b, b),
+            (x - b, rect.bottom, w + 2 * b, b),
+            (x - b, y, b, h),
+            (rect.right, y, b, h),
+        ] {
+            // SAFETY: STATIC es una clase del sistema, sin datos de usuario.
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    WS_EX_LAYERED
+                        | WS_EX_TRANSPARENT
+                        | WS_EX_NOACTIVATE
+                        | WS_EX_TOOLWINDOW
+                        | WS_EX_TOPMOST,
+                    windows_sys::w!("STATIC"),
+                    null(),
+                    WS_POPUP | WS_BORDER,
+                    left,
+                    top,
+                    width,
+                    height,
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                    null(),
+                )
+            };
+            if hwnd.is_null() {
+                return Err(os_error("CreateWindowExW (marco)"));
+            }
+            outline.0.push(hwnd);
+            // SAFETY: ventana propia viva hasta soltar el marco.
+            unsafe {
+                if SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) == 0 {
+                    return Err(os_error("SetLayeredWindowAttributes (marco)"));
+                }
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+        Ok(outline)
+    }
+}
+impl Drop for Outline {
+    fn drop(&mut self) {
+        for &hwnd in &self.0 {
+            // SAFETY: ventanas creadas en este mismo hilo.
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::DestroyWindow(hwnd) };
+        }
+    }
+}
+
 /// Implementación real: captura de pantalla del rectángulo y rueda sintética.
 struct Win32ScrollIo {
+    target: HWND,
+    anchor: PointI,
     selection: ScreenRect,
 }
 
@@ -354,7 +389,14 @@ impl ScrollIo for Win32ScrollIo {
     }
 
     fn sleep(&mut self, duration: Duration) {
-        std::thread::sleep(duration);
+        let end = Instant::now() + duration;
+        while self.button_down() && !self.escape() && Instant::now() < end {
+            super::live::pump_messages();
+            std::thread::sleep(
+                end.saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(12)),
+            );
+        }
     }
 
     fn pointer(&mut self) -> Option<PointI> {
@@ -374,6 +416,36 @@ impl ScrollIo for Win32ScrollIo {
     }
 
     fn wheel(&mut self, delta: i32) -> Result<(), String> {
+        // Al llegar al extremo del monitor el puntero puede estar en la
+        // barra de tareas o en otra ventana. No inyectar rueda global allí.
+        let point = self.pointer().ok_or("No se pudo localizar el puntero")?;
+        if target_under(point) != Some(self.target) || delta > 0 {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_MOUSEWHEEL};
+            if target_under(self.anchor) != Some(self.target) {
+                return Err("La ventana de captura dejó de estar visible".into());
+            }
+            let p = POINT {
+                x: self.anchor.x,
+                y: self.anchor.y,
+            };
+            // SAFETY: el punto se acaba de validar dentro del destino.
+            let child = unsafe { WindowFromPoint(p) };
+            let coords = ((p.y as u16 as u32) << 16) | p.x as u16 as u32;
+            if child.is_null()
+                || unsafe { GetAncestor(child, GA_ROOT) } != self.target
+                || unsafe {
+                    PostMessageW(
+                        child,
+                        WM_MOUSEWHEEL,
+                        (delta as u16 as usize) << 16,
+                        coords as isize,
+                    )
+                } == 0
+            {
+                return Err(os_error("WM_MOUSEWHEEL"));
+            }
+            return Ok(());
+        }
         let input = INPUT {
             r#type: INPUT_MOUSE,
             Anonymous: INPUT_0 {
@@ -420,7 +492,12 @@ pub(crate) fn scroll_region(plan: ScrollPlan, first: Region) -> Result<Option<Re
     if selection.width == 0 || selection.height == 0 {
         return Ok(Some(first));
     }
-    let mut io = Win32ScrollIo { selection };
+    let _outline = Outline::show(plan.selection)?;
+    let mut io = Win32ScrollIo {
+        selection,
+        target,
+        anchor: plan.anchor,
+    };
     run_scroll(&mut io, plan, first, ScrollConfig::default())
 }
 
@@ -437,7 +514,7 @@ mod tests {
     }
 
     #[test]
-    fn bottom_edge_needs_downward_drag_selection_and_pointer_in_zone() {
+    fn bottom_edge_needs_downward_drag_and_pointer_in_zone() {
         let selection = r(100, 100, 300, 500);
         let anchor = p(150, 120);
         assert_eq!(
@@ -454,11 +531,10 @@ mod tests {
             edge_direction(selection, anchor, p(150, 400), 0, 500, false),
             None
         );
-        // La selección no alcanza el borde.
-        let short = r(100, 100, 300, 300);
+        // También se puede llegar al borde después de comenzar con la rueda.
         assert_eq!(
-            edge_direction(short, anchor, p(150, 490), 0, 500, false),
-            None
+            edge_direction(r(100, 100, 300, 300), anchor, p(150, 490), 0, 500, false),
+            Some(Direction::Down)
         );
         // Arrastre hacia arriba: el borde inferior no se activa.
         assert_eq!(
@@ -616,7 +692,6 @@ mod tests {
             step: Duration::from_millis(20),
             wheel_poll: Duration::from_millis(1),
             max_stall_edge: 3,
-            max_stall_wheel: 5,
             max_duration: Duration::from_secs(10),
         }
     }
@@ -666,6 +741,7 @@ mod tests {
     #[test]
     fn top_edge_does_nothing_before_the_image_grows() {
         let mut io = FakeIo::new(p(10, 5));
+        io.release_after = Some(2);
         let first = first_frame(&io);
         let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
             .unwrap()
@@ -675,26 +751,30 @@ mod tests {
     }
 
     #[test]
-    fn edge_drive_stops_after_repeated_ticks_without_new_rows() {
+    fn stalled_edge_pauses_injection_until_release() {
         let mut io = FakeIo::new(p(10, 95));
+        io.release_after = Some(10);
         io.max_offset = 0; // La rueda no mueve nada: no hay filas nuevas.
         let first = first_frame(&io);
         let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
             .unwrap()
             .unwrap();
+        assert!(!io.button);
         assert_eq!(io.wheels.len(), 3, "tope de ticks sin avance");
         assert_eq!(result.height, FAKE_WINDOW as u32);
     }
 
     #[test]
-    fn edge_drive_ends_when_the_pointer_leaves_the_zone() {
-        let mut io = FakeIo::new(p(10, 50)); // ni borde inferior ni superior
+    fn leaving_the_edge_pauses_until_reentry_or_release() {
+        let mut io = FakeIo::new(p(10, 50));
+        io.pointers = [p(10, 95), p(10, 50), p(10, 95)].into_iter().collect();
+        io.release_after = Some(5);
         let first = first_frame(&io);
         let result = run_scroll(&mut io, plan(ScrollDrive::Edge), first, short_config())
             .unwrap()
             .unwrap();
-        assert!(io.wheels.is_empty());
-        assert_eq!(result.height, FAKE_WINDOW as u32);
+        assert_eq!(io.wheels, vec![-120, -120]);
+        assert_eq!(result.height, FAKE_WINDOW as u32 + 20);
     }
 
     #[test]
@@ -711,6 +791,19 @@ mod tests {
             "solo repone la primera muesca"
         );
         assert!(result.height > FAKE_WINDOW as u32, "{}", result.height);
+    }
+
+    #[test]
+    fn wheel_then_edge_keeps_the_same_capture() {
+        let mut io = FakeIo::new(p(10, 95));
+        io.pointers.push_back(p(10, 50));
+        io.release_after = Some(3);
+        let first = first_frame(&io);
+        let result = run_scroll(&mut io, plan(ScrollDrive::Wheel), first, short_config())
+            .unwrap()
+            .unwrap();
+        assert_eq!(io.wheels, vec![-120; 3]);
+        assert_eq!(result.height, FAKE_WINDOW as u32 + 30);
     }
 
     #[test]

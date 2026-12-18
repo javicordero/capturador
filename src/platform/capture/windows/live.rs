@@ -855,7 +855,7 @@ struct SessionConfig {
     hud: bool,
 }
 
-fn pump_messages() {
+pub(super) fn pump_messages() {
     let mut message = MSG::default();
     // SAFETY: `message` is a valid out-param; this thread owns the HUD window
     // pumped here. The hooks are pumped by their own thread (`HookPump`).
