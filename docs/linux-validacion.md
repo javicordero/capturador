@@ -33,6 +33,49 @@ entorno. La falta de pruebas en GNOME, Sway u otras sesiones experimentales
 no bloquea la estable. Documenta los límites y comunica los fallos con la
 plantilla de la sección 6.
 
+### 1.0.0 · 18 de diciembre de 2026
+
+[Compilación de `15d9fa1`](https://github.com/javicordero/capturador/actions/runs/50227817622):
+1.113 pruebas Linux y 1.183 Windows superadas, 22 y 21 omitidas respectivamente.
+Sin publicación. El `.deb` de esa ejecución incluye dependencias innecesarias.
+Usar el reempaquetado con `4200543` o una compilación posterior verificada.
+
+| Candidata | SHA-256 |
+|---|---|
+| Tarball Linux | `b410e07c6ea5edbf320828435c9ef548436f212d8996e4d4c79b8c91ea54b7e2` |
+| Debian amd64 corregido | `b17383bcd15c8d99e39056c6f09a5e9cea0d9b1a3731d10f50a902ee5e23ba66` |
+| Instalador Windows x64 | `768dfecb6c8f39bfe09843fdd844f56903c2f870a89f3a70fed0fa1f3695c591` |
+
+Pruebas complementarias en el Pavilion con Arch Linux:
+
+- **Pasa, X11 aislado (Xvfb):** instalación del tarball en HOME vacío,
+  lanzamiento mediante `gio launch` del `.desktop`, captura de una región
+  de 185 × 130 (`#33cccc`), cancelación con Esc y segunda captura de
+  240 × 200 (`#ff8844`). Tras finalizar la sesión, el selector GTK permitió
+  guardar el lote. Se decodificaron los dos PNG en orden y se compararon
+  todos los píxeles. Un proceso GTK externo y `xclip` recibieron la segunda
+  imagen con los mismos píxeles.
+- **Pasa, KWin Wayland virtual:** dos arranques con título y búfer de
+  ventana verificados por el protocolo. Prueba de portapapeles multiformato
+  con `packaging/linux/test-clipboard.sh` superada por separado. En KDE
+  Wayland del equipo, `--desktop-capabilities` detectó ventana, monitor y
+  GStreamer. Quedan pendientes el permiso y la captura interactiva.
+- **Pasa, estructura Debian:** `dpkg-deb -I` y `-x` sobre el paquete
+  corregido; contenido de `/usr` idéntico al de CI. Requiere glibc 2.39.
+  Instalación con APT en Debian/Ubuntu pendiente.
+- **Windows:** SHA-256 idéntico al de Inno Setup en CI. Pendientes
+  instalación, captura, scroll, cancelación, guardado, pegado, reinicio,
+  actualización con datos previos y desinstalación en Windows 11, incluida
+  la matriz M-06 de [Impr Pant](pruebas.md).
+- **Actualizador:** prueba aislada de `desktop-platform` en `147a548` con
+  clave efímera superada (reinicio, reversión e instalación al salir).
+  Pendiente validar el canal real. Instalar la estable manualmente sobre
+  esta candidata de igual versión.
+
+La matriz física sigue pendiente. Antes de etiquetar, repetir el flujo
+sin publicación con la revisión final y comprobar las dependencias del
+`.deb`. Al publicar, actualizar los enlaces, nombres y notas en ambos README.
+
 ## 0. Validación ya hecha en WSL2 (2026-12-11)
 
 En WSL2 real (Arch Linux, root, WSLg) sobre el `main` fusionado:

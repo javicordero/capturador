@@ -83,7 +83,7 @@ The script:
 2. Stages `usr/bin/capturador`, the desktop entry, hicolor PNGs + scalable
    SVG, the rendered metainfo, `copyright`, `TERCEROS.txt` and
    `licenses/`.
-3. Writes `DEBIAN/control` (`Depends` from `readelf` + the dlopen libraries,
+3. Writes `DEBIAN/control` (runtime dependencies and glibc floor,
    `Recommends`, `Installed-Size`) and `md5sums`.
 4. Packs with `dpkg-deb --root-owner-group` when available; otherwise with
    `tar` and a built-in `ar` writer, so a minimal host still works.
@@ -98,10 +98,10 @@ Useful options: `--keep-stage` keeps the staged tree for inspection,
 
 ### Runtime dependencies
 
-`Depends` is derived at build time: linked libraries are mapped to Debian
-packages with `readelf` + `dpkg -S`, and the libraries Rune loads with
-`dlopen` are added explicitly (`libxkbcommon0`, `libwayland-client0`,
-`libxcb1`, `libvulkan1`, plus `libc6`). `Recommends` carries the optional
+`Depends` lists the runtime packages for GCC, GLib and GStreamer, plus
+the libraries Rune loads with `dlopen` (`libxkbcommon0`, `libwayland-client0`,
+`libxcb1`, `libvulkan1`). Check the list against `readelf -d` when changing
+dependencies. `Recommends` carries the optional
 desktop pieces: Vulkan drivers, the portal frontend and a backend, Zenity or
 KDialog, fontconfig, hicolor icons and a D-Bus session.
 
@@ -110,10 +110,15 @@ For Wayland capture, use the Screenshot backend matching the session (e.g.
 `xdg-desktop-portal-wlr`). The GTK file chooser alone cannot take screenshots.
 The package manager cannot infer the active compositor from the distribution.
 
-The package is built against the glibc of the build host. A .deb built on
-Ubuntu 24.04 (glibc 2.39) will not run on older distributions; build on the
-oldest supported runner (or a container) for wide compatibility. This is not
-solved by the script.
+With `readelf`, the package declares the highest GLIBC symbol version
+imported by the executable as its minimum `libc6` dependency. Without it,
+the fallback is an unversioned `libc6`. Other libraries can impose stricter
+requirements. Build on the oldest supported runner and test on the target
+distribution.
+
+The Linux shell scripts mark AppStream releases as stable only when
+`GITHUB_REF` matches `refs/tags/v<package version>` exactly. Branch builds
+and pre-release tags retain the development marker.
 
 ## Structure test on Windows
 
