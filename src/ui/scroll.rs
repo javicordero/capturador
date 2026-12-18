@@ -157,8 +157,7 @@ struct OverlayState {
     send: Sender<Command>,
 }
 
-fn close_overlay(overlay: &OverlayHandle<OverlayState>) {
-    overlay.release_keys();
+fn close_overlay<T: 'static>(overlay: &OverlayHandle<T>) {
     overlay.hide();
     // Esperar la confirmación de Wayland antes de restaurar las ventanas.
     // Si termina el bucle de eventos, no bloquear al trabajador indefinidamente.
@@ -178,11 +177,12 @@ fn cancel_overlay(s: &mut OverlayState, tx: &mut Tx) {
     }
 }
 
-fn overlay_key(s: &mut OverlayState, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+fn overlay_key(send: &mut Sender<Command>, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if e.key != rune::Key::Escape {
         return false;
     }
-    cancel_overlay(s, tx);
+    tx.close_window();
+    let _ = send.send(Command::Cancel);
     true
 }
 
@@ -859,6 +859,39 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
     result
 }
 
+// Rune cancela el arrastre al perder el foco de teclado. Solo esta capa
+// transparente toma las teclas; el selector conserva el ratón al volver a Chrome.
+fn keyboard_view(_: &Sender<Command>, _: &mut Cx<Sender<Command>>) -> El {
+    el()
+}
+
+fn keyboard_spec(display: DisplayTarget) -> rune::ConfiguredOverlay<Sender<Command>> {
+    OverlaySpec::new("capturador-escape", (1., 1.), keyboard_view)
+        .options(OverlayOptions {
+            display,
+            keys: KeyPolicy::Exclusive,
+            input: OverlayInput::None,
+            ..OverlayOptions::default()
+        })
+        .keyboard_dispatch(rune::KeyboardDispatch::Immediate)
+        .on_key(overlay_key)
+}
+
+fn selector_spec(display: DisplayTarget) -> rune::ConfiguredOverlay<OverlayState> {
+    OverlaySpec {
+        interactive: true,
+        ..OverlaySpec::new("capturador-scroll", (1., 1.), overlay_view)
+    }
+    .options(OverlayOptions {
+        placement: Some(OverlayPlacement::FullScreen),
+        display,
+        keys: KeyPolicy::None,
+        input: OverlayInput::All,
+        ..OverlayOptions::default()
+    })
+    .on_availability(overlay_unavailable)
+}
+
 fn overlay_session(
     handle: &AppHandle<State>,
     frames: &mut Frames,
@@ -875,6 +908,9 @@ fn overlay_session(
     let windows = kwin::windows(monitor, (w, h), &data);
     let first = Pixels::from_rgba(w as u32, h as u32, data);
     let preview = first.clone();
+    let display = overlay_display(monitor);
+    let keyboard_display = display.clone();
+    let keyboard_send = send.clone();
     let overlay: OverlayHandle<OverlayState> = handle.overlay(move || {
         let state = OverlayState {
             windows,
@@ -886,23 +922,12 @@ fn overlay_session(
             extension: Extension::default(),
             send,
         };
-        let spec = OverlaySpec {
-            interactive: true,
-            ..OverlaySpec::new("capturador-scroll", (1., 1.), overlay_view)
-        }
-        .options(OverlayOptions {
-            placement: Some(OverlayPlacement::FullScreen),
-            display: overlay_display(monitor),
-            keys: KeyPolicy::Exclusive,
-            input: OverlayInput::All,
-            ..OverlayOptions::default()
-        })
-        .on_key(overlay_key)
-        .on_availability(overlay_unavailable);
-        (spec, state)
+        (selector_spec(display), state)
     });
+    let keyboard = handle.overlay(move || (keyboard_spec(keyboard_display), keyboard_send));
     overlay.show();
-    overlay.request_keys();
+    keyboard.show();
+    keyboard.request_keys();
     let run = || -> Result<Option<Region>> {
         let end = Instant::now() + Duration::from_secs(180);
         let mut armed = None;
@@ -941,9 +966,8 @@ fn overlay_session(
             .with_rgba(|_, _, bytes| Live::new(crop, bytes))
             .context("Missing preview")??;
         drop(first);
-        // El desplazamiento se inyecta en la ventana activa: soltar el teclado
-        // antes de enfocarla evita que el selector se quede las flechas.
-        overlay.release_keys();
+        // Esperar a que el compositor devuelva el teclado antes de enviar flechas.
+        close_overlay(&keyboard);
         let excluded = focus::activate(crop, monitor)?;
         if excluded {
             overlay.update(|s, _| s.extension.tinted = true);
@@ -962,6 +986,7 @@ fn overlay_session(
     if let Err(e) = &result {
         eprintln!("scroll: {e:#}");
     }
+    keyboard.close();
     close_overlay(&overlay);
     result
 }
@@ -1181,6 +1206,10 @@ mod tests {
         };
         let mut rt = rune::Runtime::new(s, overlay_view, (320., 200.), rune::Env::new(false, 1.));
         rt.frame(0.);
+        let selector = selector_spec(DisplayTarget::UnderPointer);
+        assert_eq!(selector.options.keys, KeyPolicy::None);
+        let mut keys = keyboard_runtime(rt.state.send.clone());
+        keys.window_focus(true);
         rt.pointer_down(20., 30.);
         rt.pointer_move(260., 199.);
         rt.frame(0.01);
@@ -1195,6 +1224,13 @@ mod tests {
             Ok(Command::Edge(Some(Direction::Down)))
         ));
         assert!(rt.find("live-inner").is_some());
+        keys.window_focus(false);
+        keys.frame(0.01);
+        rt.frame(0.01);
+        assert!(
+            rx.try_recv().is_err(),
+            "ceder el teclado no debe cancelar el arrastre"
+        );
         rt.update(|s, _| s.extension.tinted = true);
         rt.pointer_move(260., 120.);
         rt.frame(0.01);
@@ -1245,8 +1281,18 @@ mod tests {
         ext.fire(deadline, bottom, &send);
         assert!(rx.try_recv().is_err());
     }
+    fn keyboard_runtime(send: Sender<Command>) -> rune::Runtime<Sender<Command>> {
+        let spec = keyboard_spec(DisplayTarget::UnderPointer);
+        assert_eq!(spec.options.keys, KeyPolicy::Exclusive);
+        assert_eq!(spec.options.input, OverlayInput::None);
+        let mut rt = rune::Runtime::new(send, keyboard_view, (1., 1.), rune::Env::new(false, 1.));
+        rt.on_key = Some(overlay_key);
+        rt.frame(0.);
+        rt
+    }
+
     #[test]
-    fn escape_dismisses_selection_even_during_a_drag() {
+    fn escape_requests_cancellation_before_release_even_during_a_drag() {
         for phase in 0..=2 {
             let (send, rx) = mpsc::channel();
             let state = OverlayState {
@@ -1261,10 +1307,11 @@ mod tests {
             };
             let mut rt =
                 rune::Runtime::new(state, overlay_view, (320., 200.), rune::Env::new(false, 1.));
-            rt.on_key = Some(overlay_key);
+            let mut keys = keyboard_runtime(rt.state.send.clone());
             rt.frame(0.);
             rt.pointer_move(40., 50.);
-            rt.key(rune::Key::Enter.into());
+            keys.key(rune::Key::Enter.into());
+            keys.frame(0.);
             rt.frame(0.);
             assert_eq!(rt.cursor(), rune::Cursor::Crosshair);
             assert!(rx.try_recv().is_err());
@@ -1274,19 +1321,15 @@ mod tests {
             if phase == 2 {
                 rt.pointer_move(171., 101.);
             }
-            rt.key(rune::Key::Escape.into());
             rt.frame(0.);
+            keys.key(rune::Key::Escape.into());
+            keys.frame(0.);
             assert!(
                 matches!(rx.try_recv(), Ok(Command::Cancel)),
                 "phase {phase}"
             );
-            assert!(rt.find("preview").is_none());
-            assert_ne!(rt.cursor(), rune::Cursor::Crosshair);
-            rt.pointer_up(171., 101.);
-            rt.pointer_down(40., 50.);
-            rt.pointer_move(171., 101.);
-            rt.pointer_up(171., 101.);
-            rt.frame(0.);
+            // Cancel debe llegar antes de soltar el botón; el trabajador
+            // sale del bucle de selección en cuanto lo recibe.
             assert!(rx.try_recv().is_err());
         }
     }
