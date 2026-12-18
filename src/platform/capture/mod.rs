@@ -174,6 +174,7 @@
 //! │   └── wayland.rs     portal Screenshot por D-Bus
 //! └── windows/
 //!     ├── mod.rs         reexport interno del backend Win32
+//!     ├── auto_scroll.rs extensión de Región: desplaza y cose la ventana real
 //!     ├── gdi.rs         propietarios RAII (ScreenDC, Dib, PaintBuffer, GdiObject)
 //!     ├── live.rs        captura con scroll en vivo (hooks, HUD, stitching)
 //!     ├── overlay.rs     overlay de región, pintado, WndProc y bucle modal

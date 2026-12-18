@@ -297,7 +297,7 @@ pub(crate) fn key_down_action(virtual_key: u32) -> KeyDecision {
 // Screen rectangles: reuse parent GDI snapshot + conversion
 // ---------------------------------------------------------------------------
 
-fn capture_screen_rect(rect: ScreenRect) -> Result<super::super::Region, String> {
+pub(crate) fn capture_screen_rect(rect: ScreenRect) -> Result<super::super::Region, String> {
     let (width_i32, height_i32) = checked_output_dimensions(rect)?;
 
     let origin = super::super::PointI::new(rect.left, rect.top);

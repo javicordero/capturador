@@ -3,6 +3,7 @@
 //! Cada archivo agrupa una responsabilidad; este módulo reexporta lo que la
 //! fachada `capture` necesita.
 
+pub(crate) mod auto_scroll;
 pub(crate) mod gdi;
 pub(crate) mod live;
 pub(crate) mod modes;

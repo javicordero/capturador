@@ -14,25 +14,26 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CreateFontW, CreateSolidBrush, DT_LEFT, DT_SINGLELINE, DT_TOP, DrawTextW,
-    EndPaint, FW_NORMAL, FillRect, FrameRect, GdiFlush, GetDC, GetTextExtentPoint32W, HDC, HGDIOBJ,
-    InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
-    SetWindowOrgEx, TRANSPARENT, UpdateWindow,
+    BeginPaint, BitBlt, ClientToScreen, CreateFontW, CreateSolidBrush, DT_LEFT, DT_SINGLELINE,
+    DT_TOP, DrawTextW, EndPaint, FW_NORMAL, FillRect, FrameRect, GdiFlush, GetDC,
+    GetTextExtentPoint32W, HDC, HGDIOBJ, InvalidateRect, PAINTSTRUCT, ReleaseDC, SRCCOPY,
+    SelectObject, SetBkMode, SetTextColor, SetWindowOrgEx, TRANSPARENT, UpdateWindow,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, GetFocus, ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE,
+    GetCapture, GetFocus, ReleaseCapture, SetCapture, SetFocus, VK_ESCAPE, VK_RETURN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CREATESTRUCTW, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GWLP_USERDATA, GetCursor, GetForegroundWindow, GetMessageW, GetSystemMetrics,
-    GetWindowLongPtrW, HWND_TOPMOST, IDC_CROSS, LoadCursorW, MSG, PostQuitMessage,
-    RegisterClassExW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SW_SHOW, SWP_NOMOVE, SWP_NOSIZE, SetCursor, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, TranslateMessage, UnregisterClassW, WA_INACTIVE, WM_ACTIVATE,
-    WM_CANCELMODE, WM_CAPTURECHANGED, WM_CLOSE, WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    GW_HWNDNEXT, GWLP_USERDATA, GetClientRect, GetCursor, GetForegroundWindow, GetMessageW,
+    GetSystemMetrics, GetTopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST,
+    IDC_CROSS, IsIconic, IsWindowVisible, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_SHOW,
+    SWP_NOMOVE, SWP_NOSIZE, SetCursor, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, UnregisterClassW, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE,
+    WM_CAPTURECHANGED, WM_CLOSE, WM_CREATE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use super::super::{
@@ -41,7 +42,9 @@ use super::super::{
     mousemove_invalidation, os_error, overlay_paint_budget, region_from_outcome, rgb,
     selection_rect_client, wide,
 };
+use super::auto_scroll::{Direction, ScrollDrive, ScrollPlan, edge_direction};
 use super::gdi::{BorrowedGdiObj, BorrowedHdc, Dib, GDI_ERROR_SENTINEL, GdiObject, PaintBuffer};
+use super::modes::{window_is_own_or_unknown_process, window_is_shell_class};
 
 /// Diagnostic switch: strictly the literal `1` enables the probe.
 ///
@@ -537,6 +540,10 @@ struct OverlayState {
     current: PointI, // screen coords
     done: bool,
     outcome: Outcome,
+    /// Bounds of the top-level window under the press point (screen coords).
+    target: Option<RectI>,
+    /// Scroll handoff requested by the gesture; read after the modal loop.
+    scroll: Option<ScrollPlan>,
     nested_hotkeys_discarded: u32,
     /// Double-buffered paint target (see [`PaintBuffer`]).
     buffer: PaintBuffer,
@@ -705,6 +712,57 @@ fn invalidate_rects(hwnd: HWND, rects: &[RectI]) {
         // frozen frame repaints the area); no context reference is held.
         unsafe { InvalidateRect(hwnd, &rc, 0) };
     }
+}
+
+/// Rectángulo del overlay (coordenadas de cliente) llevado a pantalla.
+fn screen_rect(rect: RectI, origin: PointI) -> RectI {
+    RectI::new(
+        rect.left.saturating_add(origin.x),
+        rect.top.saturating_add(origin.y),
+        rect.right.saturating_add(origin.x),
+        rect.bottom.saturating_add(origin.y),
+    )
+}
+
+/// Ventana de nivel superior bajo `point` en orden Z, saltando `exclude`
+/// (el overlay), nuestro propio proceso y las ventanas del shell. Devuelve su
+/// área de cliente en pantalla: el borde que activa el desplazamiento es el
+/// del contenido, no el marco (una ventana maximizada lo extiende fuera del
+/// monitor).
+fn top_level_window_at(point: PointI, exclude: HWND) -> Option<RectI> {
+    let mut candidate = unsafe { GetTopWindow(null_mut()) };
+    while !candidate.is_null() {
+        if candidate != exclude
+            && unsafe { IsWindowVisible(candidate) } != 0
+            && unsafe { IsIconic(candidate) } == 0
+            && !window_is_own_or_unknown_process(candidate)
+            && !window_is_shell_class(candidate)
+        {
+            let mut frame = RECT::default();
+            let mut client = RECT::default();
+            let mut origin = POINT { x: 0, y: 0 };
+            if unsafe { GetWindowRect(candidate, &mut frame) } != 0
+                && point.x >= frame.left
+                && point.x < frame.right
+                && point.y >= frame.top
+                && point.y < frame.bottom
+                && unsafe { GetClientRect(candidate, &mut client) } != 0
+                && unsafe { ClientToScreen(candidate, &mut origin) } != 0
+            {
+                let rect = RectI::new(
+                    origin.x,
+                    origin.y,
+                    origin.x.saturating_add(client.right - client.left),
+                    origin.y.saturating_add(client.bottom - client.top),
+                );
+                if !rect.is_empty() {
+                    return Some(rect);
+                }
+            }
+        }
+        candidate = unsafe { GetWindow(candidate, GW_HWNDNEXT) };
+    }
+    None
 }
 
 // ---- painting --------------------------------------------------------------
@@ -1051,6 +1109,8 @@ unsafe fn overlay_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                 (*ctx_ptr).selecting = true;
                 (*ctx_ptr).anchor = p;
                 (*ctx_ptr).current = p;
+                (*ctx_ptr).target = top_level_window_at(p, hwnd);
+                (*ctx_ptr).scroll = None;
             }
             // Synchronous `WM_CAPTURECHANGED` may reenter; don't rely on any
             // pre-capture `OverlayState` snapshot afterwards.
@@ -1089,6 +1149,78 @@ unsafe fn overlay_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
                     }
                     // No `InvalidateRect(NULL)` per mouse move.
                     invalidate_rects(hwnd, &rects);
+                    // Borde inferior del destino: mismo gesto que Linux
+                    // (arrastre hacia abajo que alcanza la franja inferior).
+                    if let Some(target) = unsafe { (*ctx_ptr).target } {
+                        let selection = selection_rect_client(anchor, p, origin, width, height);
+                        let screen = screen_rect(selection, origin);
+                        if !selection.is_empty()
+                            && edge_direction(screen, anchor, p, target.top, target.bottom, false)
+                                == Some(Direction::Down)
+                        {
+                            unsafe {
+                                (*ctx_ptr).scroll = Some(ScrollPlan {
+                                    drive: ScrollDrive::Edge,
+                                    anchor,
+                                    selection: screen,
+                                    edge_top: target.top,
+                                    edge_bottom: target.bottom,
+                                });
+                                (*ctx_ptr).selecting = false;
+                                (*ctx_ptr).outcome = Outcome::Selected(selection);
+                                (*ctx_ptr).done = true;
+                            }
+                            unsafe { diag_note_reason(ctx_ptr, "scroll-edge") };
+                            release_capture_if_ours(hwnd);
+                            return 0;
+                        }
+                    }
+                }
+            }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) as u16 as i16) as i32;
+            let selecting = unsafe { (*ctx_ptr).selecting };
+            // La rueda hacia abajo inicia la extensión; hacia arriba solo
+            // tiene sentido cuando ya se extendió y eso lo decide el bucle.
+            if selecting && delta < 0 {
+                let fallback = unsafe { (*ctx_ptr).current };
+                let p = cursor_pos(fallback);
+                let (anchor, origin, width, height, target) = unsafe {
+                    (
+                        (*ctx_ptr).anchor,
+                        (*ctx_ptr).origin,
+                        (*ctx_ptr).width,
+                        (*ctx_ptr).height,
+                        (*ctx_ptr).target,
+                    )
+                };
+                let selection = selection_rect_client(anchor, p, origin, width, height);
+                if !selection.is_empty() {
+                    let screen = screen_rect(selection, origin);
+                    let (edge_top, edge_bottom) =
+                        target.map(|rect| (rect.top, rect.bottom)).unwrap_or((
+                            origin.y,
+                            origin
+                                .y
+                                .saturating_add(i32::try_from(height).unwrap_or(i32::MAX)),
+                        ));
+                    unsafe {
+                        (*ctx_ptr).scroll = Some(ScrollPlan {
+                            drive: ScrollDrive::Wheel,
+                            anchor,
+                            selection: screen,
+                            edge_top,
+                            edge_bottom,
+                        });
+                        (*ctx_ptr).current = p;
+                        (*ctx_ptr).selecting = false;
+                        (*ctx_ptr).outcome = Outcome::Selected(selection);
+                        (*ctx_ptr).done = true;
+                    }
+                    unsafe { diag_note_reason(ctx_ptr, "scroll-wheel") };
+                    release_capture_if_ours(hwnd);
                 }
             }
             0
@@ -1177,6 +1309,35 @@ unsafe fn overlay_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LP
         }
         WM_KEYDOWN => {
             let key = u32::try_from(wparam).unwrap_or(u32::MAX);
+            if key == u32::from(VK_RETURN) {
+                // Confirmar sin soltar: misma salida que el up sobre una
+                // selección no vacía (Linux también acepta Return).
+                let selecting = unsafe { (*ctx_ptr).selecting };
+                if selecting {
+                    let fallback = unsafe { (*ctx_ptr).current };
+                    let p = cursor_pos(fallback);
+                    let (anchor, origin, width, height) = unsafe {
+                        (
+                            (*ctx_ptr).anchor,
+                            (*ctx_ptr).origin,
+                            (*ctx_ptr).width,
+                            (*ctx_ptr).height,
+                        )
+                    };
+                    let rect = selection_rect_client(anchor, p, origin, width, height);
+                    if !rect.is_empty() {
+                        unsafe {
+                            (*ctx_ptr).current = p;
+                            (*ctx_ptr).selecting = false;
+                            (*ctx_ptr).outcome = Outcome::Selected(rect);
+                            (*ctx_ptr).done = true;
+                        }
+                        unsafe { diag_note_reason(ctx_ptr, "enter") };
+                        release_capture_if_ours(hwnd);
+                        return 0;
+                    }
+                }
+            }
             if key == u32::from(VK_ESCAPE) {
                 let focused =
                     unsafe { GetFocus() } == hwnd || unsafe { GetForegroundWindow() } == hwnd;
@@ -1428,6 +1589,8 @@ fn run_overlay(
         current: PointI::new(origin.x, origin.y),
         done: false,
         outcome: Outcome::Pending,
+        target: None,
+        scroll: None,
         nested_hotkeys_discarded: 0,
         buffer: PaintBuffer::empty(),
         diag: diag_ptr,
@@ -1618,6 +1781,7 @@ fn run_overlay(
     // no dispatch will touch it. We are the only owner.
     let ctx_final: Box<OverlayState> = unsafe { Box::from_raw(ctx_ptr) };
     let outcome = ctx_final.outcome;
+    let scroll = ctx_final.scroll;
     drop(ctx_final);
 
     if let Some(e) = hard_error {
@@ -1633,7 +1797,12 @@ fn run_overlay(
     if let Some(d) = diag.as_mut() {
         d.mark("t_crop");
     }
-    result
+    // El gesto de desplazamiento continúa sobre la ventana real ya sin
+    // overlay: se cose el contenido nuevo sobre el primer recorte.
+    match (scroll, result) {
+        (Some(plan), Ok(Some(first))) => super::auto_scroll::scroll_region(plan, first),
+        (_, result) => result,
+    }
 }
 
 #[cfg(test)]
@@ -1665,6 +1834,8 @@ mod tests {
             current: p(0, 0),
             done: false,
             outcome: Outcome::Pending,
+            target: None,
+            scroll: None,
             nested_hotkeys_discarded: 0,
             buffer: PaintBuffer::empty(),
             diag: null_mut(),
@@ -1716,6 +1887,14 @@ mod tests {
         };
         assert_ne!(drawn, released_elsewhere);
         assert_eq!(released_elsewhere, Some(r(5, 3, 6, 5)));
+    }
+
+    #[test]
+    fn screen_rect_maps_the_selection_from_a_negative_virtual_origin() {
+        assert_eq!(
+            screen_rect(r(10, 20, 110, 220), p(-1920, -100)),
+            r(-1910, -80, -1810, 120)
+        );
     }
 
     #[test]
@@ -1812,6 +1991,8 @@ mod tests {
             current: p(30, 50),
             done: false,
             outcome: Outcome::Pending,
+            target: None,
+            scroll: None,
             nested_hotkeys_discarded: 0,
             buffer: PaintBuffer::empty(),
             diag: null_mut(),
