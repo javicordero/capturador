@@ -20,9 +20,9 @@
   · <a href="#highlights">Highlights</a> · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
 
-[![Capturador in action: sessions, scrolling, combining screenshots and local history](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.mp4)
+[![Capturador in action: sessions, scrolling, combining screenshots and local history](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4)
 
-[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
+[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
 **Try it on Windows:** press `Ctrl+Print Screen` and select a region. Repeat for two more regions, then press `Ctrl+Shift+Print Screen` to end the session. Open an empty folder in File Explorer and press `Ctrl+V`. You should see three PNG files.
 

@@ -20,9 +20,9 @@
   · <a href="#funciones-destacadas">Funciones destacadas</a> · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
-[![Capturador en acción: sesiones, scroll, combinación e historial local](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001-es.webp)](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001-es.mp4)
+[![Capturador en acción: sesiones, scroll, combinación e historial local](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4)
 
-[Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001-es.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
+[Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
 **Pruébalo en Windows:** pulsa `Ctrl+Impr Pant` y selecciona una región. Repite con otras dos y termina la sesión con `Ctrl+Mayús+Impr Pant`. Abre una carpeta vacía en el Explorador de archivos y pulsa `Ctrl+V`. Deberías ver tres archivos PNG.
 
