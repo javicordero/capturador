@@ -123,8 +123,30 @@ else
 fi
 [ -f "$GST_PLUGIN_SRC/libgstcoreelements.so" ] || die "libgstcoreelements.so (fakesink) not found in $GST_PLUGIN_SRC: install gstreamer1.0-plugins-base"
 cp "$GST_PLUGIN_SRC/libgstcoreelements.so" "$GST_PLUGIN_DEST/"
-[ -f "$GST_PLUGIN_SRC/gst-plugin-scanner" ] || die "gst-plugin-scanner not found in $GST_PLUGIN_SRC: install libgstreamer1.0-0"
-cp "$GST_PLUGIN_SRC/gst-plugin-scanner" "$GST_PLUGIN_DEST/"
+# gst-plugin-scanner does not sit beside the plugins on every distro:
+# Arch keeps it in the plugin directory, while Ubuntu puts it in
+# <libdir>/gstreamer1.0/gstreamer-1.0/. Discover it instead of assuming
+# the plugin directory, so both layouts work.
+GST_PLUGIN_SCANNER_SRC=
+GST_LIBDIR=
+if command -v pkg-config >/dev/null 2>&1; then
+    GST_LIBDIR=$(pkg-config --variable=libdir gstreamer-1.0 2>/dev/null || true)
+fi
+for candidate in "${GST_PLUGIN_SCANNER:-}" \
+    "$GST_PLUGIN_SRC/gst-plugin-scanner" \
+    "$(dirname -- "$GST_PLUGIN_SRC")/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner" \
+    "$(dirname -- "$GST_PLUGIN_SRC")/gstreamer1.0/gst-plugin-scanner" \
+    "${GST_LIBDIR:+$GST_LIBDIR/gstreamer-1.0/gst-plugin-scanner}" \
+    "${GST_LIBDIR:+$GST_LIBDIR/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner}" \
+    "${GST_LIBDIR:+$GST_LIBDIR/gstreamer1.0/gst-plugin-scanner}" \
+    "$(command -v gst-plugin-scanner 2>/dev/null || true)"; do
+    if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+        GST_PLUGIN_SCANNER_SRC=$candidate
+        break
+    fi
+done
+[ -n "$GST_PLUGIN_SCANNER_SRC" ] || die "gst-plugin-scanner not found (checked GST_PLUGIN_SCANNER, $GST_PLUGIN_SRC, the Ubuntu gstreamer1.0 layout, pkg-config libdir and PATH): install libgstreamer1.0-0"
+cp "$GST_PLUGIN_SCANNER_SRC" "$GST_PLUGIN_DEST/"
 
 LINUXDEPLOY=${LINUXDEPLOY:-$(command -v linuxdeploy || true)}
 APPIMAGETOOL=${APPIMAGETOOL:-$(command -v appimagetool || true)}
