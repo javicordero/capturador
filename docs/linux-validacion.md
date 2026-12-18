@@ -133,6 +133,37 @@ fallaba; el `linuxdeploy` extraído se ejecutó con el `strip` del sistema
 push (sin push en esta tarea).
 
 
+### 1.0.1 · 18 de diciembre de 2026 — AppImage en release
+
+Candidata para el próximo tag `v1.0.1`: bump de versión sobre `79ffcda`
+(`519300e` y esta documentación). Entre `v1.0.0` (`4b92c1a`) y `79ffcda`
+no hay cambios en `src/`, `tests/`, `Cargo.toml` ni `vendor/` (verificado
+con `git diff v1.0.0..79ffcda`): el código de la app no cambia; lo nuevo es
+la distribución Linux (AppImage y sus arreglos de CI/empaquetado).
+
+- **Suite:** `cargo test --locked` con el bump aplicado: 1113 passed,
+  0 failed, 22 ignored en la reejecución completa (un primer fallo aislado
+  en `pin::tests::zero_budget_releases_everything_but_the_pin_still_draws`
+  pasó al repetir esa prueba sola y la suite completa).
+- **AppImage local (Arch):** la validación de «AppImage 1.0.0 · escritorio
+  real» cubre arranque FUSE y sin FUSE, `--desktop-capabilities` y smoke
+  de panel. El usuario confirmó el 18 de diciembre de 2026 su prueba manual
+  del AppImage local como OK: captura interactiva, bandeja y atajos
+  funcionan.
+- **Asset publicado:** lo genera `release.yml` en `ubuntu-24.04` desde el
+  tag `v1.0.1` (no es el build local de Arch). Tras publicar, verificar el
+  asset descargado contra `SHA256SUMS` y, como máximo en esta tarea,
+  `--desktop-capabilities`. La re-prueba interactiva del AppImage
+  publicado (build Ubuntu) queda pendiente para el usuario antes de
+  anunciarlo o actualizar la web.
+- **Actualización del AppImage:** no participa en el canal firmado
+  `.bin`/`.update` de `vendor/rune-updater` (solo rutas gestionadas
+  `~/.local/bin/capturador` o `~/.local/lib/capturador/`; desde el montaje
+  del AppImage el updater queda inactivo). Se actualiza descargando el
+  AppImage nuevo de la release y sustituyendo el archivo; ajustes e
+  historial en `~/.local/share/Capturador` no viven en el AppImage y se
+  conservan.
+
 ## 0. Validación ya hecha en WSL2 (2026-12-11)
 
 En WSL2 real (Arch Linux, root, WSLg) sobre el `main` fusionado:
