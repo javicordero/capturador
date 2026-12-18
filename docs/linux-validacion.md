@@ -82,6 +82,57 @@ de la estable. La matriz física es una plantilla para futuras versiones; antes
 de etiquetar una revisión nueva, repetir el flujo sin publicación y comprobar
 las dependencias del `.deb`.
 
+### AppImage 1.0.0 · escritorio real (18 de diciembre de 2026)
+
+Candidata construida desde `c622bca` con `packaging/linux/build-appimage.sh`
+(artefacto local de validación, no el de distribución: ver glibc abajo).
+
+| Campo | Valor |
+|---|---|
+| Fecha | 18 de diciembre de 2026 |
+| Equipo | `arch-javi-cordero` (HP Pavilion 15) |
+| Distribución | Arch Linux rolling, kernel `7.3.8-arch1-1`, glibc 2.44 |
+| Escritorio y sesión | KDE Plasma, Wayland (KWin); `DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-1` |
+| FUSE | 2.9.9 (`/dev/fuse` presente); también probado `--appimage-extract-and-run` |
+| Herramientas | `linuxdeploy` `1-alpha-20251107-1` (commit `cc7b864`, SHA-256 `c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d`) extraído; `appimagetool` continuous build 370 (commit `11d54c9`, SHA-256 `e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03`) |
+| Artefacto local | `Capturador-1.0.0-x86_64.AppImage`, 28.187.128 bytes, SHA-256 `a2af259d8398b73d94851b5f4c12cc7c39a8b3c87cda8e5b1efddb7824f5cad9` |
+| Suite | `cargo test --locked`: 1113 passed, 0 failed, 22 ignored |
+
+**Pasa:**
+
+- Build completo con el script (no solo `--appdir-only`): AppDir curado por
+  `linuxdeploy` según `readelf -d`/`ldd` (12 librerías del binario + dependencias
+  de plugins GStreamer; excluidas por blacklist `libc`, `libm`, `libgcc_s`,
+  `libz`, `libpipewire-0.3`, `libdrm`), `AppRun -> usr/bin/capturador`,
+  RUNPATH `$ORIGIN/../lib`.
+- Plugins de scroll **empaquetados** en `usr/lib/gstreamer-1.0/`
+  (`libgstpipewire.so`, `libgstvideoconvertscale.so` en Arch /
+  `libgstvideoconvert.so` en Debian, `libgstcoreelements.so` para `fakesink`,
+  `gst-plugin-scanner`): sin esto el AppImage no encontraba los plugins
+  (`GStreamer: falta pipewiresrc, videoconvert`) pese a estar instalados.
+- Arranque directo con FUSE y con `--appimage-extract-and-run`:
+  `--desktop-capabilities` idéntico al binario suelto en ambos modos
+  (`ScreenCast window/monitor=true`, cursor oculto/incrustado, `GStreamer: OK`).
+- Smoke de panel (`CAPTURADOR_SHOT=panel`) en bus D-Bus aislado: proceso vivo
+  al cumplirse el timeout (10–12 s), sin panic, con activación del portal
+  `org.freedesktop.portal.Desktop` observada. Simulación exacta del paso de CI
+  (script descargado del workflow) en verde.
+
+**No probado vía AppImage (no validado):** captura interactiva (región/ventana/
+monitor, portal y guardado), bandeja SNI, atajos globales ni scroll en vivo
+(solo se verificó el descubrimiento de plugins vía `--desktop-capabilities`).
+El bus aislado no tenía host de bandeja y la sesión real ya tenía una
+instancia en curso. La baseline glibc del artefacto local (2.44) no es la de
+distribución: la referencia portable es el build de CI en `ubuntu-24.04`
+(glibc 2.39).
+
+**Nota de build:** el `strip` empaquetado en `linuxdeploy` (binutils 2.35) no
+entiende las secciones `.relr.dyn` de las librerías actuales de Arch y el build
+fallaba; el `linuxdeploy` extraído se ejecutó con el `strip` del sistema
+(2.47), igual que hace ahora el paso de CI. Primer run en GitHub pendiente del
+push (sin push en esta tarea).
+
+
 ## 0. Validación ya hecha en WSL2 (2026-12-11)
 
 En WSL2 real (Arch Linux, root, WSLg) sobre el `main` fusionado:
@@ -711,8 +762,9 @@ paquete; verifica siempre los hashes.
    («Linux packaging (.deb and tarball)»). GitHub lo entrega como ZIP y
    **exige iniciar sesión** para descargar artefactos, incluso en un repo
    público.
-5. Descomprime el ZIP. Contiene el `.deb` y el `.tar.gz` con sus `.sha256`
-   (el AppImage no se genera en el CI).
+5. Descomprime el ZIP. Contiene el `.deb`, el `.tar.gz` y el AppImage con sus
+   `.sha256` (AppImage habilitado en CI el 18 de diciembre de 2026; el primer
+   run en GitHub se produce con el siguiente push a `main`).
 6. Elige el formato según tu distro (abajo) y, si quieres comprobar la
    integridad, verifica el hash junto al archivo:
    `sha256sum -c capturador_<version>-1_<arch>.deb.sha256`.
@@ -745,7 +797,8 @@ release futura: comprueba la página antes.
   `dpkg -i` haría falta `sudo apt -f install` después.
 - **AppImage** (cualquier distro): un solo archivo, no instala nada. Si no hay
   FUSE (por ejemplo en Ubuntu 24.04 sin `libfuse2t64`), ejecútalo con
-  `--appimage-extract-and-run`. En el CI aún no se genera: constrúyelo con
+  `--appimage-extract-and-run`. El CI y la release lo generan desde el
+  18 de diciembre de 2026; también puedes construirlo con
   `packaging/linux/build-appimage.sh`.
 - **Tarball** (fallback): `install.sh` instala por usuario en
   `${PREFIX:-$HOME/.local}`, sin root; para desinstalar, borra lo que copió.
@@ -761,8 +814,11 @@ siguientes.
   hash no prueba autoría.
 - **Validación en Linux**: Capturador 1.0.0 se probó en Linux y Windows. La
   instalación por usuario desde el tarball se probó en Arch Linux y el `.deb`
-  se instaló y arrancó en WSL2 (WSLg). El AppImage requiere validación
-  independiente. Si algo falla, usa la plantilla de la sección 6.
+  se instaló y arrancó en WSL2 (WSLg). El AppImage se validó en escritorio
+  real Arch Linux/KDE Wayland el 18 de diciembre de 2026 (build, arranque con
+  FUSE y sin FUSE, `--desktop-capabilities` y panel); la captura interactiva,
+  la bandeja y los atajos vía AppImage quedan sin probar. Si algo falla, usa
+  la plantilla de la sección 6.
 
 ### 8.2 Paquete Debian (.deb)
 
@@ -808,7 +864,13 @@ chmod +x packaging/linux/out/Capturador-<version>-<arch>.AppImage
 
 Necesita `linuxdeploy` y `appimagetool` en `PATH` (o `LINUXDEPLOY` /
 `APPIMAGETOOL`). En Ubuntu 24.04 hace falta `libfuse2t64` o ejecutar con
-`--appimage-extract-and-run`. Desinstalar es borrar el archivo.
+`--appimage-extract-and-run`. Desinstalar es borrar el archivo. El script
+empaqueta también los plugins GStreamer del pipeline de scroll
+(`pipewiresrc`, `videoconvert`, `fakesink`) y su scanner; el `strip`
+empaquetado en `linuxdeploy` puede quedarse corto ante secciones
+`.relr.dyn` (observado en Arch), en cuyo caso extrae `linuxdeploy` y
+sustituye su `strip` por el del sistema, como hace el CI. Detalle y
+evidencia en la entrada «AppImage 1.0.0 · escritorio real» de este documento.
 
 ### 8.4 Tarball
 
