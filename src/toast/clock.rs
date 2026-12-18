@@ -479,7 +479,10 @@ mod tests {
 
         assert!(s.set_capture_paused(true));
         assert!(s.is_capture_paused());
-        assert!(!s.wants_show(), "el aviso oculto no conserva intención de mostrarse");
+        assert!(
+            !s.wants_show(),
+            "el aviso oculto no conserva intención de mostrarse"
+        );
         assert!(
             !s.tick(60_000, false),
             "el aviso congelado ignora el reloj real aunque el poll no venga pausado"
@@ -506,7 +509,10 @@ mod tests {
         poll(&mut s, 20.5, &mut tx);
         assert_eq!(s.now_ms(), 3_500);
         assert_eq!(s.next_deadline(), Some(1_000));
-        assert!(poll(&mut s, 21.5, &mut tx), "a los 1,5 s restantes empieza el desvanecido");
+        assert!(
+            poll(&mut s, 21.5, &mut tx),
+            "a los 1,5 s restantes empieza el desvanecido"
+        );
         assert!(s.is_fading(1));
     }
 

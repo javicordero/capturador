@@ -180,10 +180,10 @@ impl SettingsViewState {
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::settings::Section;
     use crate::settings_texts::Lang;
+    use crate::settings_view::test_support::*;
     use std::sync::Arc;
 
     #[test]

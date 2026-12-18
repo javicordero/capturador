@@ -119,6 +119,8 @@ mod test_support;
 // API pública del módulo. La consumen `ui.rs`, `settings.rs` y las pruebas:
 // por eso puede quedarse sin uso en una compilación concreta.
 #[allow(unused_imports)]
+pub use actions::{ActionClass, action_class};
+#[allow(unused_imports)]
 pub use api::{SettingsView, apply};
 #[allow(unused_imports)]
 pub use keys::{nav_key, pane_key, row_key};
@@ -126,8 +128,6 @@ pub use keys::{nav_key, pane_key, row_key};
 pub use look::{
     CONTROL_WIDTH, Look, MAX_DESCRIPTION_CHARS, MIN_LABEL_WIDTH, STATIC_VALUE_WIDTH, WINDOW_SIZE,
 };
-#[allow(unused_imports)]
-pub use actions::{ActionClass, action_class};
 #[allow(unused_imports)]
 pub use model::{Card, ChoiceItem, Control, IconRef, Model, Row, RowAction};
 #[allow(unused_imports)]
@@ -158,7 +158,6 @@ pub fn view(s: &Settings, cx: &mut Cx<Settings>) -> El {
 
     SettingsView::render(s, &state, &look)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -217,4 +216,3 @@ mod tests {
         );
     }
 }
-

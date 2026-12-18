@@ -225,10 +225,7 @@ fn primary_display_info() -> Option<((f32, f32), f32)> {
         1.0
     };
     Some((
-        (
-            display.size.0 as f32 / scale,
-            display.size.1 as f32 / scale,
-        ),
+        (display.size.0 as f32 / scale, display.size.1 as f32 / scale),
         scale,
     ))
 }
@@ -450,8 +447,7 @@ impl<H: 'static> PinHost<H> {
         let registry = Arc::clone(&self.registry);
         ui.update(move |_, _| {
             let key = key_for(id);
-            let (display_size, scale) =
-                primary_display_info().unwrap_or(((1280.0, 720.0), 1.0));
+            let (display_size, scale) = primary_display_info().unwrap_or(((1280.0, 720.0), 1.0));
             let card = crate::pin::pin_card_layout(Some(content.original_size()), scale);
             let card_size = (card.width, card.height);
             let geometry = initial_pin_geometry(display_size, card_size, id);

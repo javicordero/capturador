@@ -3,11 +3,11 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
+use super::keys::row_key;
+use super::look::{CONTROL_WIDTH, TYPE_VALUE};
 use super::*;
 use crate::settings::{Settings, SettingsAction};
 use rune::{Align, Color, Key, KeyEvent, Side, Tx, col, el, icon, row, text, tok::motion};
-use super::keys::row_key;
-use super::look::{CONTROL_WIDTH, TYPE_VALUE};
 
 /// Decides whether an item that measures `height` opens above its anchor.
 ///
@@ -41,7 +41,11 @@ pub fn choice_check_key(anchor: &str) -> String {
 /// superficie se montan como hermanos en la raíz: el primero cierra al pulsar
 /// fuera sin emitir acción, el segundo se ancla a la fila y se acota a la
 /// ventana.
-pub(super) fn choice_popup(model: &Model, state: &SettingsViewState, look: &Look) -> Option<(El, El)> {
+pub(super) fn choice_popup(
+    model: &Model,
+    state: &SettingsViewState,
+    look: &Look,
+) -> Option<(El, El)> {
     let palette = look.palette;
     let metrics = look.metrics;
 
@@ -176,14 +180,14 @@ pub(super) fn choice_popup(model: &Model, state: &SettingsViewState, look: &Look
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
+    use super::super::texts::{language_choice, theme_choice};
     use super::*;
     use crate::preferences::{Language, Preferences, Theme};
     use crate::settings::{OpenChoice, Section, SettingsAction};
     use crate::settings_texts::Lang;
+    use crate::settings_view::test_support::*;
     use rune::{Env, Mods, Runtime};
     use std::sync::Arc;
-    use super::super::texts::{language_choice, theme_choice};
 
     #[test]
     fn open_choice_lists_exactly_the_options_of_the_control() {

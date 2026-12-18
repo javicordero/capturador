@@ -8,11 +8,11 @@ use std::{
     time::SystemTime,
 };
 
-use super::{History, HistoryEntry};
 use super::entry::{LoadError, load_index, read_meta};
 use super::error::HistoryError;
 use super::layout::{check_not_reparse_point, has_reparse_point};
 use super::png::{PngHeader, inspect_png_header};
+use super::{History, HistoryEntry};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanIssueKind {
@@ -365,7 +365,13 @@ impl History {
     /// Guarda el resultado de una verificación completa para que los
     /// escaneos posteriores no relean el PNG mientras (ruta, mtime, tamaño)
     /// no cambien.
-    pub(super) fn record_verified(&self, id: u64, png_path: &Path, header: PngHeader, checksum: String) {
+    pub(super) fn record_verified(
+        &self,
+        id: u64,
+        png_path: &Path,
+        header: PngHeader,
+        checksum: String,
+    ) {
         let Ok(metadata) = fs::symlink_metadata(png_path) else {
             return;
         };
@@ -386,15 +392,14 @@ impl History {
             },
         );
     }
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::test_support::*;
     use crate::history::entry::render_meta;
     use crate::history::png::{actual_checksum, inspect_png};
+    use crate::history::test_support::*;
 
     #[test]
     fn scan_cache_reuses_unchanged_entries_and_invalidates_changed_or_deleted_ones() {
@@ -489,5 +494,4 @@ mod tests {
                 .all(|issue| issue.kind == ScanIssueKind::IndexMismatch)
         );
     }
-
 }

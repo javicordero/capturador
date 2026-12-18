@@ -52,7 +52,8 @@ pub(super) const KNOWN_ROOT_KEYS: [&str; 17] = [
 ];
 /// Claves retiradas de la raíz: se toleran al cargar con cualquier valor y se
 /// eliminan al guardar.
-pub(super) const RETIRED_ROOT_KEYS: [&str; 3] = ["start_on_login", "autosave_template", "autosave_folder"];
+pub(super) const RETIRED_ROOT_KEYS: [&str; 3] =
+    ["start_on_login", "autosave_template", "autosave_folder"];
 pub(super) const KNOWN_HOTKEY_KEYS: [&str; 6] = [
     "capture",
     "capture_fallback",

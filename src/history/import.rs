@@ -6,11 +6,11 @@ use std::{
     path::Path,
 };
 
-use super::{History, HistoryEntry, unix_ms_now};
 use super::entry::render_meta;
 use super::error::HistoryError;
 use super::layout::{check_not_reparse_point, has_reparse_point, write_new_file};
 use super::png::{PngHeader, inspect_png};
+use super::{History, HistoryEntry, unix_ms_now};
 
 impl History {
     /// Copy an explicitly selected PNG into history.
@@ -141,15 +141,14 @@ impl History {
             .checked_add(1)
             .ok_or(HistoryError::InvalidId(u64::MAX))
     }
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::test_support::*;
     use crate::history::INDEX_FILE;
     use crate::history::png::actual_checksum;
+    use crate::history::test_support::*;
 
     #[test]
     fn explicit_png_import_copies_verified_bytes_and_simple_metadata() {
@@ -239,5 +238,4 @@ mod tests {
         assert!(source.exists());
         assert_eq!(history.read_png(entry.id).unwrap(), original);
     }
-
 }

@@ -98,8 +98,8 @@ fn default_path_from(dirs: &platform_paths::XdgDirs) -> Result<PathBuf, Preferen
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::preferences::model::*;
     use crate::preferences::error::*;
+    use crate::preferences::model::*;
     use crate::preferences::test_support::*;
 
     // -- ruta LocalAppData sin escribir perfil ---------------------------------

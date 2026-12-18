@@ -77,7 +77,12 @@ pub(super) fn visible_hint(id: &str, hint: Option<Cow<'static, str>>) -> Option<
     hint.filter(|_| VISIBLE_HINTS.contains(&id))
 }
 
-pub(super) fn row_with_text(id: &'static str, key: &'static str, icon: IconRef, text: RowText) -> Row {
+pub(super) fn row_with_text(
+    id: &'static str,
+    key: &'static str,
+    icon: IconRef,
+    text: RowText,
+) -> Row {
     Row {
         id,
         icon,
@@ -105,7 +110,11 @@ pub(super) fn button_label(
 }
 
 /// Etiqueta de un estado del catálogo (\`settings.status.*\`, \`settings.retention.*\`).
-pub(super) fn ui_label(state: &SettingsViewState, key: &'static str, fallback_es: &'static str) -> String {
+pub(super) fn ui_label(
+    state: &SettingsViewState,
+    key: &'static str,
+    fallback_es: &'static str,
+) -> String {
     state.text_of(key, fallback_es).label.into_owned()
 }
 
@@ -193,11 +202,11 @@ pub(super) fn card(
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::preferences::Language;
     use crate::settings::{Section, SettingsAction};
     use crate::settings_texts::Lang;
+    use crate::settings_view::test_support::*;
     use std::collections::HashSet;
 
     /// Vocabulario técnico que SET-02 prohíbe en etiquetas y pistas.

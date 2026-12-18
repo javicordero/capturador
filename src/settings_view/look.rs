@@ -147,14 +147,14 @@ pub(super) fn active_nav_fill(palette: Palette) -> Color {
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::*;
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::preferences::{Preferences, Theme};
+    use crate::settings::Settings;
     use crate::settings::{RuntimeStatus, Section, SettingsAction};
+    use crate::settings_view::test_support::*;
+    use crate::settings_view::*;
     use rune::{Env, Runtime};
     use std::sync::Arc;
-    use crate::settings::Settings;
 
     /// Dos rects coinciden salvo el ajuste a píxel del motor: la maqueta puede
     /// quedar en fracciones y la pintura se cuantiza (≤ 1/64 pt, más el redondeo

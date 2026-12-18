@@ -86,9 +86,7 @@ pub fn run() {
         };
         let init_hud = match &hud_overlay {
             Some(overlay) => session::HudHost::Overlay(overlay.clone()),
-            None => session::HudHost::Window(
-                indicator.as_ref().expect("HUD de ventana").1.clone(),
-            ),
+            None => session::HudHost::Window(indicator.as_ref().expect("HUD de ventana").1.clone()),
         };
         let report_hud = main.clone();
         let gallery_action = main.clone();
@@ -260,9 +258,9 @@ pub fn run() {
             }
             state
         });
-        let indicator = indicator.take().map(|(app, _handle)| {
-            app.init(make_hud.take().expect("HUD de ventana sin construir"))
-        });
+        let indicator = indicator
+            .take()
+            .map(|(app, _handle)| app.init(make_hud.take().expect("HUD de ventana sin construir")));
         let mut windows = vec![
             WindowSpec::from_app("panel", panel)
                 .on_created(move |window| {
@@ -299,7 +297,9 @@ pub fn run() {
                         startup_mark("capturador.created.session");
                         // The HUD is borderless too: Rune would keep 24 x 64 px of extra client
                         // (SIZE-01), so its client is fitted to HUD_SIZE exactly.
-                        if let Err(error) = platform::fit_client_size(&window, HUD_SIZE.0, HUD_SIZE.1) {
+                        if let Err(error) =
+                            platform::fit_client_size(&window, HUD_SIZE.0, HUD_SIZE.1)
+                        {
                             eprintln!("sesión: no se pudo ajustar el área de cliente: {error}");
                         }
                         // Mismo recorte redondeado que el panel, al radio de hud-card.

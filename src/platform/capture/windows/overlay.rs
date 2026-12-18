@@ -1754,7 +1754,10 @@ mod tests {
     fn overlay_paint_peak_4k() {
         let before = crate::perf_bench::peak_working_set();
         check_memory_paint(3840, 2160);
-        println!("[memory] overlay before={before} peak={}", crate::perf_bench::peak_working_set());
+        println!(
+            "[memory] overlay before={before} peak={}",
+            crate::perf_bench::peak_working_set()
+        );
     }
 
     fn check_memory_paint(w: u32, h: u32) {

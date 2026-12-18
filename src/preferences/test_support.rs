@@ -14,7 +14,6 @@ use std::{
 use crate::platform as platform_paths;
 use crate::preferences::json::{Json, JsonObject, obj_get};
 
-
 // -- utilidades temporales: nunca perfil real; `%TEMP%/opencode`. ---------
 
 static TEMP_SERIAL: AtomicU64 = AtomicU64::new(0);
@@ -194,10 +193,12 @@ pub(super) fn corrupt_documents() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
-pub(super) fn dirs(host: platform_paths::HostFlavor, vars: &[(&str, &str)]) -> platform_paths::XdgDirs {
+pub(super) fn dirs(
+    host: platform_paths::HostFlavor,
+    vars: &[(&str, &str)],
+) -> platform_paths::XdgDirs {
     let vars: std::collections::HashMap<&str, &str> = vars.iter().copied().collect();
     platform_paths::XdgDirs::from_host_lookup(host, |name| {
         vars.get(name).map(std::ffi::OsString::from)
     })
 }
-

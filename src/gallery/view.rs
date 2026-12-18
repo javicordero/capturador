@@ -283,7 +283,6 @@ fn render_header(s: &Gallery, look: Look, selected: usize) -> El {
         )
 }
 
-
 fn render_toolbar(s: &Gallery, look: Look, selection: super::selection::SelectionSummary) -> El {
     let has_selection = selection.count > 0;
     let target = selection.target;
@@ -416,7 +415,6 @@ fn render_toolbar(s: &Gallery, look: Look, selection: super::selection::Selectio
         )
 }
 
-
 fn icon_button(
     look: Look,
     key: &'static str,
@@ -452,7 +450,6 @@ fn icon_button(
         alpha(p.text_tertiary, 120)
     }))
 }
-
 
 fn render_empty(look: Look) -> El {
     let p = look.palette;
@@ -595,7 +592,6 @@ fn render_card(s: &Gallery, index: usize, look: Look, cols: usize, now: SystemTi
         )
 }
 
-
 fn render_thumb(s: &Gallery, id: u64, texts: &CardTexts, look: Look) -> El {
     let p = look.palette;
     let m = look.metrics;
@@ -628,13 +624,7 @@ fn render_thumb(s: &Gallery, id: u64, texts: &CardTexts, look: Look) -> El {
     art.label(texts.thumb_label.as_str())
 }
 
-fn render_check(
-    id: u64,
-    selected: bool,
-    look: Look,
-    lang: Language,
-    texts: &CardTexts,
-) -> El {
+fn render_check(id: u64, selected: bool, look: Look, lang: Language, texts: &CardTexts) -> El {
     let p = look.palette;
     let m = look.metrics;
     el().key(texts.toggle_key.as_str())
@@ -669,7 +659,6 @@ fn render_check(
         })
 }
 
-
 fn render_drag(id: u64, texts: &CardTexts, look: Look) -> El {
     let p = look.palette;
     let m = look.metrics;
@@ -687,7 +676,6 @@ fn render_drag(id: u64, texts: &CardTexts, look: Look) -> El {
         .drag_out(move |s: &Gallery| s.drag_item(id))
         .child(icon(&icons::DRAG, m.px(13.0)).color(p.text_tertiary))
 }
-
 
 fn on_card_key(s: &mut Gallery, id: u64, event: &KeyEvent, tx: &mut Tx, cols: usize) -> bool {
     if event.is_command('a') {
@@ -1029,7 +1017,6 @@ mod tests {
         assert_eq!(runtime.state.selected_ids(), [1]);
     }
 
-
     #[test]
     fn rendered_drag_affordance_starts_copy_only_drag_from_stable_id() {
         let mut runtime = Runtime::new(
@@ -1059,7 +1046,6 @@ mod tests {
             runtime.events
         );
     }
-
 
     #[test]
     fn control_tooltips_are_translated_and_accessible_in_both_languages() {
@@ -1168,7 +1154,14 @@ mod tests {
         runtime.invalidate();
         runtime.frame(1.0 / 60.0);
         assert_eq!(
-            runtime.state.card_memo.entries.borrow().get(&1).unwrap().name,
+            runtime
+                .state
+                .card_memo
+                .entries
+                .borrow()
+                .get(&1)
+                .unwrap()
+                .name,
             "Renombrada.png"
         );
 
@@ -1179,7 +1172,9 @@ mod tests {
         runtime.frame(2.0 / 60.0);
         let entries = runtime.state.card_memo.entries.borrow();
         let keys = entries.keys().copied().collect::<Vec<_>>();
-        let first = entries.get(&1).unwrap_or_else(|| panic!("claves: {keys:?}"));
+        let first = entries
+            .get(&1)
+            .unwrap_or_else(|| panic!("claves: {keys:?}"));
         assert!(first.thumb_label.contains("Renombrada.png"));
     }
 

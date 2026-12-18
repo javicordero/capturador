@@ -3,11 +3,11 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
+use super::texts::hotkey_row_key;
 use super::*;
 use crate::hotkeys::DELIVERY_UNVERIFIED_NOTE;
 use crate::settings::HotkeyField;
 use crate::settings_texts::{self, Lang};
-use super::texts::hotkey_row_key;
 
 /// Estado de registro de atajos compuesto por el anfitrión (`ui.rs`), traducido.
 ///
@@ -142,7 +142,12 @@ pub(super) const HOTKEY_FAILURE_ADVICE: &str =
 
 /// Traduce al inglés la frase de fallo conservando recuentos, combinaciones y
 /// motivos (los redacta el anfitrión o Windows y no se interpretan).
-pub(super) fn hotkey_failure_text(state: &SettingsViewState, failed: &str, total: &str, tail: &str) -> String {
+pub(super) fn hotkey_failure_text(
+    state: &SettingsViewState,
+    failed: &str,
+    total: &str,
+    tail: &str,
+) -> String {
     let summaries = failure_summaries_text(state, tail);
     let mut text = format!("Could not register {failed} of {total} shortcuts.");
     if !summaries.is_empty() {
@@ -180,9 +185,9 @@ pub(super) fn hotkey_rejections(state: &SettingsViewState, tail: &str) -> String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings_view::test_support::*;
     use crate::preferences::Preferences;
     use crate::settings::{RuntimeStatus, Section};
+    use crate::settings_view::test_support::*;
 
     #[test]
     fn host_shortcut_status_is_translated_and_keeps_its_data() {

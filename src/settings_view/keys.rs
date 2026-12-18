@@ -26,10 +26,10 @@ pub fn pane_key(section: Section) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::settings::Section;
     use crate::settings_texts::Lang;
+    use crate::settings_view::test_support::*;
     use std::collections::HashSet;
 
     #[test]

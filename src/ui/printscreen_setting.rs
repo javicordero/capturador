@@ -159,7 +159,11 @@ impl State {
         }
         DEFERRED.with(|deferred| deferred.borrow_mut().invalidate());
         let snapshot = read_printscreen_snapshot();
-        DEFERRED.with(|deferred| deferred.borrow_mut().store(Instant::now(), snapshot.clone()));
+        DEFERRED.with(|deferred| {
+            deferred
+                .borrow_mut()
+                .store(Instant::now(), snapshot.clone())
+        });
         self.apply_printscreen_snapshot(snapshot);
     }
 
@@ -1200,7 +1204,10 @@ mod tests {
 
         deferred.invalidate();
         assert_eq!(deferred.fresh(t0), None);
-        assert!(deferred.begin().is_some(), "la lectura invalidada se relanza");
+        assert!(
+            deferred.begin().is_some(),
+            "la lectura invalidada se relanza"
+        );
     }
 
     /// Una respuesta de worker vieja no pisa el valor actual: la generación
@@ -1235,7 +1242,10 @@ mod tests {
         assert_eq!(deferred.begin(), None, "no se duplica la lectura en vuelo");
         let t0 = Instant::now();
         assert!(deferred.land(generation, t0, simple(Ok(Some(0)))));
-        assert!(deferred.begin().is_some(), "al aterrizar se puede pedir otra");
+        assert!(
+            deferred.begin().is_some(),
+            "al aterrizar se puede pedir otra"
+        );
     }
 
     /// Un fallo de lectura se muestra como Unavailable, nunca como el valor
@@ -1248,7 +1258,10 @@ mod tests {
             printscreen::Policy::Yieldable,
             Ok(Some(record())),
         ));
-        assert_eq!(state.printscreen, Some(printscreen::SnippingState::Disabled));
+        assert_eq!(
+            state.printscreen,
+            Some(printscreen::SnippingState::Disabled)
+        );
         assert_eq!(state.printscreen_current, Some(0));
         assert_eq!(state.printscreen_record, Some(record()));
 

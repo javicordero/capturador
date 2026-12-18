@@ -531,13 +531,13 @@ pub(super) fn has_unknown_fields(root: &JsonObject) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use crate::preferences::model::*;
     use crate::preferences::error::*;
     use crate::preferences::json::*;
+    use crate::preferences::model::*;
     use crate::preferences::store::*;
     use crate::preferences::system::*;
     use crate::preferences::test_support::*;
+    use std::fs;
 
     #[test]
     fn retired_autosave_fields_load_without_error_and_are_dropped_on_save() {

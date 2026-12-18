@@ -1,18 +1,13 @@
 //! Recuperación y reparación de datos derivados (sidecars e índice).
 
-use std::{
-    collections::BTreeSet,
-    fs,
-    path::Path,
-    time::UNIX_EPOCH,
-};
+use std::{collections::BTreeSet, fs, path::Path, time::UNIX_EPOCH};
 
-use super::{History, HistoryEntry};
 use super::entry::{LoadError, load_index, read_meta, render_meta};
 use super::error::HistoryError;
 use super::layout::atomic_replace;
 use super::png::{PngFileFailure, PngHeader, PngInfo, verify_png_file};
 use super::scan::{ScanIssue, ScanIssueKind, numeric_ids};
+use super::{History, HistoryEntry};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveryReport {
@@ -221,15 +216,14 @@ impl History {
             index_rebuilt: true,
         })
     }
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::png::actual_checksum;
     use crate::history::test_support::*;
     use crate::history::{IMAGES_DIR, INDEX_FILE, METADATA_DIR, TMP_DIR};
-    use crate::history::png::actual_checksum;
 
     #[test]
     fn damaged_index_sidecar_checksum_and_metadata_recover_without_data_loss() {
@@ -391,5 +385,4 @@ mod tests {
         assert_eq!(fs::read(&damaged).unwrap(), b"damaged history PNG");
         assert_eq!(history.list().unwrap().len(), 2);
     }
-
 }

@@ -3,14 +3,17 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
+use super::look::{
+    CONTENT_PADDING, CONTROL_WIDTH, ROW_GAP, ROW_ICON, ROW_PADDING_X, SIDEBAR_WIDTH,
+    STATIC_VALUE_WIDTH, TYPE_DESC, TYPE_VALUE, focus_tint,
+};
 use super::*;
 use crate::panel_theme;
 use crate::settings::NoticeKind;
 use crate::settings_texts::{self, Lang};
-use rune::{el, icon, row, spacer, text, tok::{motion, type_}};
-use super::look::{
-    CONTENT_PADDING, CONTROL_WIDTH, ROW_GAP, ROW_ICON, ROW_PADDING_X, SIDEBAR_WIDTH,
-    STATIC_VALUE_WIDTH, TYPE_DESC, TYPE_VALUE, focus_tint,
+use rune::{
+    el, icon, row, spacer, text,
+    tok::{motion, type_},
 };
 
 // ---------------------------------------------------------------------------
@@ -302,14 +305,14 @@ pub(super) fn keycaps(value: &str, lang: Lang) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::panel_theme::Palette;
-    use rune::Color;
-    use std::borrow::Cow;
     use crate::preferences::Theme;
     use crate::settings::Section;
+    use crate::settings_view::test_support::*;
+    use rune::Color;
     use rune::{ElementInfo, Env, Runtime};
+    use std::borrow::Cow;
 
     #[test]
     fn static_values_get_a_wider_budget_than_interactive_controls() {

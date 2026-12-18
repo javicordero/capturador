@@ -3,10 +3,6 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
-use super::*;
-use crate::settings::{self, NoticeKind, Settings, SettingsAction};
-use crate::settings_texts::{self, Lang};
-use rune::{Key, KeyEvent, Tx, col, icon, row, text, tok::motion};
 use super::api::apply;
 use super::control::{control_element, right_budget};
 use super::keys::row_key;
@@ -15,6 +11,10 @@ use super::look::{
     focus_icon_tint, focus_tint, focused_fill,
 };
 use super::state::lang_from;
+use super::*;
+use crate::settings::{self, NoticeKind, Settings, SettingsAction};
+use crate::settings_texts::{self, Lang};
+use rune::{Key, KeyEvent, Tx, col, icon, row, text, tok::motion};
 
 pub(super) fn nearest_interactive_row(rows: &[&Row], from: usize, delta: isize) -> Option<usize> {
     let mut index = from as isize + delta;
@@ -277,9 +277,9 @@ pub(super) fn row_key_event(
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::settings::Section;
+    use crate::settings_view::test_support::*;
 
     #[test]
     fn arrow_navigation_walks_interactive_rows() {

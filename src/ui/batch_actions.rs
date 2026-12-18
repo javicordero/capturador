@@ -76,7 +76,10 @@ fn combine_into_store(
     if guard.is_none() {
         *guard = Some(Store::new()?);
     }
-    guard.as_mut().expect("abierto arriba").record(image.width(), image.height(), image.into_raw())
+    guard
+        .as_mut()
+        .expect("abierto arriba")
+        .record(image.width(), image.height(), image.into_raw())
 }
 
 impl State {

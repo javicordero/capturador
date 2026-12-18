@@ -108,10 +108,7 @@ pub(super) enum HudHost {
 }
 
 impl HudHost {
-    pub(super) fn update_if(
-        &self,
-        f: impl FnOnce(&mut Hud, &mut Tx) -> bool + Send + 'static,
-    ) {
+    pub(super) fn update_if(&self, f: impl FnOnce(&mut Hud, &mut Tx) -> bool + Send + 'static) {
         match self {
             Self::Window(handle) => handle.update_if(f),
             Self::Overlay(handle) => handle.update_if(f),
@@ -249,7 +246,9 @@ impl State {
                 window.set_color_scheme(scheme);
             }
         }
-        if self.gallery_open && let Some(gallery) = &self.gallery {
+        if self.gallery_open
+            && let Some(gallery) = &self.gallery
+        {
             let theme = self.preferences.theme;
             let language = self.preferences.language;
             gallery.update_if(move |g, _| g.apply_appearance(theme, language));
@@ -503,7 +502,10 @@ mod tests {
         assert_eq!(configured.spec.align, Align::End);
         assert_eq!(configured.spec.inset, crate::toast::RIGHT_MARGIN_PT);
         assert_eq!(configured.spec.size, HUD_SIZE);
-        assert!(configured.spec.interactive, "el botón de fin debe ser clicable");
+        assert!(
+            configured.spec.interactive,
+            "el botón de fin debe ser clicable"
+        );
         assert_eq!(configured.options.display, rune::DisplayTarget::Primary);
         assert!(configured.options.exclude_from_capture);
         // El aviso de capturas comparte el mismo margen derecho (`RIGHT_MARGIN_PT`)
@@ -563,7 +565,10 @@ mod tests {
             "la ocultación va al empezar la captura, antes del worker"
         );
         let worker = body.find("let worker = thread::Builder").unwrap();
-        assert!(hide < worker, "la tarjeta se oculta antes de lanzar el worker");
+        assert!(
+            hide < worker,
+            "la tarjeta se oculta antes de lanzar el worker"
+        );
         let finished = flow
             .find("Event::CaptureFinished);")
             .expect("sin CaptureFinished");

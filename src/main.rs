@@ -7,6 +7,8 @@ mod batch;
 mod selection_order;
 // Serialización del portapapeles por SO: Win32 en `windows` y MIME en `linux`.
 #[cfg(any(windows, target_os = "linux"))]
+mod capture_toolbar;
+#[cfg(any(windows, target_os = "linux"))]
 #[allow(unsafe_code)]
 mod clipboard;
 #[cfg(any(windows, target_os = "linux"))]
@@ -27,8 +29,6 @@ mod hotkey_host;
 mod hotkeys;
 #[cfg(any(windows, target_os = "linux"))]
 mod i18n;
-#[cfg(any(windows, target_os = "linux"))]
-mod capture_toolbar;
 #[cfg(any(windows, target_os = "linux"))]
 mod icons;
 #[cfg(any(windows, target_os = "linux"))]

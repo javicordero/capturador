@@ -38,7 +38,11 @@ pub(super) const KEY_LAYOUT_GRID_HELP: &str = "panel.layout.grid_help";
 
 /// Texto de `key` en `lang`, o `fallback` (español) si el catálogo aún no la
 /// tiene.
-pub(super) fn tr_or(lang: crate::preferences::Language, key: &str, fallback: &'static str) -> &'static str {
+pub(super) fn tr_or(
+    lang: crate::preferences::Language,
+    key: &str,
+    fallback: &'static str,
+) -> &'static str {
     i18n::try_tr(lang, key).unwrap_or(fallback)
 }
 

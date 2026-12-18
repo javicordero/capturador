@@ -313,7 +313,10 @@ pub enum FakeHide {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FakeCall {
     Hide(u32),
-    Show { window: u32, focus: bool },
+    Show {
+        window: u32,
+        focus: bool,
+    },
     /// Espera de composición (una por lote, tras la última ocultación).
     Sync,
 }

@@ -3,15 +3,15 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
-use super::*;
-use crate::settings::{Section, Settings};
-use rune::{El, el, row, tok::motion};
 use super::archive::archive_cards;
 use super::captures::shortcut_cards;
 use super::general::general_cards;
 use super::popup::choice_popup;
 use super::render::{content, sidebar};
 use super::texts::section_key;
+use super::*;
+use crate::settings::{Section, Settings};
+use rune::{El, el, row, tok::motion};
 
 // ---------------------------------------------------------------------------
 // API pública: modelo, resolución y despacho
@@ -205,12 +205,12 @@ pub fn apply(s: &mut Settings, action: &RowAction) {
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
-    use crate::settings_texts;
     use crate::preferences::Theme;
     use crate::settings::{HotkeyField, OpenChoice, Section, SettingsAction};
+    use crate::settings_texts;
     use crate::settings_texts::Lang;
+    use crate::settings_view::test_support::*;
 
     #[test]
     fn cancel_printscreen_row_action_still_disarms_the_host_dialog() {

@@ -230,7 +230,10 @@ impl State {
         self.pause_toast_for_capture();
         crate::platform::capture::diag_mark_external("t_hide_start");
         let visibility = match platform::CaptureVisibility::hide_windows(
-            std::iter::once(panel).chain(hud).chain(gallery).chain(toast),
+            std::iter::once(panel)
+                .chain(hud)
+                .chain(gallery)
+                .chain(toast),
         ) {
             Ok(visibility) => visibility,
             Err(e) => {

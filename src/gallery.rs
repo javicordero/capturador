@@ -47,8 +47,8 @@ use crate::preferences::{Language, Theme};
 mod model;
 mod selection;
 mod thumbnails;
-mod virtualization;
 mod view;
+mod virtualization;
 mod window;
 
 #[cfg(test)]
@@ -60,9 +60,9 @@ pub use model::{Action, Direction, Item, OnAction, apply_move, copy_paths_text, 
 pub use thumbnails::{
     MAX_CACHED_THUMBS, MAX_COLD_THUMBS, THUMB_EDGE_PT, THUMB_MAX_PX, poll, setup,
 };
+pub use view::view;
 #[allow(unused_imports)] // fachada: la API pública se usa desde ui.rs y las pruebas
 pub use virtualization::{CARD_HEIGHT, CARD_WIDTH};
-pub use view::view;
 #[allow(unused_imports)] // fachada: la API pública se usa desde ui.rs y las pruebas
 pub use window::{WINDOW_MIN_SIZE, WINDOW_SIZE, window_options, windows_options};
 

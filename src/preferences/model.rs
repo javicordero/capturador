@@ -435,7 +435,6 @@ impl Preferences {
             ..Self::default()
         }
     }
-
 }
 
 /// Segundos desde la época UNIX (UTC), o `None` si el reloj del sistema es

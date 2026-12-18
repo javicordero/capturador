@@ -66,12 +66,7 @@ pub fn load_deferring_cleanup(path: impl AsRef<Path>) -> LoadReport {
     if cfg!(test) {
         load_with_defaults_and_cleanup(path, Preferences::default(), false)
     } else {
-        load_with_languages_and_cleanup(
-            path,
-            system_ui_language(),
-            installer_ui_language(),
-            false,
-        )
+        load_with_languages_and_cleanup(path, system_ui_language(), installer_ui_language(), false)
     }
 }
 
@@ -464,9 +459,9 @@ fn backup_corrupt_file(path: &Path, contents: &[u8]) -> Result<PathBuf, Preferen
 mod tests {
     use super::*;
     use crate::preferences::defaults::*;
-    use crate::preferences::model::*;
     use crate::preferences::error::*;
     use crate::preferences::json::*;
+    use crate::preferences::model::*;
     use crate::preferences::system::*;
     use crate::preferences::test_support::*;
 

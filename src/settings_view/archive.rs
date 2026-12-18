@@ -3,12 +3,12 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
+use super::texts::{base_row, button_label, card, ui_label};
 use super::*;
 use crate::preferences::HistoryRetention;
 use crate::settings::{Settings, SettingsAction};
 use crate::settings_texts::Lang;
 use std::borrow::Cow;
-use super::texts::{base_row, button_label, card, ui_label};
 
 /// Campo numérico opcional de [`HistoryRetention`] editado como lista.
 #[derive(Clone, Copy)]
@@ -283,9 +283,9 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::settings::{RuntimeStatus, Section, SettingsAction};
+    use crate::settings_view::test_support::*;
 
     #[test]
     fn history_summary_and_deletion_preview_belong_to_distinct_cards() {

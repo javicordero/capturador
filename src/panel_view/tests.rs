@@ -463,10 +463,7 @@ fn root_primary_press_arms_without_swallowing_child_actions() {
     runtime.frame(0.0);
     assert_eq!(
         runtime.state.message,
-        crate::i18n::tr(
-            crate::preferences::Language::Es,
-            "message.open_missing"
-        ),
+        crate::i18n::tr(crate::preferences::Language::Es, "message.open_missing"),
         "el clic no llegó a la miniatura"
     );
     assert_eq!(runtime.state.panel_selected_count(), 0);
@@ -493,10 +490,7 @@ fn panel_thumbnail_left_click_opens_and_right_click_selects_for_multiple() {
     runtime.frame(0.0);
     assert_eq!(
         runtime.state.message,
-        crate::i18n::tr(
-            crate::preferences::Language::Es,
-            "message.open_missing"
-        ),
+        crate::i18n::tr(crate::preferences::Language::Es, "message.open_missing"),
         "clic izquierdo abre la captura"
     );
     assert_eq!(
@@ -763,10 +757,7 @@ fn primary_press_arms_only_outside_the_header() {
     assert_eq!(arming_probe::take(), 1, "un clic en una miniatura no armó");
     assert_eq!(
         runtime.state.message,
-        crate::i18n::tr(
-            crate::preferences::Language::Es,
-            "message.open_missing"
-        )
+        crate::i18n::tr(crate::preferences::Language::Es, "message.open_missing")
     );
 
     // Línea de estado: también arma.

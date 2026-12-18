@@ -3,12 +3,12 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
+use super::hotkey_status::hotkey_status_text;
+use super::printscreen::printscreen_card;
+use super::texts::{base_row, card, hotkey_icon, hotkey_row_key, ui_label};
 use super::*;
 use crate::settings::{HotkeyField, Settings};
 use std::borrow::Cow;
-use super::printscreen::printscreen_card;
-use super::hotkey_status::hotkey_status_text;
-use super::texts::{base_row, card, hotkey_icon, hotkey_row_key, ui_label};
 
 /// ¿Hay que enseñar la nota de estado de atajos? Se decide con datos de las
 /// preferencias (algún campo vacío o dos campos con la misma combinación),
@@ -129,10 +129,10 @@ pub(super) fn shortcut_cards(s: &Settings, state: &SettingsViewState) -> Vec<Car
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::preferences::Preferences;
     use crate::settings::{RuntimeStatus, Section};
+    use crate::settings_view::test_support::*;
     use rune::{Env, Runtime};
 
     #[test]

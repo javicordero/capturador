@@ -80,9 +80,8 @@ impl Gallery {
             let changed = !self.thumbnails.is_empty();
             self.thumbnails.clear();
             self.used.clear();
-            self.prune_pending = !self.selected.is_empty()
-                || !self.visible.is_empty()
-                || self.anchor.is_some();
+            self.prune_pending =
+                !self.selected.is_empty() || !self.visible.is_empty() || self.anchor.is_some();
             return changed;
         }
 
@@ -175,11 +174,7 @@ impl Gallery {
             })
             .collect::<Vec<_>>();
         let rank = |(priority, used, id): &(u8, u64, u64)| {
-            (
-                std::cmp::Reverse(*priority),
-                std::cmp::Reverse(*used),
-                *id,
-            )
+            (std::cmp::Reverse(*priority), std::cmp::Reverse(*used), *id)
         };
         if ranked.len() > limit {
             // Solo interesa el top `limit`: partición lineal en vez de ordenar
@@ -338,8 +333,9 @@ mod tests {
     use rune::{Env, Runtime};
 
     use crate::gallery::{
-        Direction, apply_move, view, WINDOW_SIZE,
+        Direction, WINDOW_SIZE, apply_move,
         test_support::{item, items},
+        view,
     };
 
     #[test]
@@ -415,7 +411,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn eviction_keeps_visible_before_selected_and_selected_before_lru() {
         let mut gallery = Gallery::with_items(|_, _| {}, many_items(200));
@@ -447,7 +442,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn visible_priority_wins_even_when_visible_exceeds_the_cap() {
         let mut gallery = Gallery::with_items(|_, _| {}, many_items(200));
@@ -472,7 +466,6 @@ mod tests {
         assert!(gallery.thumbnails.contains_key(&49));
     }
 
-
     #[test]
     fn hiding_empties_the_cache_and_showing_rebuilds_on_demand() {
         let mut gallery = Gallery::with_items(|_, _| {}, many_items(10));
@@ -491,7 +484,10 @@ mod tests {
             "la selección sobrevive al recorte en frío"
         );
         assert_eq!(gallery.target_id(), Some(5));
-        assert!(!gallery.set_window_visible(false), "ocultar dos veces es no-op");
+        assert!(
+            !gallery.set_window_visible(false),
+            "ocultar dos veces es no-op"
+        );
 
         assert!(gallery.set_window_visible(true));
         assert!(
@@ -509,7 +505,6 @@ mod tests {
         assert_eq!(gallery.selected_ids(), [5]);
     }
 
-
     #[test]
     fn visibility_and_sync_are_noops_when_nothing_changed() {
         let mut gallery = Gallery::with_items(|_, _| {}, items());
@@ -522,7 +517,6 @@ mod tests {
         assert!(gallery.set_window_visible(true));
         assert!(!gallery.set_window_visible(true));
     }
-
 
     #[test]
     fn poll_trims_the_cache_when_the_window_hides_and_rebuilds_it_when_shown() {
@@ -584,7 +578,12 @@ mod tests {
             return BTreeSet::new();
         }
         if gallery.visible.is_empty() && gallery.selected.is_empty() {
-            return gallery.items.iter().take(limit).map(|item| item.id).collect();
+            return gallery
+                .items
+                .iter()
+                .take(limit)
+                .map(|item| item.id)
+                .collect();
         }
         let mut ranked = gallery
             .items
@@ -668,7 +667,10 @@ mod tests {
         assert_eq!(gallery.items_generation, generation);
         assert_eq!(gallery.synced, synced);
         assert_eq!(
-            gallery.thumbnails.get(&1).map(|thumbnail| thumbnail.image.id()),
+            gallery
+                .thumbnails
+                .get(&1)
+                .map(|thumbnail| thumbnail.image.id()),
             image
         );
     }

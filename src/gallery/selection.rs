@@ -197,11 +197,7 @@ mod tests {
     };
 
     /// La comprobación anterior, como oráculo: clonar, mover y comparar ids.
-    fn reference_can_move(
-        items: &[Item],
-        selected: &BTreeSet<u64>,
-        direction: Direction,
-    ) -> bool {
+    fn reference_can_move(items: &[Item], selected: &BTreeSet<u64>, direction: Direction) -> bool {
         if selected.is_empty() {
             return false;
         }
@@ -238,7 +234,10 @@ mod tests {
                     .collect::<BTreeSet<_>>();
                 gallery.selected = selected.clone();
                 gallery.anchor = selected.first().copied();
-                assert_eq!(gallery.selection_summary().count, gallery.selected_ids().len());
+                assert_eq!(
+                    gallery.selection_summary().count,
+                    gallery.selected_ids().len()
+                );
                 for direction in [Direction::Before, Direction::After] {
                     assert_eq!(
                         gallery.can_move(direction),
@@ -274,9 +273,17 @@ mod tests {
         gallery.toggle_item(1);
         assert_eq!(gallery.target_id(), Some(1), "el ancla manda");
         gallery.anchor = None;
-        assert_eq!(gallery.target_id(), Some(3), "sin ancla, la última seleccionada");
+        assert_eq!(
+            gallery.target_id(),
+            Some(3),
+            "sin ancla, la última seleccionada"
+        );
         gallery.anchor = Some(99);
-        assert_eq!(gallery.target_id(), Some(3), "un ancla fuera del lote se ignora");
+        assert_eq!(
+            gallery.target_id(),
+            Some(3),
+            "un ancla fuera del lote se ignora"
+        );
         gallery.clear_selection();
         assert_eq!(gallery.target_id(), Some(5));
     }

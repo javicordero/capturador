@@ -129,10 +129,10 @@ mod scan;
 #[cfg(test)]
 mod test_support;
 
-pub use entry::HistoryEntry;
-pub use error::HistoryError;
 #[allow(unused_imports)] // re-export de la API histórica del módulo
 pub(crate) use crate::png::crc32;
+pub use entry::HistoryEntry;
+pub use error::HistoryError;
 pub use recovery::RecoveryReport;
 #[allow(unused_imports)] // re-export de la API histórica del módulo
 pub use retention::{
@@ -230,7 +230,6 @@ impl History {
         validate_id(id)?;
         Ok(self.metadata_dir.join(format!("{id}.meta")))
     }
-
 }
 
 fn validate_id(id: u64) -> Result<(), HistoryError> {

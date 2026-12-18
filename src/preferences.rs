@@ -260,8 +260,8 @@ pub use defaults::{
 pub use error::{LoadReport, LoadStatus, PreferencesError, RecoveredCorrupt, SaveRecovery};
 #[allow(unused_imports)]
 pub use model::{
-    HistoryRetention, Hotkeys, Language, Preferences, PrintScreenBackupState,
-    PrintScreenChange, PrintScreenOrigin, Theme, now_unix_seconds,
+    HistoryRetention, Hotkeys, Language, Preferences, PrintScreenBackupState, PrintScreenChange,
+    PrintScreenOrigin, Theme, now_unix_seconds,
 };
 #[allow(unused_imports)]
 pub use normalize::{HotkeyConflict, find_conflicts};
@@ -273,7 +273,6 @@ pub use store::{
 };
 #[allow(unused_imports)]
 pub use system::{
-    APP_DIR_NAME, FILE_NAME, INSTALLER_LANGUAGE_SUBKEY, INSTALLER_LANGUAGE_VALUE,
-    app_data_dir, app_data_root, default_path, installer_ui_language, system_ui_language,
-    user_config_dir,
+    APP_DIR_NAME, FILE_NAME, INSTALLER_LANGUAGE_SUBKEY, INSTALLER_LANGUAGE_VALUE, app_data_dir,
+    app_data_root, default_path, installer_ui_language, system_ui_language, user_config_dir,
 };

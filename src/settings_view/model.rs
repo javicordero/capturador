@@ -3,9 +3,9 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
+use super::actions::{ActionClass, action_class};
 use crate::icons;
 use crate::settings::{HotkeyField, NoticeKind, Section, SettingsAction};
-use super::actions::{ActionClass, action_class};
 use crate::settings_texts::{self, Lang};
 use std::borrow::Cow;
 
@@ -195,7 +195,12 @@ impl Row {
         self
     }
 
-    pub(super) fn toggle(mut self, on: bool, on_action: SettingsAction, off_action: SettingsAction) -> Self {
+    pub(super) fn toggle(
+        mut self,
+        on: bool,
+        on_action: SettingsAction,
+        off_action: SettingsAction,
+    ) -> Self {
         self.control = Control::Toggle(on);
         self.action = RowAction::Toggle {
             on,
@@ -415,13 +420,13 @@ pub(super) fn row_matches(row: &Row, needle: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::*;
-    use crate::settings_view::test_support::*;
     use super::*;
+    use crate::settings::Settings;
     use crate::settings::{RuntimeStatus, Section};
     use crate::settings_texts::Lang;
+    use crate::settings_view::test_support::*;
+    use crate::settings_view::*;
     use std::collections::HashSet;
-    use crate::settings::Settings;
 
     #[test]
     fn every_existing_settings_action_has_a_row() {

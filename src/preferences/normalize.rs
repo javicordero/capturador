@@ -140,9 +140,9 @@ impl Preferences {
 mod tests {
     use super::*;
     use crate::preferences::defaults::*;
-    use crate::preferences::model::*;
     use crate::preferences::error::*;
     use crate::preferences::json::*;
+    use crate::preferences::model::*;
     use crate::preferences::store::*;
     use crate::preferences::system::*;
     use crate::preferences::test_support::*;

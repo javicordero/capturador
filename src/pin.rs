@@ -851,7 +851,9 @@ impl PinWindow {
 
     /// Posición lógica actual `(x, y)`.
     pub fn position(&self) -> Option<(f32, f32)> {
-        lock(&self.slot).geometry.map(|geometry| (geometry.x, geometry.y))
+        lock(&self.slot)
+            .geometry
+            .map(|geometry| (geometry.x, geometry.y))
     }
 
     /// `true` si la factoría ya enlazó la ventana o el overlay.
@@ -877,7 +879,10 @@ impl PinWindow {
             geometry.x = x;
             geometry.y = y;
             let geometry = *geometry;
-            (geometry, state.overlay.as_ref().and_then(std::sync::Weak::upgrade))
+            (
+                geometry,
+                state.overlay.as_ref().and_then(std::sync::Weak::upgrade),
+            )
         };
         if let Some(slot) = overlay {
             let handle = lock(&slot).clone();
@@ -903,8 +908,7 @@ impl PinWindow {
             let Some(placement) = handle.placement() else {
                 return false;
             };
-            let next =
-                nudge_position(placement.position, direction, step_points, placement.scale);
+            let next = nudge_position(placement.position, direction, step_points, placement.scale);
             handle.set_position(next);
             return true;
         }
@@ -929,7 +933,10 @@ impl PinWindow {
 
     /// Pide un repintado sin cambiar foco, controles ni identidad de ventana.
     pub fn wake(&self) {
-        let overlay = lock(&self.slot).overlay.as_ref().and_then(std::sync::Weak::upgrade);
+        let overlay = lock(&self.slot)
+            .overlay
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade);
         if let Some(slot) = overlay {
             if let Some(handle) = lock(&slot).clone() {
                 handle.update(|_, _| {});
@@ -1171,7 +1178,10 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             i18n::trf(
                 lang,
                 "pin.title",
-                &[("width", &width.to_string()), ("height", &height.to_string())],
+                &[
+                    ("width", &width.to_string()),
+                    ("height", &height.to_string()),
+                ],
             )
         }
         None => i18n::tr(lang, "pin.empty").to_owned(),
@@ -1946,7 +1956,12 @@ mod tests {
         ] {
             assert!(runtime.find(key).is_some(), "falta el control {key}");
         }
-        for removed in ["pin-opacity", "pin-zoom-fit", "pin-zoom-100", "pin-zoom-200"] {
+        for removed in [
+            "pin-opacity",
+            "pin-zoom-fit",
+            "pin-zoom-100",
+            "pin-zoom-200",
+        ] {
             assert!(
                 runtime.find(removed).is_none(),
                 "la fila retirada no debe existir: {removed}"
@@ -2142,8 +2157,7 @@ mod tests {
                 "una captura estrecha deja bandas laterales visibles"
             );
             assert!(
-                layout.width
-                    >= PIN_TOOLBAR_ACTIONS as f32 * crate::capture_toolbar::BUTTON_SIZE,
+                layout.width >= PIN_TOOLBAR_ACTIONS as f32 * crate::capture_toolbar::BUTTON_SIZE,
                 "los 8 botones caben en una fila"
             );
             assert_eq!(layout.toolbar.rows, 1);
@@ -2210,8 +2224,7 @@ mod tests {
                     "{key} debe estar en la misma fila de la barra: {button:?} vs {row_y}"
                 );
                 assert!(
-                    button[0] >= root[0] - 0.5
-                        && button[0] + button[2] <= root[0] + root[2] + 0.5,
+                    button[0] >= root[0] - 0.5 && button[0] + button[2] <= root[0] + root[2] + 0.5,
                     "{key} se sale del ancho de la tarjeta: {button:?} vs {root:?}"
                 );
             }
@@ -2263,8 +2276,7 @@ mod tests {
                     "{key} no debe envolverse a otra fila para {width}x{height}"
                 );
                 assert!(
-                    button[0] >= root[0] - 0.5
-                        && button[0] + button[2] <= root[0] + root[2] + 0.5,
+                    button[0] >= root[0] - 0.5 && button[0] + button[2] <= root[0] + root[2] + 0.5,
                     "{key} queda dentro de la tarjeta: {button:?} vs {root:?}"
                 );
             }

@@ -7,8 +7,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use super::{FORMAT_VERSION, History, MARKER_MAGIC};
 use super::error::HistoryError;
+use super::{FORMAT_VERSION, History, MARKER_MAGIC};
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -171,7 +171,11 @@ pub(super) fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), HistoryErr
     result
 }
 
-pub(super) fn atomic_replace(tmp_dir: &Path, target: &Path, bytes: &[u8]) -> Result<(), HistoryError> {
+pub(super) fn atomic_replace(
+    tmp_dir: &Path,
+    target: &Path,
+    bytes: &[u8],
+) -> Result<(), HistoryError> {
     check_not_reparse_point(tmp_dir)?;
     check_not_reparse_point(target)?;
     if let Some(parent) = target.parent() {
@@ -202,7 +206,10 @@ pub(super) fn atomic_replace(tmp_dir: &Path, target: &Path, bytes: &[u8]) -> Res
     result
 }
 
-pub(super) fn safe_scope_and_reparse_checks(history: &History, id: u64) -> Result<(), HistoryError> {
+pub(super) fn safe_scope_and_reparse_checks(
+    history: &History,
+    id: u64,
+) -> Result<(), HistoryError> {
     super::validate_id(id)?;
     check_root_allowed(&history.root)?;
     check_no_reparse_components(&history.root)?;
@@ -410,7 +417,6 @@ impl History {
         }
         Ok(())
     }
-
 }
 
 #[cfg(test)]
@@ -501,5 +507,4 @@ mod tests {
             assert_eq!(fs::read(victim).unwrap(), victim_bytes);
         }
     }
-
 }

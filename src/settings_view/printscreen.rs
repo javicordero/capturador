@@ -2,6 +2,7 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
+use super::texts::{base_row, button_label, card, ui_label};
 use super::*;
 use crate::settings::{
     PrintScreenConfirm, PrintScreenDelivery, PrintScreenPhase, RuntimeStatus, Settings,
@@ -9,7 +10,6 @@ use crate::settings::{
 };
 use crate::settings_texts;
 use std::borrow::Cow;
-use super::texts::{base_row, button_label, card, ui_label};
 
 pub(super) fn printscreen_status_text(state: &SettingsViewState, status: &RuntimeStatus) -> String {
     use crate::printscreen::Summary;
@@ -450,9 +450,9 @@ pub(super) fn describe_optional(value: Option<u32>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::settings_view::test_support::*;
     use super::*;
     use crate::settings::{HotkeyField, Section, SettingsAction};
+    use crate::settings_view::test_support::*;
     #[cfg(windows)]
     use crate::{settings::RuntimeStatus, settings_texts::Lang};
     use std::sync::Arc;
