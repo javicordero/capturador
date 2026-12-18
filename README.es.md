@@ -4,7 +4,7 @@
 
 <p align="center"><strong>Haz tres capturas. Pégalas de una vez.</strong></p>
 
-<p align="center">Capturas de pantalla por lotes para Windows · Linux en pruebas · Proyecto #001 de <em>My PC, My Software</em></p>
+<p align="center">Capturas por lotes para Linux (en pruebas) y Windows · Proyecto #001 de <em>My PC, My Software</em></p>
 
 <p align="center">
   <a href="docs/linux-validacion.md"><img alt="Linux · en pruebas" src="https://img.shields.io/badge/Linux-in_testing-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
@@ -20,28 +20,19 @@
   · <a href="#funciones-destacadas">Funciones destacadas</a> · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
-![Panel oscuro con un atardecer, un velero y un cielo nocturno en el mismo lote](docs/capturas/actual/panel-lote-oscuro.png)
+[![Capturador en acción: sesiones, scroll, combinación e historial local](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.mp4)
+
+[Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
 **Pruébalo en Windows:** pulsa `Ctrl+Impr Pant` y selecciona una región. Repite con otras dos y termina la sesión con `Ctrl+Mayús+Impr Pant`. Abre una carpeta vacía en el Explorador de archivos y pulsa `Ctrl+V`. Deberías ver tres archivos PNG.
 
 ## My PC, My Software
 
-Instalé Arch Linux y KDE Plasma en un viejo HP Pavilion y paré justo antes de descargar los programas de siempre. ¿Y si me hacía mis propias herramientas con Rust y [Rune](https://github.com/anomalyco/rune)?
+Llevaba un tiempo con ganas de desarrollar algo, pero no se me ocurría nada… Entonces se me ocurrió: ¿por qué no todo?
 
-Ya había empezado Capturador. Se convirtió en el proyecto **#001** porque hasta para enseñarte el escritorio vacío necesitaba una captura.
+Instalé un Arch Linux vacío y empecé a desarrollar cada aplicación que necesitaba. Capturador se convirtió en el proyecto **#001** porque hasta para enseñar un escritorio vacío necesitaba una captura.
 
-![My PC, My Software: el portátil y las fichas de los siete proyectos, con el #001 Capturador destacado en rojo](docs/assets/desktop-es.png)
-
-### ¿Cómo contaría en el diario por qué tarda tanto una compilación?
-
-| Proyecto | Una entrada del diario, paso a paso |
-| :--- | :--- |
-| `#002` Cacharrito | Lanzo la compilación en la terminal. |
-| `#004` Chivato | Miro qué procesos consumen CPU. |
-| `#001` **[Capturador](#funciones-destacadas)** | **Capturo las dos ventanas y las combino en una imagen.** |
-| `#003` Cajonera | Muevo el PNG a la carpeta del diario. |
-| `#005` Papelillo | Escribo la explicación en Markdown. |
-| `#000` My PC, My Software | Publico la entrada en español e inglés. |
+[Descubre My PC, My Software →](https://mypcmysoftware.com/)
 
 ## Instalar con IA
 
@@ -116,14 +107,14 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 
 ![Panel claro con la fila de modos de captura desplegada](docs/capturas/actual/panel-modos-claro.png)
 
-- **Captura un menú paso a paso.** Inicia una sesión y captura cada paso sin parar a guardar. Un contador flotante y las miniaturas apiladas te muestran cuántas llevas; selecciona varias para actuar sobre ellas a la vez.
-- **Captura una página larga con scroll.** En Windows, inicia una captura de **Región** y arrastra sobre una ventana desplazable. Sin soltar el botón izquierdo, gira la rueda en cualquier sentido o mantén el puntero en el borde superior o inferior. Retíralo del borde para pausar. Mueve el puntero a los lados para cambiar el ancho o vuelve hacia el punto de inicio para acortar la captura. Suelta para terminar o pulsa `Esc` para cancelar. Los saltos grandes y la carga diferida pueden dejar huecos. En X11 nativo de Linux con XTEST, arrastra al borde inferior de la ventana o gira la rueda hacia abajo sin soltar el botón; suelta para terminar. En Wayland, deja activa la página, comparte el monitor y permite controlar el teclado: mantén pulsado el botón izquierdo en el borde inferior de la pantalla o gira la rueda hacia abajo durante el arrastre. El recuadro de selección sigue visible mientras la página se desplaza en directo: la aplicación envía pulsaciones de flecha abajo a la ventana activa hasta que sueltes. Mantén el foco en la página, fuera de campos de texto. `Esc` cancela durante la selección y clic derecho cancela. Si compartes una ventana o no hay control automático, desplaza manualmente tras soltar y pulsa **Terminar**. [Requisitos y límites](docs/scroll-manual.md).
-- **Arrastra la captura donde quieras (una captura o todo el lote).** Desde el aviso tras capturar o desde la galería (ábrela desde el contador), arrastra una captura o la selección completa a una carpeta, un editor u otra aplicación como archivos PNG reales en modo copia. Para pegar con `Ctrl+V`: en Windows todos los archivos van a una carpeta y la última imagen a un editor; en Linux, Rune ofrece archivos, rutas y el último PNG (hasta 32 MiB) juntos, según el backend y el destino.
-- **Fija capturas en pantalla.** Deja una o varias capturas encima de las demás ventanas mientras trabajas. Arrástralas o muévelas con las flechas y usa su barra para guardar, copiar, copiar la ruta, mostrar en carpeta, abrir o quitarla del lote; `Esc` o el botón Desfijar la cierra.
-- **Guardar, copiar, copiar ruta, abrir y mostrar en carpeta.** Estas acciones están en el aviso, la galería y una captura fijada, para una captura o para la selección o el lote. Guardar un archivo abre el diálogo de archivo y guardar varios pide una carpeta; si el nombre existe se añade un sufijo y nunca se sobrescribe. Copiar publica los archivos y ofrece la última captura como imagen; copiar ruta copia texto plano, una por línea; abrir usa el visor predeterminado y mostrar en carpeta enseña el archivo en el explorador de archivos.
-- **Reordena y combina el lote.** Abre la galería desde el contador, ordena los pasos y combina la selección o todo el lote en horizontal, vertical o cuadrícula de dos columnas en un PNG nuevo; los originales quedan intactos.
-- **Modos de captura.** Región, ventana visible elegida, monitor bajo el puntero, monitor principal y escritorio virtual completo. `Impr Pant` siempre lanza Región; el resto se elige en el panel. PNG a tamaño real 1:1 sin reescalar; `Esc` cancela sin tocar el lote. En Wayland, el portal del escritorio decide qué opciones están disponibles.
-- **Historial local.** Revisa capturas anteriores, ajusta la retención en días, número de copias y MB totales, protege las N copias más recientes y limpia solo las copias gestionadas tras una vista previa y confirmación. El historial y las preferencias se quedan en tu equipo; Capturador funciona sin conexión, sin cuentas ni telemetría.
+- **Captura una sesión.** Haz varias capturas seguidas. Pulsa el contador flotante para revisar el lote y seleccionar las que quieras.
+- **Captura una página larga.** En **Región**, arrastra para seleccionar un área. En Windows, sin soltar el botón izquierdo, gira la rueda en cualquier sentido o mantén el puntero en el borde superior o inferior. Arrastra para ajustar el tamaño y suelta para terminar. En Wayland, mantén la página activa y comparte el monitor para el desplazamiento automático. [Permisos y desplazamiento manual en Linux](docs/scroll-manual.md).
+- **Arrastra o pega.** Arrastra un PNG o una selección a una carpeta o a un editor. Con `Ctrl+V` puedes pegar el lote en una carpeta o la última imagen en un editor. En Linux depende del escritorio y de la aplicación de destino.
+- **Fija referencias.** Mantén capturas sobre otras ventanas, muévelas con el ratón o las flechas y pulsa `Esc` para desfijarlas.
+- **Guarda y comparte.** Guarda un PNG o elige una carpeta para el lote. Se conservan los archivos existentes. Copia imágenes o rutas, abre una captura o muéstrala en el gestor de archivos.
+- **Reordena y combina.** Ordena las capturas en la galería y exporta una fila, una columna o una cuadrícula de dos columnas en un solo PNG. Los originales quedan intactos.
+- **Elige qué capturar.** Selecciona una región, una ventana, el monitor bajo el puntero, el principal o todo el escritorio. En Wayland, el portal determina los modos disponibles.
+- **Recupera capturas anteriores.** Abre el historial local y fija límites por antigüedad, cantidad o espacio. Protege las copias recientes y revisa qué se eliminará antes de confirmar la limpieza.
 
 ## Rendimiento
 
@@ -144,7 +135,7 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 | Desde el inicio del proceso hasta el primer fotograma de Rune (5 arranques) | **27 ms** |
 | Memoria residente tras 90 segundos en reposo (3 pasadas) | **102,5 MiB** |
 
-[Compilación release de Windows con las herramientas de Rune](docs/swarm/reports/PERF-AFTER-3.md). El diagnóstico solo se activó para el arranque. Otras pruebas de Windows miden la unión con desplazamiento y la [selección en la galería](docs/rendimiento-historial-galeria.md).
+[Compilación release de Windows con las herramientas de Rune](docs/swarm/reports/PERF-AFTER-3.md). El diagnóstico solo se activó para el arranque. Otras pruebas de Windows miden la [unión con desplazamiento](docs/rendimiento-scroll.md) y la [selección en la galería](docs/rendimiento-historial-galeria.md).
 
 ## Atajos
 
@@ -168,7 +159,7 @@ Si Windows retiene `Impr Pant` para Recortes, Capturador puede tomar la tecla co
 
 ## Privacidad y documentación
 
-Las compilaciones con canal firmado pueden consultar GitHub y descargar versiones en segundo plano. En **Ajustes → General** puedes desactivar las comprobaciones o instalar al salir. La RC1 publicada y las compilaciones locales normales no buscan actualizaciones.
+Las compilaciones con canal firmado pueden consultar GitHub y descargar versiones en segundo plano. En **Ajustes → General** puedes desactivar las comprobaciones o instalar al salir. Instala [v0.2.0-rc2](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2) manualmente. Las compilaciones locales normales no buscan actualizaciones.
 
 Capturador funciona sin conexión, sin cuentas ni telemetría. El historial y las preferencias se guardan en tu equipo. Los PNG temporales del portapapeles no se eliminan automáticamente.
 

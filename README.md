@@ -4,7 +4,7 @@
 
 <p align="center"><strong>Take three screenshots. Paste them all at once.</strong></p>
 
-<p align="center">Batch screenshot tool for Windows · Linux in testing · Project #001 in <em>My PC, My Software</em></p>
+<p align="center">Batch screenshots for Linux (in testing) and Windows · Project #001 in <em>My PC, My Software</em></p>
 
 <p align="center">
   <a href="docs/linux-validacion.md"><img alt="Linux · in testing" src="https://img.shields.io/badge/Linux-in_testing-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
@@ -20,28 +20,19 @@
   · <a href="#highlights">Highlights</a> · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
 
-![Dark panel with a sunset, a sailboat and a night sky in one batch](docs/capturas/actual/panel-lote-oscuro.png)
+[![Capturador in action: sessions, scrolling, combining screenshots and local history](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.mp4)
+
+[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
 **Try it on Windows:** press `Ctrl+Print Screen` and select a region. Repeat for two more regions, then press `Ctrl+Shift+Print Screen` to end the session. Open an empty folder in File Explorer and press `Ctrl+V`. You should see three PNG files.
 
 ## My PC, My Software
 
-I put Arch Linux and KDE Plasma on an old HP Pavilion and stopped just before installing my usual apps. What if I built the tools I needed myself, using Rust and [Rune](https://github.com/anomalyco/rune)?
+I wanted to build something, but I couldn’t decide what. Then I thought: why not everything?
 
-I’d already started Capturador. It became project **#001** because even to show you an empty desktop, I needed a screenshot.
+I started with a bare Arch Linux install and began building every app I needed. Capturador became **#001** because I needed a screenshot just to show you the empty desktop.
 
-![My PC, My Software: the project laptop and seven project cards, with #001 Capturador highlighted in red](docs/assets/desktop-en.png)
-
-### How would I document a slow build?
-
-| Project | One journal entry, step by step |
-| :--- | :--- |
-| `#002` Cacharrito | Run the build in the terminal. |
-| `#004` Chivato | Check which processes are using the CPU. |
-| `#001` **[Capturador](#highlights)** | **Capture both windows and combine them into one image.** |
-| `#003` Cajonera | Move the PNG into the journal folder. |
-| `#005` Papelillo | Write the explanation in Markdown. |
-| `#000` My PC, My Software | Publish the entry in English and Spanish. |
+[Explore My PC, My Software →](https://mypcmysoftware.com/en/)
 
 ## Install with AI
 
@@ -116,14 +107,14 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 
 ![Light panel with the capture mode picker expanded](docs/capturas/actual/panel-modos-claro.png)
 
-- **Capture a session step by step.** Start a session and capture each step without stopping to save. A floating counter and stacked thumbnails show how many you have; select several to act on them together.
-- **Capture a long page with scroll.** On Windows, start a **Region** capture and drag over a scrollable window. Hold the left mouse button and turn the wheel in either direction or rest the pointer at the top or bottom edge. Move away from the edge to pause. Drag sideways to change the width or back toward the starting point to shorten the capture. Release to finish or press `Esc` to cancel. Large jumps and lazy loading can leave gaps. On native Linux X11 with XTEST, drag to the bottom of the window or turn the wheel down while holding the mouse button; release to finish. On Wayland, focus the page, share the monitor and allow keyboard control: hold the left button at the bottom of the screen or turn the wheel down while dragging. The selection outline stays visible while the page scrolls live: the app sends Down Arrow to the focused window until you release. Keep focus on the page, outside text fields. `Esc` cancels the selection and right-click cancels. With a shared window or without automatic control, scroll manually after release and choose **Finish**. [Requirements and limitations](docs/scroll-manual.md).
-- **Drag a capture anywhere (one capture or the whole batch).** From the toast after capturing or the gallery (open it from the counter), drag one capture or the whole selection into a folder, an editor or another app as real PNG files in copy mode. To paste with `Ctrl+V`, on Windows all files go into a folder and the latest image into an editor; on Linux, Rune offers files, paths and the last PNG (up to 32 MiB) together, depending on the backend and destination.
-- **Pin captures on screen.** Keep one or several captures above other windows while you work. Drag them or move them with the arrow keys, and use the toolbar to save, copy, copy the path, show in folder, open or remove it; `Esc` or the unpin button closes it.
-- **Save, copy, copy path, open, show in folder.** These actions are available from the toast, the gallery and a pinned capture for one capture or the selection or batch. Saving one file opens a file dialog and saving several asks for a folder; an existing name gets a suffix and is never overwritten. Copy publishes the files and offers the latest capture as an image; copy path copies plain text paths, one per line; open uses the default viewer and show in folder reveals the file in your file manager.
-- **Reorder and combine the batch.** Open the gallery from the counter, reorder the steps and combine the selection or the whole batch horizontally, vertically or into a two-column grid into one new PNG; the originals stay untouched.
-- **Capture modes.** Region, visible window picker, monitor under the pointer, primary monitor and full virtual desktop. `Print Screen` always starts Region; pick the others in the panel. PNG at 1:1 native size with no rescaling; `Esc` cancels without touching the batch. On Wayland the desktop portal decides which options are available.
-- **Local history.** Preview earlier captures, set retention in days, number of copies and total MB, protect the newest N copies, and clear only managed copies after a preview and confirmation. History and preferences stay on your computer; Capturador works offline without accounts or telemetry.
+- **Capture a session.** Take screenshots in sequence. Click the floating counter to review the batch and select individual shots.
+- **Capture a long page.** In **Region**, drag to select an area. On Windows, keep holding the left mouse button and scroll in either direction with the wheel or rest the pointer at the top or bottom edge. Drag to resize and release to finish. On Wayland, keep the page focused and share the monitor for automatic scrolling. [Linux permissions and manual scrolling](docs/scroll-manual.md).
+- **Drag or paste.** Drop one PNG or a selection into a folder or editor. With `Ctrl+V`, file managers can paste the batch and image editors can paste the latest shot. Linux support depends on the desktop and destination.
+- **Pin references.** Keep screenshots above other windows, move them with the mouse or arrow keys and press `Esc` to unpin.
+- **Save and share.** Save a single PNG or choose a folder for the batch. Existing files are preserved. Copy images or paths, open a capture or reveal it in your file manager.
+- **Reorder and combine.** Arrange the shots in the gallery and export a row, a column or a two-column grid as one PNG. The originals stay intact.
+- **Choose what to capture.** Select a region, a window, the monitor under the pointer, the primary monitor or the entire desktop. On Wayland, the portal determines the available modes.
+- **Find earlier captures.** Open local history and set limits by age, count or size. Protect recent copies and review what will be removed before confirming cleanup.
 
 ## Performance
 
@@ -144,7 +135,7 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 | Process start to first Rune frame (5 launches) | **27 ms** |
 | Resident memory after 90 seconds idle (3 runs) | **102.5 MiB** |
 
-[Windows release build with Rune tooling](docs/swarm/reports/PERF-AFTER-3.md). Diagnostics were enabled only for startup. Separate Windows tests cover scroll stitching and [gallery selection](docs/rendimiento-historial-galeria.md).
+[Windows release build with Rune tooling](docs/swarm/reports/PERF-AFTER-3.md). Diagnostics were enabled only for startup. Separate Windows tests cover [scroll stitching](docs/rendimiento-scroll.md) and [gallery selection](docs/rendimiento-historial-galeria.md).
 
 ## Shortcuts
 
@@ -168,7 +159,7 @@ If Windows keeps `Print Screen` for Snipping Tool, Capturador can take the key o
 
 ## Privacy and documentation
 
-Signed desktop builds can check GitHub for updates and download them in the background. Use **Settings → General** to disable automatic checks or install on quit. The published RC1 and ordinary source builds do not check for updates.
+Signed desktop builds can check GitHub for updates and download them in the background. Use **Settings → General** to disable automatic checks or install on quit. Install [v0.2.0-rc2](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2) manually. Ordinary source builds do not check for updates.
 
 Capturador works offline, without accounts or telemetry. History and preferences stay on your computer. Temporary clipboard PNGs are not removed automatically.
 
