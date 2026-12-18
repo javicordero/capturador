@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="docs/linux-validacion.md"><img alt="Linux · in testing" src="https://img.shields.io/badge/Linux-in_testing-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
-  <a href="https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1"><img alt="Windows x64 · 0.2.0-rc1" src="https://img.shields.io/badge/Windows_x64-0.2.0--rc1-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2"><img alt="Windows x64 · 0.2.0-rc2" src="https://img.shields.io/badge/Windows_x64-0.2.0--rc2-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
   <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=rust&amp;logoColor=FF6868"></a><br>
   <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/-@javicordero__dev-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=x&amp;logoColor=FF6868"></a>
 </p>
@@ -45,7 +45,7 @@ I’d already started Capturador. It became project **#001** because even to sho
 
 ## Install with AI
 
-**Windows:** [download the x64 installer](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1). **Linux:** [download the .deb or tarball](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1), or paste this into an agent with terminal access. The per-user installation was tested on Arch Linux.
+**Windows:** [download the x64 installer](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2). **Linux:** [download the .deb or tarball](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2), or paste this into an agent with terminal access. The per-user installation was tested on Arch Linux.
 
 ```text
 Install Capturador for my Linux user from the public repository
@@ -66,7 +66,7 @@ Tell me how to launch it or what is missing.
 
 ### Windows x64
 
-[Download v0.2.0-rc1](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1) and check the [SHA-256 checksum and installation notes](docs/release-notes-0.2.0-rc1.md) before running the unsigned installer. It installs for your user without administrator access. Open Capturador from Start. Windows 11 is the test target; Windows 10 is unverified.
+[Download v0.2.0-rc2](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2) and check the [SHA-256 checksum and installation notes](docs/release-notes-0.2.0-rc2.md) before running the unsigned installer. It installs for your user without administrator access. Open Capturador from Start. Windows 11 is the test target; Windows 10 is unverified.
 
 <details>
 <summary>Build the latest Windows version</summary>
@@ -86,7 +86,7 @@ cargo build --release --locked
 
 Linux support is in testing. See [which desktop workflows still need testing](docs/linux-validacion.md#validación-de-la-candidata).
 
-Download the [v0.2.0-rc1 Linux artifacts](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1) (built on Ubuntu 24.04, glibc 2.39 or newer):
+Download the [v0.2.0-rc2 Linux artifacts](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2) (built on Ubuntu 24.04, glibc 2.39 or newer):
 
 ```bash
 # Per-user tarball, no root:

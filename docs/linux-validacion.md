@@ -639,14 +639,14 @@ anota qué versión, qué escritorio y qué pasos seguiste.
 ## 8. Empaquetado e instalación
 
 Los scripts de `packaging/linux/` generan artefactos para probar en tu máquina.
-La pre-release `v0.2.0-rc1` publica el `.deb` y el tarball Linux; el `.deb`
+La pre-release `v0.2.0-rc2` publica el `.deb` y el tarball Linux; el `.deb`
 real también se generó, instaló y desinstaló en WSL2 (Arch), y su binario
 arrancó en X11 bajo WSLg. La estructura se valida además en Windows. Detalle de
 cada formato: [packaging/linux/README.md](../packaging/linux/README.md).
 
 ### 8.1 Descargar el paquete Linux
 
-La release [v0.2.0-rc1](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1)
+La release [v0.2.0-rc2](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2)
 (pre-release) incluye `capturador_0.2.0-1_amd64.deb`,
 `Capturador-0.2.0-x86_64.tar.gz` y `SHA256SUMS` para probar la instalación.
 El artefacto `capturador-linux` del CI sigue disponible como vía alternativa.
@@ -673,7 +673,7 @@ prueba con el run más reciente.
 
 #### Vía release
 
-1. Abrir <https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1>.
+1. Abrir <https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2>.
 2. Entrar en la release y bajar a **Assets**.
 3. Descargar el archivo del formato elegido (`.deb` o `.tar.gz`) y `SHA256SUMS`.
 4. Verificar antes de instalar:
