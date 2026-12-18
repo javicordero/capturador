@@ -36,7 +36,29 @@ Probado en Linux y Windows. Linux requiere glibc 2.39 o posterior.
 
 [Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
-**Pruébalo en Windows:** pulsa `Ctrl+Impr Pant` y selecciona una región. Repite con otras dos y termina la sesión con `Ctrl+Mayús+Impr Pant`. Abre una carpeta vacía en el Explorador de archivos y pulsa `Ctrl+V`. Deberías ver tres archivos PNG.
+**Sesiones de captura**
+Inicia una sesión de captura. Encadena capturas y trabaja con ellas como un lote. En Windows, pulsa `Ctrl+Impr Pant` por cada región y termina con `Ctrl+Mayús+Impr Pant`; en Linux, los atajos globales del escritorio pueden activar las mismas acciones. El contador flotante mantiene el lote a mano para revisar, seleccionar, reordenar, copiar o guardar todas las capturas juntas.
+
+**Captura con desplazamiento**
+Desplázate por una página larga y guárdala como una sola imagen. En **Región**, arrastra para seleccionar un área, sin soltar el botón izquierdo, gira la rueda en cualquier sentido o mantén el puntero en el borde superior o inferior. Ajusta el tamaño, cambia de dirección y suelta cuando tengas toda la página. En Wayland, mantén la página activa y comparte el monitor para el desplazamiento automático.
+
+**Pega el lote entero**
+Abre una carpeta vacía y pulsa `Ctrl+V` para pegar todas las capturas de la sesión como archivos PNG separados. En un editor de imágenes, el mismo atajo pega la última captura. También puedes arrastrar una captura o una selección directamente a una carpeta o aplicación.
+
+**Fija referencias**
+Mantén capturas sobre otras ventanas mientras trabajas. Muévelas con el ratón o las flechas y pulsa `Esc` para desfijarlas.
+
+**Combina capturas**
+Ordena las imágenes en la galería y expórtalas como una fila, una columna o una cuadrícula de dos columnas en un solo PNG. Los archivos originales quedan intactos.
+
+**Captura cualquier superficie**
+Elige una región, una ventana, el monitor bajo el puntero, el monitor principal o todo el escritorio. En Wayland, el portal del escritorio decide qué modos están disponibles.
+
+**Guarda y comparte**
+Guarda un PNG o envía todo el lote a una carpeta sin sobrescribir los archivos existentes. Copia una imagen o su ruta, ábrela en la aplicación predeterminada o muéstrala en el gestor de archivos.
+
+**Historial local, privado por defecto**
+Consulta capturas anteriores y limita el historial por antigüedad, cantidad o tamaño; revisa qué se eliminará antes de limpiarlo. Capturador funciona sin conexión, sin cuentas ni telemetría, y guarda el historial y las preferencias en tu equipo. Las compilaciones por usuario predeterminadas pueden buscar actualizaciones estables firmadas en GitHub; puedes gestionarlas o desactivarlas en **Ajustes → General**.
 
 ## My PC, My Software
 

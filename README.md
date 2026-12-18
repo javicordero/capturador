@@ -36,7 +36,29 @@ Tested on Linux and Windows. Linux requires glibc 2.39 or later.
 
 [Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
-**Try it on Windows:** press `Ctrl+Print Screen` and select a region. Repeat for two more regions, then press `Ctrl+Shift+Print Screen` to end the session. Open an empty folder in File Explorer and press `Ctrl+V`. You should see three PNG files.
+**Capture sessions**
+Start a capture session. Chain captures and work with them as a batch. On Windows, press `Ctrl+Print Screen` for each region and finish with `Ctrl+Shift+Print Screen`; on Linux, the desktop's global shortcuts can trigger the same actions. The floating counter keeps the batch close at hand so you can review, select, reorder, copy or save every shot together.
+
+**Scrolling capture**
+Scroll down a long page and save it as one image. In **Region**, drag to select an area, keep the left mouse button down and scroll with the wheel in either direction or rest the pointer at the top or bottom edge. Resize, change direction and release when the whole page is captured. On Wayland, keep the page focused and share the monitor for automatic scrolling.
+
+**Paste the whole batch**
+Open an empty folder and press `Ctrl+V` to paste every capture in the session as separate PNG files. In an image editor, the same shortcut pastes the latest capture. You can also drag a single screenshot or a selection straight into a folder or app.
+
+**Pin references**
+Keep screenshots above other windows while you work. Move them with the mouse or arrow keys and press `Esc` to unpin.
+
+**Combine screenshots**
+Arrange captures in the gallery and export them as a row, a column or a two-column grid in one PNG. The original files stay untouched.
+
+**Capture any surface**
+Pick a region, a window, the monitor under the pointer, the primary monitor or the entire desktop. On Wayland, the desktop portal decides which modes are available.
+
+**Save and share**
+Save one PNG or send the whole batch to a folder without overwriting existing files. Copy an image or its path, open it in the default app or reveal it in your file manager.
+
+**Local history, private by default**
+Browse earlier captures and limit history by age, count or size; review what will be removed before cleaning it up. Capturador works offline, without accounts or telemetry, and stores history and preferences on your computer. Default per-user builds can check GitHub for signed stable updates, and you can manage or disable checks in **Settings → General**.
 
 ## My PC, My Software
 
