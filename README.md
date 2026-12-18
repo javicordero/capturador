@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="docs/linux-validacion.md"><img alt="Linux · in testing" src="https://img.shields.io/badge/Linux-in_testing-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
-  <a href="https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2"><img alt="Windows x64 · 0.2.0-rc2" src="https://img.shields.io/badge/Windows_x64-0.2.0--rc2-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1"><img alt="Windows x64 · 1.0.0-rc1" src="https://img.shields.io/badge/Windows_x64-1.0.0--rc1-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
   <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=rust&amp;logoColor=FF6868"></a><br>
   <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/-@javicordero__dev-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=x&amp;logoColor=FF6868"></a>
 </p>
@@ -20,9 +20,21 @@
   · <a href="#highlights">Highlights</a> · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
 
-[![Capturador in action: sessions, scrolling, combining screenshots and local history](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.mp4)
+## Download Capturador 1.0.0-rc1
 
-[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/media/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
+Pre-release for testing. Linux requires glibc 2.39 or later.
+
+| Platform | Direct download |
+| --- | --- |
+| Windows x64 | [Installer (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/Capturador-1.0.0-x64-setup.exe) |
+| Debian / Ubuntu amd64 | [Package (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/capturador_1.0.0-1_amd64.deb) |
+| Linux x86_64 | [Per-user install (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/Capturador-1.0.0-x86_64.tar.gz) |
+
+[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/SHA256SUMS) · [Release notes](https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1)
+
+[![Capturador in action: sessions, scrolling, combining screenshots and local history](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4)
+
+[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
 **Try it on Windows:** press `Ctrl+Print Screen` and select a region. Repeat for two more regions, then press `Ctrl+Shift+Print Screen` to end the session. Open an empty folder in File Explorer and press `Ctrl+V`. You should see three PNG files.
 
@@ -36,11 +48,11 @@ I started with a bare Arch Linux install and began building every app I needed. 
 
 ## Install with AI
 
-**Windows:** [download the x64 installer](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2). **Linux:** [download the .deb or tarball](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2), or paste this into an agent with terminal access. The per-user installation was tested on Arch Linux.
+To build from source on Linux, paste this into an agent with terminal access. The per-user installation was tested on Arch Linux.
 
 ```text
 Install Capturador for my Linux user from the public repository
-https://github.com/javicordero/capturador (main).
+https://github.com/javicordero/capturador (v1.0.0-rc1).
 Check the requirements in docs/linux-validacion.md, including the
 Screenshot portal on Wayland and GStreamer 1.0 development headers (docs/scroll-manual.md). Use a clean checkout and no sudo.
 From the repository root, stop if any step fails:
@@ -57,7 +69,7 @@ Tell me how to launch it or what is missing.
 
 ### Windows x64
 
-[Download v0.2.0-rc2](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2) and check the [SHA-256 checksum and installation notes](docs/release-notes-0.2.0-rc2.md) before running the unsigned installer. It installs for your user without administrator access. Open Capturador from Start. Windows 11 is the test target; Windows 10 is unverified.
+[Download v1.0.0-rc1 (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/Capturador-1.0.0-x64-setup.exe) and check the [SHA-256 checksum and installation notes](https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1) before running the unsigned installer. It installs for your user without administrator access. Open Capturador from Start. Windows 11 is the test target; Windows 10 is unverified.
 
 <details>
 <summary>Build the latest Windows version</summary>
@@ -77,16 +89,16 @@ cargo build --release --locked
 
 Linux support is in testing. See [which desktop workflows still need testing](docs/linux-validacion.md#validación-de-la-candidata).
 
-Download the [v0.2.0-rc2 Linux artifacts](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2) (built on Ubuntu 24.04, glibc 2.39 or newer):
+Download the [v1.0.0-rc1 Linux artifacts](https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1) (built on Ubuntu 24.04, glibc 2.39 or newer):
 
 ```bash
 # Per-user tarball, no root:
-tar -xzf Capturador-0.2.0-x86_64.tar.gz
-PREFIX="$HOME/.local" bash Capturador-0.2.0-x86_64/install.sh
+tar -xzf Capturador-1.0.0-x86_64.tar.gz
+PREFIX="$HOME/.local" bash Capturador-1.0.0-x86_64/install.sh
 ~/.local/bin/capturador
 
 # Or Debian/Ubuntu package:
-sudo apt install ./capturador_0.2.0-1_amd64.deb
+sudo apt install ./capturador_1.0.0-1_amd64.deb
 capturador
 ```
 
@@ -166,7 +178,7 @@ If Windows keeps `Print Screen` for Snipping Tool, Capturador can take the key o
 
 ## Privacy and documentation
 
-Signed desktop builds can check GitHub for updates and download them in the background. Use **Settings → General** to disable automatic checks or install on quit. Install [v0.2.0-rc2](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2) manually. Ordinary source builds do not check for updates.
+Signed desktop builds can check GitHub for updates and download them in the background. Use **Settings → General** to disable automatic checks or install on quit. Install [v1.0.0-rc1](https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1) manually. Ordinary source builds do not check for updates.
 
 Capturador works offline, without accounts or telemetry. History and preferences stay on your computer. Temporary clipboard PNGs are not removed automatically.
 

@@ -26,3 +26,5 @@
 
 # Binarios: nunca se transforman.
 *.png      binary
+*.mp4      binary
+*.webp     binary
