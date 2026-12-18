@@ -4,11 +4,11 @@
 
 <p align="center"><strong>Haz tres capturas. Pégalas de una vez.</strong></p>
 
-<p align="center">Capturas por lotes para Linux (en pruebas) y Windows · Proyecto #001 de <em>My PC, My Software</em></p>
+<p align="center">Capturas por lotes para Linux y Windows · Proyecto #001 de <em>My PC, My Software</em></p>
 
 <p align="center">
-  <a href="docs/linux-validacion.md"><img alt="Linux · en pruebas" src="https://img.shields.io/badge/Linux-in_testing-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
-  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1"><img alt="Windows x64 · 1.0.0-rc1" src="https://img.shields.io/badge/Windows_x64-1.0.0--rc1-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.0"><img alt="Linux · 1.0.0" src="https://img.shields.io/badge/Linux-1.0.0-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.0"><img alt="Windows x64 · 1.0.0" src="https://img.shields.io/badge/Windows_x64-1.0.0-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
   <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=rust&amp;logoColor=FF6868"></a><br>
   <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/-@javicordero__dev-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=x&amp;logoColor=FF6868"></a>
 </p>
@@ -20,17 +20,17 @@
   · <a href="#funciones-destacadas">Funciones destacadas</a> · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
-## Descargar Capturador 1.0.0-rc1
+## Descargar Capturador 1.0.0
 
-Versión de prueba. Linux requiere glibc 2.39 o posterior.
+Probado en Linux y Windows. Linux requiere glibc 2.39 o posterior.
 
 | Plataforma | Descarga directa |
 | --- | --- |
-| Windows x64 | [Instalador (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/Capturador-1.0.0-x64-setup.exe) |
-| Debian / Ubuntu amd64 | [Paquete (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/capturador_1.0.0-1_amd64.deb) |
-| Linux x86_64 | [Instalación por usuario (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/Capturador-1.0.0-x86_64.tar.gz) |
+| Windows x64 | [Instalador (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x64-setup.exe) |
+| Debian / Ubuntu amd64 | [Paquete (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.0/capturador_1.0.0-1_amd64.deb) |
+| Linux x86_64 | [Instalación por usuario (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x86_64.tar.gz) |
 
-[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/SHA256SUMS) · [Notas de la versión](https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1)
+[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.0/SHA256SUMS) · [Notas de la versión](https://github.com/javicordero/capturador/releases/tag/v1.0.0)
 
 [![Capturador en acción: sesiones, scroll, combinación e historial local](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4)
 
@@ -52,7 +52,7 @@ Para compilar desde el código fuente en Linux, copia este bloque en un agente c
 
 ```text
 Instala Capturador para mi usuario de Linux desde el repositorio público
-https://github.com/javicordero/capturador (v1.0.0-rc1).
+https://github.com/javicordero/capturador (v1.0.0).
 Comprueba los requisitos de docs/linux-validacion.md, incluido el
 portal Screenshot en Wayland y las cabeceras de GStreamer 1.0 (docs/scroll-manual.md). Usa una copia limpia y no uses sudo.
 Desde la raíz, detente si falla algún paso:
@@ -69,7 +69,7 @@ Dime cómo abrirlo o qué falta.
 
 ### Windows x64
 
-[Descarga v1.0.0-rc1 (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0-rc1/Capturador-1.0.0-x64-setup.exe) y verifica la [suma SHA-256 y las notas de instalación](https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1) antes de ejecutar el instalador sin firmar. Se instala para tu usuario sin permisos de administrador. Abre Capturador desde Inicio. Se prueba en Windows 11; Windows 10 sigue sin validar.
+[Descarga v1.0.0 (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x64-setup.exe) y verifica la [suma SHA-256 y las notas de instalación](https://github.com/javicordero/capturador/releases/tag/v1.0.0) antes de ejecutar el instalador sin firmar. Se instala para tu usuario sin permisos de administrador. Abre Capturador desde Inicio. Se prueba en Windows 11; Windows 10 sigue sin validar.
 
 <details>
 <summary>Compilar la última versión para Windows</summary>
@@ -87,9 +87,9 @@ cargo build --release --locked
 
 ### Linux
 
-Linux está en pruebas. Consulta [qué pruebas de escritorio quedan pendientes](docs/linux-validacion.md#validación-de-la-candidata).
+Las compilaciones Linux apuntan a Ubuntu 24.04 o sistemas compatibles. Consulta [validación y requisitos de Linux](docs/linux-validacion.md).
 
-Descarga los [artefactos Linux de v1.0.0-rc1](https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1) (compilados en Ubuntu 24.04, glibc 2.39 o posterior):
+Descarga los [artefactos Linux de v1.0.0](https://github.com/javicordero/capturador/releases/tag/v1.0.0) (compilados en Ubuntu 24.04, glibc 2.39 o posterior):
 
 ```bash
 # Tarball por usuario, sin root:
@@ -178,7 +178,7 @@ Si Windows retiene `Impr Pant` para Recortes, Capturador puede tomar la tecla co
 
 ## Privacidad y documentación
 
-Las compilaciones con canal firmado pueden consultar GitHub y descargar versiones en segundo plano. En **Ajustes → General** puedes desactivar las comprobaciones o instalar al salir. Instala [v1.0.0-rc1](https://github.com/javicordero/capturador/releases/tag/v1.0.0-rc1) manualmente. Las compilaciones locales normales no buscan actualizaciones.
+Las compilaciones con canal firmado pueden consultar GitHub y descargar versiones en segundo plano. En **Ajustes → General** puedes desactivar las comprobaciones o instalar al salir. Instala [v1.0.0](https://github.com/javicordero/capturador/releases/tag/v1.0.0) manualmente. Las compilaciones locales normales no buscan actualizaciones.
 
 Capturador funciona sin conexión, sin cuentas ni telemetría. El historial y las preferencias se guardan en tu equipo. Los PNG temporales del portapapeles no se eliminan automáticamente.
 

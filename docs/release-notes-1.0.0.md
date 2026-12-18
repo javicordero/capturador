@@ -1,9 +1,19 @@
 # Capturador 1.0.0
 
-Capture a region, window or screen, annotate it, then copy the result or
-save a batch of PNGs. To try a batch, press **Ctrl+Print Screen** for each
-region, finish with **Ctrl+Shift+Print Screen** and save with **Ctrl+S**
-from the panel. Global shortcuts depend on your desktop and permissions.
+Tested on Linux and Windows.
+
+| Platform | Direct download |
+| --- | --- |
+| Windows x64 | [Installer (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x64-setup.exe) |
+| Debian / Ubuntu amd64 | [Package (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.0/capturador_1.0.0-1_amd64.deb) |
+| Linux x86_64 | [Per-user install (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x86_64.tar.gz) |
+
+[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.0/SHA256SUMS)
+
+Capture a region, window or screen, then copy the result or save a batch of
+PNGs. To try a batch, press **Ctrl+Print Screen** for each region, finish
+with **Ctrl+Shift+Print Screen** and save with **Ctrl+S** from the panel.
+Global shortcuts depend on your desktop and permissions.
 
 ## Changes since 0.2.0-rc2
 

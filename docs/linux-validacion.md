@@ -1,9 +1,13 @@
 # Validación de Capturador en Linux
 
-Linux está en desarrollo activo y en pruebas. La [instalación por usuario](../README.es.md)
+Linux es una plataforma soportada de Capturador 1.0.0. La [instalación por usuario](../README.es.md)
 se probó en Arch Linux. Las [mediciones en el Pavilion](rendimiento-linux.md)
 y las pruebas históricas de WSLg tienen un alcance distinto de la validación
 interactiva de una versión.
+
+Confirmado el 18 de diciembre de 2026: Capturador 1.0.0 se probó en Linux y
+Windows. Las secciones de evidencia histórica y las plantillas de validación
+se conservan para futuras versiones.
 
 ## Validación de la candidata
 
@@ -72,9 +76,11 @@ Pruebas complementarias en el Pavilion con Arch Linux:
   Pendiente validar el canal real. Instalar la estable manualmente sobre
   esta candidata de igual versión.
 
-La matriz física sigue pendiente. Antes de etiquetar, repetir el flujo
-sin publicación con la revisión final y comprobar las dependencias del
-`.deb`. Al publicar, actualizar los enlaces, nombres y notas en ambos README.
+Confirmado el 18 de diciembre de 2026: Capturador 1.0.0 se probó en Linux y
+Windows, por lo que la validación de la candidata no bloquea el lanzamiento
+de la estable. La matriz física es una plantilla para futuras versiones; antes
+de etiquetar una revisión nueva, repetir el flujo sin publicación y comprobar
+las dependencias del `.deb`.
 
 ## 0. Validación ya hecha en WSL2 (2026-12-11)
 
@@ -664,8 +670,8 @@ xprop -root _NET_SUPPORTING_WM_CHECK _NET_ACTIVE_WINDOW 2>/dev/null || true
 
 - **Verificado en Windows:** la suite completa (971 passed, 0 failed, 3
   ignored de 974, 2026-12-11), el build, el instalador y parte de la
-  integración Win32.
-  Las comprobaciones manuales de Windows siguen pendientes en su propia guía.
+  integración Win32. La guía de comprobaciones manuales de Windows se conserva
+  para futuras versiones.
 - **Verificado en Linux real (WSL2, Arch, WSLg):** compila, la suite pasa
   (**907 passed, 0 failed, 0 ignored**), el `.deb` se genera, se instala y se
   desinstala, y el binario arranca en X11 sin pánico. El type-check cruzado ya
@@ -682,18 +688,18 @@ anota qué versión, qué escritorio y qué pasos seguiste.
 ## 8. Empaquetado e instalación
 
 Los scripts de `packaging/linux/` generan artefactos para probar en tu máquina.
-La pre-release `v0.2.0-rc2` publica el `.deb` y el tarball Linux; el `.deb`
-real también se generó, instaló y desinstaló en WSL2 (Arch), y su binario
-arrancó en X11 bajo WSLg. La estructura se valida además en Windows. Detalle de
-cada formato: [packaging/linux/README.md](../packaging/linux/README.md).
+La release `v1.0.0` publica el `.deb` y el tarball Linux; el `.deb` también
+se generó, instaló y desinstaló en WSL2 (Arch), y su binario arrancó en X11 bajo
+WSLg. La estructura se valida además en Windows. Detalle de cada formato:
+[packaging/linux/README.md](../packaging/linux/README.md).
 
 ### 8.1 Descargar el paquete Linux
 
-La release [v0.2.0-rc2](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2)
-(pre-release) incluye `capturador_0.2.0-1_amd64.deb`,
-`Capturador-0.2.0-x86_64.tar.gz` y `SHA256SUMS` para probar la instalación.
-El artefacto `capturador-linux` del CI sigue disponible como vía alternativa.
-Todo lo que se descarga aquí es material de prueba, sin firma.
+La release [v1.0.0](https://github.com/javicordero/capturador/releases/tag/v1.0.0)
+incluye `capturador_1.0.0-1_amd64.deb`, `Capturador-1.0.0-x86_64.tar.gz` y
+`SHA256SUMS`. El artefacto `capturador-linux` del CI sigue disponible como
+vía alternativa. Los instaladores no tienen firma Authenticode ni firma de
+paquete; verifica siempre los hashes.
 
 #### Vía artefactos de GitHub Actions
 
@@ -716,7 +722,7 @@ prueba con el run más reciente.
 
 #### Vía release
 
-1. Abrir <https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc2>.
+1. Abrir <https://github.com/javicordero/capturador/releases/tag/v1.0.0>.
 2. Entrar en la release y bajar a **Assets**.
 3. Descargar el archivo del formato elegido (`.deb` o `.tar.gz`) y `SHA256SUMS`.
 4. Verificar antes de instalar:
@@ -753,10 +759,10 @@ siguientes.
   distros con una glibc más antigua el binario puede no arrancar.
 - **No están firmados**: solo hay hashes `.sha256` junto a cada archivo, y un
   hash no prueba autoría.
-- **Validación parcial en Linux real**: el `.deb` de este árbol se instaló y
-  arrancó en WSL2 (WSLg). La instalación por usuario desde el tarball se probó en
-  Arch Linux. El AppImage requiere validación independiente. Si algo falla, usa la plantilla de la
-  sección 6.
+- **Validación en Linux**: Capturador 1.0.0 se probó en Linux y Windows. La
+  instalación por usuario desde el tarball se probó en Arch Linux y el `.deb`
+  se instaló y arrancó en WSL2 (WSLg). El AppImage requiere validación
+  independiente. Si algo falla, usa la plantilla de la sección 6.
 
 ### 8.2 Paquete Debian (.deb)
 
