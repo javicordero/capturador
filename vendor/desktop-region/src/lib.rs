@@ -95,8 +95,7 @@ pub fn select_pixels<S: 'static>(
                                 rune::Color::WHITE
                             },
                         ),
-                )
-                .fill(accent.alpha(0.18)),
+                ),
         )
 }
 

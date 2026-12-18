@@ -58,7 +58,6 @@ enum Direction {
 #[derive(Default)]
 struct Extension {
     live: bool,
-    tinted: bool,
     edge: Option<Instant>,
     zone: Option<Direction>,
     wheel: f32,
@@ -288,16 +287,6 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                         },
                     ),
             );
-        let outline = if s.extension.tinted {
-            outline.child(
-                el().key("live-tint")
-                    .absolute(GAP, GAP)
-                    .size(crop.width as f32 * scale, crop.height as f32 * scale)
-                    .fill(accent.alpha(0.18)),
-            )
-        } else {
-            outline
-        };
         let selector = el()
             .key("preview")
             .size(fw * scale, fh * scale)
@@ -968,12 +957,9 @@ fn overlay_session(
         drop(first);
         // Esperar a que el compositor devuelva el teclado antes de enviar flechas.
         close_overlay(&keyboard);
-        let excluded = focus::activate(crop, monitor)?;
-        if excluded {
-            overlay.update(|s, _| s.extension.tinted = true);
-        }
+        let _excluded = focus::activate(crop, monitor)?;
         #[cfg(debug_assertions)]
-        eprintln!("scroll: selector excluido={excluded}");
+        eprintln!("scroll: selector excluido={_excluded}");
         if !extend(frames, &mut stitch, &rx, |dir| {
             remote.scroll(dir == Direction::Up)
         })? {
@@ -1131,7 +1117,7 @@ mod tests {
     }
 
     #[test]
-    fn top_edge_tint_and_wheel_reversal() {
+    fn top_edge_outline_and_wheel_reversal() {
         let (send, rx) = mpsc::channel();
         let state = OverlayState {
             windows: Vec::new(),
@@ -1159,12 +1145,10 @@ mod tests {
             rx.try_recv(),
             Ok(Command::Edge(Some(Direction::Up)))
         ));
-        assert!(rt.find("live-tint").is_none());
-        rt.update(|s, _| s.extension.tinted = true);
-        rt.frame(0.01);
-        for key in ["live-outline", "live-inner", "live-tint"] {
+        for key in ["live-outline", "live-inner"] {
             assert!(rt.find(key).is_some());
         }
+        assert!(rt.find("live-tint").is_none());
         let mut wheel = |dy: f32| {
             rt.wheel_event(
                 rune::WheelEvent::new(0., dy)
@@ -1185,7 +1169,11 @@ mod tests {
         rt.pointer_move(250., 65.);
         rt.frame(0.01);
         assert!(matches!(rx.try_recv(),Ok(Command::Resize(c)) if c.top==65 && c.height==105));
-        assert_eq!(rt.presented("live-tint").unwrap().0, [30., 65., 220., 105.]);
+        assert_eq!(
+            rt.presented("live-outline").unwrap().0,
+            [26., 61., 228., 113.]
+        );
+        assert!(rt.find("live-tint").is_none());
         assert!(matches!(rx.try_recv(), Ok(Command::Edge(None))));
         rt.pointer_up(250., 65.);
         rt.frame(0.01);
@@ -1231,16 +1219,12 @@ mod tests {
             rx.try_recv().is_err(),
             "ceder el teclado no debe cancelar el arrastre"
         );
-        rt.update(|s, _| s.extension.tinted = true);
         rt.pointer_move(260., 120.);
         rt.frame(0.01);
         assert!(matches!(rx.try_recv(), Ok(Command::Resize(c)) if c.top==30 && c.height==90));
         assert!(matches!(rx.try_recv(), Ok(Command::Edge(None))));
-        for (key, inset) in [
-            ("live-outline", GAP),
-            ("live-inner", GAP - 2.),
-            ("live-tint", 0.),
-        ] {
+        assert!(rt.find("live-tint").is_none());
+        for (key, inset) in [("live-outline", GAP), ("live-inner", GAP - 2.)] {
             assert_eq!(
                 rt.presented(key).unwrap().0,
                 [
