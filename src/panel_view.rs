@@ -459,16 +459,6 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
                     false,
                     |s, _| s.capture_mode(CaptureMode::Desktop),
                 ));
-            #[cfg(windows)]
-            let modes = modes.child(chip(
-                &palette,
-                &metrics,
-                &icons::CHEVRON_DOWN,
-                i18n::tr(lang, "mode.scroll"),
-                i18n::tr(lang, "panel.mode.scroll_help"),
-                false,
-                |s, _| s.capture_mode(CaptureMode::Scroll),
-            ));
             card = card.child(modes);
         }
         Some(crate::ui::PanelSecondary::Combine) => {

@@ -692,12 +692,6 @@ pub const LABELS: &[Label] = &[
         es: "Región",
         en: "Region",
     },
-    #[cfg(windows)]
-    Label {
-        key: "mode.scroll",
-        es: "Scroll",
-        en: "Scroll",
-    },
     Label {
         key: "mode.window",
         es: "Ventana",
@@ -783,23 +777,10 @@ pub const LABELS: &[Label] = &[
         es: "Principal: captura el monitor principal.",
         en: "Primary: captures the main monitor.",
     },
-    #[cfg(target_os = "linux")]
     Label {
         key: "panel.mode.region_help",
-        es: "Región: selecciona un área. Baja en la ventana original para alargar la captura.",
-        en: "Region: select an area. Scroll down in the original window to extend it.",
-    },
-    #[cfg(not(target_os = "linux"))]
-    Label {
-        key: "panel.mode.region_help",
-        es: "Región: recuadro libre sobre el escritorio.",
-        en: "Region: free selection over the desktop.",
-    },
-    #[cfg(windows)]
-    Label {
-        key: "panel.mode.scroll_help",
-        es: "Mantén pulsado el botón izquierdo sobre la ventana, baja con la rueda o lleva el puntero al borde inferior y suelta para capturar. Esc cancela.",
-        en: "Hold the left mouse button over the window, scroll down or move to the bottom edge, then release to capture. Esc cancels.",
+        es: "Región: selecciona un área. Gira la rueda o lleva el puntero al borde para alargar la captura.",
+        en: "Region: select an area. Scroll or move to the edge to extend the capture.",
     },
     Label {
         key: "panel.mode.window_help",
