@@ -135,7 +135,7 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 | Desde el inicio del proceso hasta el primer fotograma de Rune (5 arranques) | **27 ms** |
 | Memoria residente tras 90 segundos en reposo (3 pasadas) | **102,5 MiB** |
 
-[Compilación release de Windows con las herramientas de Rune](docs/swarm/reports/PERF-AFTER-3.md). El diagnóstico solo se activó para el arranque. Otras pruebas de Windows miden la [unión con desplazamiento](docs/rendimiento-scroll.md) y la [selección en la galería](docs/rendimiento-historial-galeria.md).
+[Compilación release de Windows con las herramientas de Rune](docs/swarm/reports/PERF-AFTER-3.md). El diagnóstico solo se activó para el arranque. Otras pruebas de Windows miden la [unión con desplazamiento](docs/rendimiento-scroll.md) y la [selección en la galería](docs/rendimiento-historial-galeria.md). Las mediciones ampliadas del motor headless en Windows están en [docs/rendimiento-windows.md](docs/rendimiento-windows.md).
 
 ## Atajos
 

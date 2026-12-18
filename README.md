@@ -135,7 +135,7 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 | Process start to first Rune frame (5 launches) | **27 ms** |
 | Resident memory after 90 seconds idle (3 runs) | **102.5 MiB** |
 
-[Windows release build with Rune tooling](docs/swarm/reports/PERF-AFTER-3.md). Diagnostics were enabled only for startup. Separate Windows tests cover [scroll stitching](docs/rendimiento-scroll.md) and [gallery selection](docs/rendimiento-historial-galeria.md).
+[Windows release build with Rune tooling](docs/swarm/reports/PERF-AFTER-3.md). Diagnostics were enabled only for startup. Separate Windows tests cover [scroll stitching](docs/rendimiento-scroll.md) and [gallery selection](docs/rendimiento-historial-galeria.md). Expanded Windows headless measurements are in [docs/rendimiento-windows.md](docs/rendimiento-windows.md).
 
 ## Shortcuts
 

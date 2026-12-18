@@ -1,6 +1,6 @@
 # PERF-AFTER-3 · A/B de rendimiento de la ronda 3: headless, arranque, idle y memoria
 
-Catálogo común: [capturador-windows](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows.json) (primer fotograma, §4.3) y
+Catálogo común: [capturador-windows-startup](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-startup.json) (primer fotograma, §4.3) y
 [capturador-windows-idle](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-idle.json) (memoria en reposo, §5.2).
 
 - **Fecha:** 2026-12-12

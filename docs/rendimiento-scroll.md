@@ -1,6 +1,13 @@
 # Captura con desplazamiento: alcance y mediciones
 
-Catálogo común (unión de cinco imágenes): [capturador-windows](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows.json).
+Catálogo común actual (unión de cinco imágenes):
+[capturador-windows-scroll](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-scroll.json);
+el valor histórico de 2026-12-12 quedó en Git dentro de `capturador-windows.json`.
+
+Medición actual en Windows (sonda `scroll_4k`, 2026-12-18):
+[rendimiento-windows.md](rendimiento-windows.md#compositor-y-scroll-ms) y
+[capturador-windows-scroll.json](https://github.com/javicordero/rune-desktop-guidelines/blob/main/rendimiento/capturador/capturador-windows-scroll.json).
+La tabla local de Windows de más abajo conserva la referencia histórica.
 
 ## Linux, medición actual (2026-12-18)
 
