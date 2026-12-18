@@ -55,7 +55,7 @@ use rune::Icon;
 
 /// Number of icons in [`CATALOG`]; keep in sync when adding one.
 #[cfg(test)]
-pub const COUNT: usize = 31;
+pub const COUNT: usize = 32;
 
 // --- Capture sources -------------------------------------------------------------------
 
@@ -115,6 +115,13 @@ pub static COPY_PATH: Icon = Icon {
     name: "cap-copy-path",
     view: 24.0,
     body: r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5.5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1.5"/><path d="m12 12.5 3 3-3 3"/></g>"#,
+};
+
+/// An arrow leaving a square: open the capture in its default application.
+pub static OPEN: Icon = Icon {
+    name: "cap-open",
+    view: 24.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></g>"#,
 };
 
 /// A floppy disk: save the document.
@@ -292,6 +299,7 @@ pub static CATALOG: [&Icon; COUNT] = [
     &GRID,
     &COPY,
     &COPY_PATH,
+    &OPEN,
     &SAVE,
     &HISTORY,
     &EDIT,

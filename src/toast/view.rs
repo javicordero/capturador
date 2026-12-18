@@ -131,7 +131,12 @@ fn toolbar(s: &ToastStack, p: &crate::panel_theme::Palette, target: Option<u64>)
             },
         ),
         (Command::Pin, &icons::PIN, "gallery.toolbar.pin"),
-        (Command::Open, &icons::WINDOW, "toast.open"),
+        (
+            Command::ShowInFolder,
+            &icons::WINDOW,
+            "toast.show_in_folder",
+        ),
+        (Command::Open, &icons::OPEN, "toast.open"),
         (Command::Remove, &icons::TRASH, "toast.remove"),
     ] {
         let confirmation = s.confirmation_key(command, target);
@@ -589,6 +594,7 @@ mod tests {
                         "Copy",
                         "Save",
                         "CopyPaths",
+                        "ShowInFolder",
                         "Open",
                         "Pin",
                         "Remove",
@@ -628,6 +634,7 @@ mod tests {
                         "Copy",
                         "Save",
                         "CopyPaths",
+                        "ShowInFolder",
                         "Open",
                         "Pin",
                         "Remove",

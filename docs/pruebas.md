@@ -20,9 +20,9 @@ una carpeta vacía: deben llegar la primera y la tercera. Arrastra la segunda:
 solo llega ella. Repite el clic derecho para desmarcar o usa la casilla
 directamente.
 
-Prueba guardar (archivo o carpeta), copiar, copiar rutas, fijar, abrir y
-quitar del lote. Al quitar el grupo debe quedar la segunda captura y deben
-conservarse las copias guardadas. Comprueba también capturas verticales
+Prueba guardar (archivo o carpeta), copiar, copiar rutas, fijar, mostrar en
+carpeta, abrir y quitar del lote. Al quitar el grupo debe quedar la segunda
+captura y deben conservarse las copias guardadas. Comprueba también capturas verticales
 y la posición de la pila con `tests/toast_linux.py`.
 
 ## Evidencia en este entorno

@@ -6,9 +6,9 @@
 //!   del overlay (`OverlayPlacement::Rect`) mediante `PinWindow::move_to`, sin depender
 //!   del gestor de ventanas. Los botones de la barra conservan su pulsación y no arrastran.
 //! * La barra superior reutiliza los iconos, la paleta y los textos de la interfaz de
-//!   captura: guardar, copiar, copiar ruta, fijar (activo), abrir, quitar del lote y
-//!   «Desfijar». Las acciones del hub se delegan con `OnPinAction`.
-//! * La barra de acciones queda siempre en una sola fila con las 7 acciones y su aspecto
+//!   captura: guardar, copiar, copiar ruta, fijar (activo), mostrar en carpeta, abrir,
+//!   quitar del lote y «Desfijar». Las acciones del hub se delegan con `OnPinAction`.
+//! * La barra de acciones queda siempre en una sola fila con las 8 acciones y su aspecto
 //!   normal de tarjeta de captura. La tarjeta mantiene un ancho mínimo (`MIN_CARD_WIDTH_PT`)
 //!   suficiente para esa barra: si la captura es más estrecha, el fondo de la tarjeta se ve
 //!   como bandas laterales alrededor de la imagen. No hay fila de opacidad/zoom.
@@ -623,7 +623,7 @@ impl Drop for PinContent {
 pub const MAX_CARD_WIDTH_PT: f32 = 440.0;
 
 /// Ancho mínimo de la tarjeta para que la barra de acciones quepa en una sola
-/// fila con asa, título, las 7 acciones y el separador. Una captura más
+/// fila con asa, título, las 8 acciones y el separador. Una captura más
 /// estrecha ocupa el centro y deja bandas de fondo a los lados.
 pub const MIN_CARD_WIDTH_PT: f32 = 360.0;
 
@@ -631,8 +631,9 @@ pub const MIN_CARD_WIDTH_PT: f32 = 360.0;
 pub const MAX_IMAGE_HEIGHT_PT: f32 = 280.0;
 
 /// Número de botones de la barra de acciones de la ventana fijada:
-/// guardar, copiar, copiar ruta, fijar, abrir, quitar del lote y desfijar.
-pub const PIN_TOOLBAR_ACTIONS: usize = 7;
+/// guardar, copiar, copiar ruta, fijar, mostrar en carpeta, abrir, quitar del
+/// lote y desfijar.
+pub const PIN_TOOLBAR_ACTIONS: usize = 8;
 
 /// Distribución de la barra de acciones: siempre una sola fila con el aspecto
 /// normal de la tarjeta de captura. El ancho mínimo de la tarjeta garantiza
@@ -953,6 +954,7 @@ pub enum PinCommand {
     Save,
     Copy,
     CopyPath,
+    ShowInFolder,
     Open,
     Remove,
     Unpin,
@@ -1218,8 +1220,18 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
         ),
         toolbar_action(
             &palette,
-            "pin-open",
+            "pin-show-in-folder",
             &icons::WINDOW,
+            i18n::tr(lang, "toast.show_in_folder"),
+            false,
+            false,
+            true,
+            PinCommand::ShowInFolder,
+        ),
+        toolbar_action(
+            &palette,
+            "pin-open",
+            &icons::OPEN,
             i18n::tr(lang, "toast.open"),
             false,
             false,
@@ -1925,6 +1937,7 @@ mod tests {
             "pin-copy",
             "pin-copy-path",
             "pin-pin",
+            "pin-show-in-folder",
             "pin-open",
             "pin-remove",
             "unpin",
@@ -1947,6 +1960,7 @@ mod tests {
             "pin-open",
             "pin-remove",
             "unpin",
+            "pin-show-in-folder",
         ] {
             runtime.click(key);
             runtime.frame(0.0);
@@ -1960,6 +1974,7 @@ mod tests {
                 PinCommand::Open,
                 PinCommand::Remove,
                 PinCommand::Unpin,
+                PinCommand::ShowInFolder,
             ]
         );
     }
@@ -2129,7 +2144,7 @@ mod tests {
             assert!(
                 layout.width
                     >= PIN_TOOLBAR_ACTIONS as f32 * crate::capture_toolbar::BUTTON_SIZE,
-                "los 7 botones caben en una fila"
+                "los 8 botones caben en una fila"
             );
             assert_eq!(layout.toolbar.rows, 1);
             assert_eq!(layout.toolbar.columns, PIN_TOOLBAR_ACTIONS);
@@ -2182,6 +2197,7 @@ mod tests {
                 "pin-copy",
                 "pin-copy-path",
                 "pin-pin",
+                "pin-show-in-folder",
                 "pin-open",
                 "pin-remove",
                 "unpin",
@@ -2236,6 +2252,7 @@ mod tests {
                 "pin-copy",
                 "pin-copy-path",
                 "pin-pin",
+                "pin-show-in-folder",
                 "pin-open",
                 "pin-remove",
                 "unpin",

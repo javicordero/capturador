@@ -240,6 +240,20 @@ impl State {
                 }
                 return;
             }
+            Command::ShowInFolder => {
+                for id in ids {
+                    if let Some(path) = self.resolve_open_path(id) {
+                        self.show_capture_in_folder(&path, toast::show_in_folder);
+                    } else {
+                        self.message = crate::i18n::tr(
+                            self.preferences.language,
+                            "message.show_in_folder_missing",
+                        )
+                        .into();
+                    }
+                }
+                return;
+            }
             Command::Open => {
                 for id in ids {
                     if let Some(path) = self.resolve_open_path(id) {
@@ -255,8 +269,9 @@ impl State {
         };
         self.apply_gallery_action(shared, tx);
     }
-    /// PNG que abriría `Open(id)`: el del lote si sigue en disco o, si ya no
-    /// está, el que el aviso materializó desde su miniatura en `%TEMP%`.
+    /// PNG que abrirían `Open(id)` o `ShowInFolder(id)`: el del lote si sigue
+    /// en disco o, si ya no está, el que el aviso materializó desde su miniatura
+    /// en `%TEMP%`.
     pub(super) fn resolve_open_path(&self, id: u64) -> Option<PathBuf> {
         self.capture_path(id)
             .filter(|path| path.is_file())
@@ -277,6 +292,28 @@ impl State {
             toast::OpenError::Failed(detail) => {
                 crate::i18n::trf(language, "message.open_failed", &[("error", &detail)])
             }
+        };
+    }
+    /// Muestra `path` en su carpeta con `reveal` y deja el fallo como mensaje
+    /// breve del panel.
+    pub(super) fn show_capture_in_folder(
+        &mut self,
+        path: &std::path::Path,
+        reveal: impl FnOnce(&std::path::Path) -> Result<(), String>,
+    ) {
+        let Err(error) = toast::show_in_folder_with(path, reveal) else {
+            return;
+        };
+        let language = self.preferences.language;
+        self.message = match error {
+            toast::OpenError::Missing => {
+                crate::i18n::tr(language, "message.show_in_folder_missing").into()
+            }
+            toast::OpenError::Failed(detail) => crate::i18n::trf(
+                language,
+                "message.show_in_folder_failed",
+                &[("error", &detail)],
+            ),
         };
     }
 }

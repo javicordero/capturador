@@ -109,6 +109,7 @@ macro_rules! assert_contract {
         let _: fn(bool) -> bool = $backend::system_theme_dark;
         let _: fn() -> Result<(), String> = $backend::open_keyboard_settings_without_window;
         let _: fn(&Path) -> Result<(), String> = $backend::open_in_default_app;
+        let _: fn(&Path) -> Result<(), String> = $backend::show_in_folder;
         let _: fn(&'static [u8]) = $backend::play_sound;
         let _: fn(u16) -> Option<char> = $backend::active_layout_char;
         let _: fn(CivilTime) -> Result<CivilTime, String> = $backend::local_time;

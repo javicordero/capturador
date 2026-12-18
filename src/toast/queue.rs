@@ -257,7 +257,7 @@ impl ToastStack {
         }
         for &id in &ids {
             self.restart_timer(id);
-            if command == Command::Open {
+            if matches!(command, Command::Open | Command::ShowInFolder) {
                 self.prepare_open(id);
             }
         }

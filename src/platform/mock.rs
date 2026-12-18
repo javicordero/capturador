@@ -222,6 +222,11 @@ pub fn open_in_default_app(_path: &std::path::Path) -> Result<(), String> {
     Err("abrir archivos solo está soportado en Windows".into())
 }
 
+/// Mostrar en la carpeta no tiene implementación en el backend de reserva.
+pub fn show_in_folder(_path: &std::path::Path) -> Result<(), String> {
+    Err("mostrar en carpeta solo está soportado en Linux y Windows".into())
+}
+
 /// Fuera de Windows no hay cursor de sistema que consultar.
 pub fn cursor_position() -> Option<(i32, i32)> {
     None

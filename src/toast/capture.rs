@@ -81,9 +81,28 @@ pub fn open_capture_with(
     open(path).map_err(OpenError::Failed)
 }
 
+/// Muestra `path` en su carpeta con `reveal` solo si el archivo existe.
+///
+/// Misma costura que [`open_capture_with`] para probar la decisión sin abrir
+/// un gestor de archivos real; en producción es [`show_in_folder`].
+pub fn show_in_folder_with(
+    path: &Path,
+    reveal: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), OpenError> {
+    if !path.is_file() {
+        return Err(OpenError::Missing);
+    }
+    reveal(path).map_err(OpenError::Failed)
+}
+
 /// Abre `path` con el visor por defecto del sistema.
 pub fn open_in_default_app(path: &Path) -> Result<(), String> {
     crate::platform::open_in_default_app(path)
+}
+
+/// Muestra `path` seleccionado en el gestor de archivos del sistema.
+pub fn show_in_folder(path: &Path) -> Result<(), String> {
+    crate::platform::show_in_folder(path)
 }
 
 #[cfg(test)]
@@ -246,6 +265,37 @@ mod tests {
         assert_eq!(
             open_capture_with(&path, |_| Err("sin visor".into())),
             Err(OpenError::Failed("sin visor".into()))
+        );
+    }
+
+    #[test]
+    fn show_in_folder_with_checks_the_file_before_calling_the_revealer() {
+        let path = png(8);
+        let shown = std::cell::RefCell::new(Vec::new());
+        show_in_folder_with(&path, |p| {
+            shown.borrow_mut().push(p.to_path_buf());
+            Ok(())
+        })
+        .expect("muestra el archivo existente");
+        assert_eq!(shown.borrow().as_slice(), std::slice::from_ref(&path));
+
+        let missing = std::env::temp_dir()
+            .join("opencode")
+            .join("toast-mostrar-sin-archivo.png");
+        let _ = std::fs::remove_file(&missing);
+        let called = std::cell::Cell::new(false);
+        assert_eq!(
+            show_in_folder_with(&missing, |_| {
+                called.set(true);
+                Ok(())
+            }),
+            Err(OpenError::Missing)
+        );
+        assert!(!called.get(), "sin archivo no se abre la carpeta");
+
+        assert_eq!(
+            show_in_folder_with(&path, |_| Err("sin gestor de archivos".into())),
+            Err(OpenError::Failed("sin gestor de archivos".into()))
         );
     }
 }

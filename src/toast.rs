@@ -107,7 +107,9 @@ mod thumbs;
 mod view;
 mod window;
 
-pub use capture::{materialized_path, open_capture_with, open_in_default_app};
+pub use capture::{
+    materialized_path, open_capture_with, open_in_default_app, show_in_folder, show_in_folder_with,
+};
 pub use clock::poll;
 pub use layout::anchor_position;
 pub use model::{Action, Command, OnToastAction, OpenError};
@@ -148,7 +150,7 @@ pub const MAX_CARD_HEIGHT_PT: f32 = THUMB_MAX_HEIGHT_PT + CARD_PADDING_PT * 2.0;
 /// barra común de selección sí ocupa su propia fila encima de la pila.
 const BAR_HEIGHT: f32 = 30.0;
 const BUTTON_SIZE: f32 = 28.0;
-const BAR_MIN_WIDTH: f32 = BUTTON_SIZE * 7.0 + 8.0;
+const BAR_MIN_WIDTH: f32 = BUTTON_SIZE * 8.0 + 8.0;
 /// Tamaño mínimo de ventana: la tarjeta más pequeña que el presupuesto admite.
 pub const MIN_WINDOW_SIZE_PT: (f32, f32) = (
     THUMB_MIN_PT + CARD_PADDING_PT * 2.0,

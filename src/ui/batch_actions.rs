@@ -115,7 +115,7 @@ impl State {
     }
     /// Acción emitida por la barra de una ventana fijada. Reutiliza los mismos
     /// flujos que la barra de captura del aviso: guardar, copiar, copiar ruta,
-    /// abrir y quitar del lote.
+    /// mostrar en carpeta, abrir y quitar del lote.
     pub(super) fn apply_pin_action(
         &mut self,
         path: PathBuf,
@@ -140,6 +140,9 @@ impl State {
                 self.publish_paths(vec![path.clone()], path, sequence);
             }
             PinCommand::CopyPath => self.copy_paths(vec![path]),
+            PinCommand::ShowInFolder => {
+                self.show_capture_in_folder(&path, toast::show_in_folder);
+            }
             PinCommand::Open => {
                 self.open_capture(&path, toast::open_in_default_app);
             }

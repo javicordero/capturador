@@ -50,7 +50,7 @@
 //! # Integración desde el hub
 //!
 //! `ui/run.rs` crea [`PinHost`] con el `AppHandle` del panel. Las acciones de la barra
-//! de la fijada (`Save`, `Copy`, `CopyPath`, `Open`, `Remove`) se reenvían como
+//! de la fijada (`Save`, `Copy`, `CopyPath`, `ShowInFolder`, `Open`, `Remove`) se reenvían como
 //! [`PinEvent::Action`] y el hub las resuelve con los mismos flujos que la barra de
 //! captura (`State::apply_pin_action`). «Desfijar» cierra el overlay y emite `Closed`.
 

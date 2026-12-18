@@ -39,6 +39,35 @@ fn open_ease_of_access_keyboard(owner: HWND) -> Result<(), String> {
     }
 }
 
+/// Muestra `path` seleccionado en el Explorador de archivos.
+pub fn show_in_folder(path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+
+    let mut params: Vec<u16> = "/select,\"".encode_utf16().collect();
+    params.extend(path.as_os_str().encode_wide());
+    params.extend("\"".encode_utf16());
+    params.push(0);
+    // SAFETY: `params` termina en NUL y vive hasta el final de la llamada; el
+    // verbo y el ejecutable son estáticos y la ventana propietaria es nula.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            windows_sys::w!("open"),
+            windows_sys::w!("explorer.exe"),
+            params.as_ptr(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    } as isize;
+    if result > 32 {
+        Ok(())
+    } else {
+        Err(format!(
+            "Windows no pudo abrir la carpeta de la captura (código {result})"
+        ))
+    }
+}
+
 /// Abre `path` con la aplicación asociada del shell.
 pub fn open_in_default_app(path: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;

@@ -18,6 +18,7 @@ pub enum Command {
     Copy,
     CopyPaths,
     Pin,
+    ShowInFolder,
     Open,
     Remove,
 }

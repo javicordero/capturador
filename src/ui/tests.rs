@@ -1094,6 +1094,36 @@ fn toast_open_reports_failures_without_launching_a_viewer() {
     assert!(state.message.contains("visor caído"), "{}", state.message);
 }
 
+/// Mostrar en carpeta falla con el mismo patrón: avisa si falta el archivo y
+/// deja el mensaje concreto del gestor de archivos cuando responde con error.
+#[test]
+fn toast_show_in_folder_reports_failures_without_opening_a_file_manager() {
+    let mut state = State::default();
+    let called = std::cell::Cell::new(false);
+    state.show_capture_in_folder(std::path::Path::new("no-existe.png"), |_| {
+        called.set(true);
+        Ok(())
+    });
+    assert!(!called.get(), "sin archivo no se abre la carpeta");
+    assert_eq!(
+        state.message,
+        crate::i18n::tr(
+            crate::preferences::Language::Es,
+            "message.show_in_folder_missing"
+        )
+    );
+
+    let directory = scratch("toast-show-in-folder-fail");
+    let path = directory.join("captura.png");
+    std::fs::write(&path, b"png").unwrap();
+    state.show_capture_in_folder(&path, |_| Err("sin gestor de archivos".into()));
+    assert!(
+        state.message.contains("sin gestor de archivos"),
+        "{}",
+        state.message
+    );
+}
+
 /// Prueba estructural: terminar una captura ya **no** abre la galería; el
 /// aviso la sustituye. El módulo del aviso no abre diálogos ni toca el
 /// portapapeles: solo emite `Action`, y `ui.rs` las cablea a los helpers

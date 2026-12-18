@@ -653,6 +653,16 @@ pub const LABELS: &[Label] = &[
         en: "Session started",
     },
     Label {
+        key: "message.show_in_folder_failed",
+        es: "No se pudo mostrar la captura en su carpeta: {error}",
+        en: "Could not show the capture in its folder: {error}",
+    },
+    Label {
+        key: "message.show_in_folder_missing",
+        es: "No se pudo mostrar la captura en su carpeta: el archivo ya no existe.",
+        en: "Could not show the capture in its folder: the file no longer exists.",
+    },
+    Label {
         key: "mode.desktop",
         es: "Escritorio",
         en: "Desktop",
@@ -1031,6 +1041,11 @@ pub const LABELS: &[Label] = &[
         es: "Sesión iniciada",
         en: "Session started",
     },
+    Label {
+        key: "toast.show_in_folder",
+        es: "Mostrar en carpeta",
+        en: "Show in folder",
+    },
 ];
 
 /// Entrada del catálogo para `key`, si existe. Pura; no asigna.
@@ -1341,6 +1356,23 @@ mod tests {
                 &[("error", "denegado")]
             ),
             "Could not open the capture: denegado"
+        );
+        assert_eq!(
+            tr(Language::Es, "toast.show_in_folder"),
+            "Mostrar en carpeta"
+        );
+        assert_eq!(tr(Language::En, "toast.show_in_folder"), "Show in folder");
+        assert_eq!(
+            tr(Language::Es, "message.show_in_folder_missing"),
+            "No se pudo mostrar la captura en su carpeta: el archivo ya no existe."
+        );
+        assert_eq!(
+            trf(
+                Language::En,
+                "message.show_in_folder_failed",
+                &[("error", "denegado")]
+            ),
+            "Could not show the capture in its folder: denegado"
         );
     }
 
