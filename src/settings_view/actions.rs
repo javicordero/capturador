@@ -28,6 +28,7 @@ pub enum ActionClass {
     ResetDefaults,
     /// Actualizar el historial.
     RefreshHistory,
+    OpenHistoryFolder,
     /// Retención.
     SetHistoryRetention,
     /// Vista previa de borrado.
@@ -54,7 +55,7 @@ pub enum ActionClass {
 
 impl ActionClass {
     /// Todas las clases, una por variante existente de [`SettingsAction`].
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::SetTheme,
         Self::SetLanguage,
         Self::SetStartup,
@@ -63,6 +64,7 @@ impl ActionClass {
         Self::SetHotkey,
         Self::ResetDefaults,
         Self::RefreshHistory,
+        Self::OpenHistoryFolder,
         Self::SetHistoryRetention,
         Self::PreviewHistoryDelete,
         Self::ConfirmHistoryCleanup,
@@ -87,6 +89,7 @@ impl ActionClass {
             Self::SetHotkey => "SetHotkey",
             Self::ResetDefaults => "ResetDefaults",
             Self::RefreshHistory => "RefreshHistory",
+            Self::OpenHistoryFolder => "OpenHistoryFolder",
             Self::SetHistoryRetention => "SetHistoryRetention",
             Self::PreviewHistoryDelete => "PreviewHistoryDelete",
             Self::ConfirmHistoryCleanup => "ConfirmHistoryCleanup",
@@ -113,6 +116,7 @@ pub fn action_class(action: &SettingsAction) -> ActionClass {
         SettingsAction::SetHotkey { .. } => ActionClass::SetHotkey,
         SettingsAction::ResetDefaults => ActionClass::ResetDefaults,
         SettingsAction::RefreshHistory => ActionClass::RefreshHistory,
+        SettingsAction::OpenHistoryFolder => ActionClass::OpenHistoryFolder,
         SettingsAction::SetHistoryRetention(_) => ActionClass::SetHistoryRetention,
         SettingsAction::PreviewHistoryDelete(_) => ActionClass::PreviewHistoryDelete,
         SettingsAction::ConfirmHistoryCleanup => ActionClass::ConfirmHistoryCleanup,

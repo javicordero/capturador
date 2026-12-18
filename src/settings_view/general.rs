@@ -18,7 +18,7 @@ pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             state,
             "idioma",
             "settings.general.language",
-            IconRef::Info,
+            IconRef::Globe,
             "Idioma",
         )
         .choice(language_items, language_current),
@@ -56,7 +56,7 @@ pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             state,
             "sonido",
             "settings.general.capture_sound",
-            IconRef::Camera,
+            IconRef::Sound,
             "Sonido al capturar",
         )
         .toggle(
@@ -64,20 +64,34 @@ pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             SettingsAction::SetCaptureSound(true),
             SettingsAction::SetCaptureSound(false),
         ),
-        base_row(
-            state,
-            "restablecer",
-            "settings.general.reset",
-            IconRef::Spinner,
-            "Restablecer valores",
-        )
-        .button(
-            button_label(state, "Restablecer", "Reset"),
-            SettingsAction::ResetDefaults,
-            true,
-            true,
-        ),
     ];
-
-    vec![card("app", state, "Aplicación", "Application", app)]
+    let reset = base_row(
+        state,
+        "restablecer",
+        "settings.general.reset",
+        IconRef::Spinner,
+        "Restablecer valores",
+    )
+    .button(
+        button_label(state, "Restablecer", "Reset"),
+        SettingsAction::ResetDefaults,
+        true,
+        true,
+    );
+    let mut defaults = card(
+        "defaults",
+        state,
+        "Restablecer ajustes",
+        "Reset settings",
+        vec![reset],
+    );
+    defaults.note = Some(button_label(
+        state,
+        "Se conservan las capturas y el historial.",
+        "Your captures and history are kept.",
+    ));
+    vec![
+        card("app", state, "Aplicación", "Application", app),
+        defaults,
+    ]
 }

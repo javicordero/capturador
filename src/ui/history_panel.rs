@@ -132,17 +132,19 @@ impl State {
         }
         match result {
             Ok(entries) => {
+                let bytes: u64 = entries.iter().map(|entry| entry.bytes).sum();
+                let size = history_size(bytes);
                 self.history_notice = if narrowed {
                     crate::i18n::trf(
                         self.preferences.language,
                         "message.history_matches",
-                        &[("count", &entries.len().to_string())],
+                        &[("count", &entries.len().to_string()), ("size", &size)],
                     )
                 } else {
                     crate::i18n::trf(
                         self.preferences.language,
                         "message.history_total",
-                        &[("count", &entries.len().to_string())],
+                        &[("count", &entries.len().to_string()), ("size", &size)],
                     )
                 };
                 self.history_selected
@@ -177,13 +179,13 @@ impl State {
         }
         match result {
             Ok((preview, count, bytes, protected)) => {
-                self.history_preview = Some(preview);
+                self.history_preview = (!preview.is_empty()).then_some(preview);
                 self.history_notice = crate::i18n::trf(
                     self.preferences.language,
                     "message.history_preview",
                     &[
                         ("count", &count.to_string()),
-                        ("bytes", &bytes.to_string()),
+                        ("bytes", &history_size(bytes)),
                         ("protected", &protected.to_string()),
                     ],
                 );
@@ -517,7 +519,17 @@ impl State {
     }
 }
 
-fn history_root() -> Result<PathBuf, String> {
+fn history_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MiB", bytes as f64 / 1_048_576.0)
+    }
+}
+
+pub(super) fn history_root() -> Result<PathBuf, String> {
     preferences::app_data_root()
         .map(|root| root.join("History"))
         .map_err(|error| format!("No se encontró la carpeta del historial: {error}"))
@@ -564,6 +576,17 @@ mod tests {
     }
 
     #[test]
+    fn history_summary_counts_only_listed_png_bytes() {
+        let mut state = State::default();
+        let ticket = state.history_list_ticket();
+        let mut first = entry(1);
+        first.bytes = 1024 * 1024 - 10;
+        assert!(state.apply_history_list(&ticket, false, Ok(vec![first, entry(2)])));
+        assert!(state.history_notice.contains("2 · 1.0 MiB"));
+        assert_eq!(history_size(1536), "1.5 KiB");
+    }
+
+    #[test]
     fn list_result_applies_only_while_its_ticket_is_current() {
         let mut state = State::default();
         state.history_entries = vec![entry(1)];
@@ -584,6 +607,7 @@ mod tests {
         assert_eq!(state.history_entries, vec![entry(2)]);
         assert!(state.history_selected.is_empty());
         assert!(state.history_notice.contains('1'));
+        assert!(state.history_notice.contains("10 B"));
     }
 
     #[test]

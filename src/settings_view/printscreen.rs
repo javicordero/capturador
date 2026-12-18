@@ -581,45 +581,32 @@ mod tests {
     }
 
     #[test]
-    fn the_use_printscreen_toggle_is_derived_from_the_capture_chord() {
+    fn capture_and_fallback_are_independent_and_warning_is_platform_specific() {
         let mut settings = Settings::default();
         // Sin carácter AltGr: la prueba no depende del teclado real.
         settings.set_layout_probe(Arc::new(|_| None));
         let model = SettingsView::model(&settings, &SettingsViewState::new(Section::Capturas));
-        let row = find(&model, "capture-printscreen");
-        assert!(matches!(row.control, Control::Toggle(true)));
-        match &row.action {
-            RowAction::Toggle {
-                on_action,
-                off_action,
-                ..
-            } => {
-                assert_eq!(
-                    on_action,
-                    &SettingsAction::SetHotkey {
-                        field: HotkeyField::Capture,
-                        value: "Impr Pant".into()
-                    }
-                );
-                assert_eq!(
-                    off_action,
-                    &SettingsAction::SetHotkey {
-                        field: HotkeyField::Capture,
-                        value: "Ctrl+Alt+C".into()
-                    }
-                );
-            }
-            other => panic!("interruptor sin acción: {other:?}"),
-        }
-        // Grabar otra combinación en «Capturar» lo apaga: no hay booleano.
+        assert_eq!(model.cards[0].rows.len(), 2);
+        assert_eq!(
+            model.cards[0].note.is_some(),
+            crate::platform::capabilities().printscreen_setup
+        );
+        assert_eq!(
+            find(&model, "capture").action,
+            RowAction::BeginHotkey(HotkeyField::Capture)
+        );
+        assert_eq!(
+            find(&model, "capture-fallback-custom").action,
+            RowAction::BeginHotkey(HotkeyField::CaptureFallback)
+        );
         settings.dispatch(SettingsAction::SetHotkey {
             field: HotkeyField::Capture,
             value: "Ctrl+Alt+F9".into(),
         });
         let model = SettingsView::model(&settings, &SettingsViewState::new(Section::Capturas));
         assert!(matches!(
-            find(&model, "capture-printscreen").control,
-            Control::Toggle(false)
+            &find(&model, "capture").control,
+            Control::Hotkey { value, .. } if value == "Ctrl+Alt+F9"
         ));
         assert!(matches!(
             &find(&model, "capture-fallback-custom").control,

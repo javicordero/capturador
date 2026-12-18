@@ -415,6 +415,7 @@ pub(super) fn apply_settings_action(prefs: &mut Preferences, action: &settings::
             *prefs = prefs.reset_user_defaults_preserving_printscreen();
         }
         Action::SetStartup(_)
+        | Action::OpenHistoryFolder
         | Action::RefreshHistory
         | Action::PreviewHistoryDelete(_)
         | Action::ConfirmHistoryCleanup
@@ -432,6 +433,17 @@ fn handle_runtime_settings_action(
     panel_handle: &AppHandle<State>,
 ) -> bool {
     match action {
+        settings::SettingsAction::OpenHistoryFolder => {
+            panel_handle.update(|s, _| {
+                if let Err(error) = super::history_panel::history_root()
+                    .and_then(|path| crate::platform::open_in_default_app(&path))
+                {
+                    s.history_notice = error;
+                    s.sync_settings_status();
+                }
+            });
+            true
+        }
         settings::SettingsAction::RefreshHistory => {
             panel_handle.update(|s, _| s.refresh_history());
             true
@@ -718,7 +730,16 @@ fn settings_save_completion(
                 // Se aplica la acción sobre el estado actual del panel en vez
                 // de pisarlo con una foto: un cambio concurrente (p. ej. el
                 // espejo de Impr Pant) sobrevive al guardado de Ajustes.
+                let previous_limits = s.preferences.history_retention;
                 apply_settings_action(&mut s.preferences, &action);
+                if previous_limits != s.preferences.history_retention
+                    && s.history_preview.take().is_some()
+                {
+                    s.history_notice =
+                        crate::i18n::tr(s.preferences.language, "message.history_no_preview")
+                            .into();
+                    s.sync_settings_status();
+                }
                 s.publish_shared_preferences();
                 for index in indices {
                     s.shortcuts[index] = Registration::Accepted;

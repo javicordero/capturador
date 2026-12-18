@@ -519,8 +519,8 @@ pub const LABELS: &[Label] = &[
     },
     Label {
         key: "message.history_matches",
-        es: "{count} copias coinciden con la búsqueda.",
-        en: "{count} copies match the search.",
+        es: "Coincidencias: {count} · {size}",
+        en: "Matches: {count} · {size}",
     },
     Label {
         key: "message.history_no_preview",
@@ -529,8 +529,8 @@ pub const LABELS: &[Label] = &[
     },
     Label {
         key: "message.history_preview",
-        es: "Vista previa: {count} copias, {bytes} bytes, {protected} protegidas. Confirma para borrar solo estas copias gestionadas.",
-        en: "Preview: {count} copies, {bytes} bytes, {protected} protected. Confirm to delete only these managed copies.",
+        es: "Para borrar: {count} · {bytes} · Protegidas: {protected}",
+        en: "To delete: {count} · {bytes} · Protected: {protected}",
     },
     Label {
         key: "message.history_preview_failed",
@@ -584,8 +584,8 @@ pub const LABELS: &[Label] = &[
     },
     Label {
         key: "message.history_total",
-        es: "{count} copias en el historial.",
-        en: "{count} copies in the history.",
+        es: "Copias en el historial: {count} · {size}",
+        en: "History copies: {count} · {size}",
     },
     Label {
         key: "message.open_failed",

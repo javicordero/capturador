@@ -21,6 +21,8 @@ use std::borrow::Cow;
 pub enum IconRef {
     /// Cámara.
     Camera,
+    Globe,
+    Sound,
     /// Monitor.
     Monitor,
     /// Copiar.
@@ -59,6 +61,8 @@ impl IconRef {
     /// Referencia estática al icono de Rune, sin copiar el SVG.
     pub fn svg(self) -> &'static rune::Icon {
         match self {
+            Self::Globe => &icons::GLOBE,
+            Self::Sound => &icons::SOUND,
             Self::Camera => &icons::CAMERA,
             Self::Monitor => &icons::MONITOR,
             Self::Copy => &icons::COPY,
@@ -494,8 +498,6 @@ mod tests {
                 Section::Capturas,
                 &[
                     "capture",
-                    "capture-printscreen",
-                    "capture-fallback",
                     "capture-fallback-custom",
                     "session_toggle",
                     "session_finish",
@@ -514,6 +516,7 @@ mod tests {
                     "retencion-tamano",
                     "retencion-conservar",
                     "actualizar",
+                    "abrir-carpeta",
                     "vista-previa",
                     "confirmar",
                 ],

@@ -121,7 +121,7 @@ fn scene_history(s: &mut Settings) {
     s.section = Section::Historial;
     s.status.history_entries = 4;
     s.status.history_selected_ids = vec![2];
-    s.status.history_notice = "4 copias verificadas; ninguna dañada.".into();
+    s.status.history_notice = "Copias en el historial: 4 · 2.5 MiB".into();
 }
 fn scene_privacy(s: &mut Settings) {
     s.section = Section::Privacidad;

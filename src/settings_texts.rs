@@ -119,7 +119,7 @@ impl SettingText {
 // Windows es la clave Run y en Linux el autostart XDG de la sesión. La
 // etiqueta y la pista visibles cambian con ella.
 #[cfg(target_os = "linux")]
-const STARTUP_LABEL_ES: &str = "Iniciar al iniciar sesión";
+const STARTUP_LABEL_ES: &str = "Abrir al iniciar sesión";
 #[cfg(not(target_os = "linux"))]
 const STARTUP_LABEL_ES: &str = "Iniciar con Windows";
 
@@ -203,20 +203,11 @@ pub const TEXTS: &[SettingText] = &[
         detail_en: "System by default: follows the Windows theme. The stable code is stored (system, light or dark) and resolved when applied; a saved value is not migrated.",
     },
     SettingText {
-        key: "settings.capture.fallback",
-        label_es: "Alternativa de captura",
-        label_en: "Capture fallback",
-        hint_es: "Solo si Impr Pant no está disponible.",
-        hint_en: "Only when Print Screen is unavailable.",
-        detail_es: "Se registra mientras Impr Pant no esté disponible: valor de Windows distinto de 0, política bloqueante, registro propio rechazado o portal Wayland que puede aceptar el ID sin activar la tecla. En KDE se intenta activar Impr Pant/Ctrl+Impr Pant vía KGlobalAccel antes de quedarse con la alternativa. Si esta combinación está ocupada se prueba Ctrl+Alt+X. Lista corta: Ctrl+Alt+C (recomendado), Ctrl+Alt+X (seguro), Ctrl+Mayús+C (cómodo), Ctrl+Alt+F9 (plan B). Se evitan Ctrl+Alt+A (conflicto con QQ/WeChat) y Ctrl+Mayús+X (ocupada en el equipo de referencia).",
-        detail_en: "Registered while Print Screen is unavailable: a non-zero Windows value, a blocking policy, its own registration refused, or a Wayland portal that may accept the ID without activating the key. On KDE, Print Screen/Ctrl+Print Screen are activated through KGlobalAccel before falling back. If this combination is taken, Ctrl+Alt+X is tried. Short list: Ctrl+Alt+C (recommended), Ctrl+Alt+X (safe), Ctrl+Shift+C (handy), Ctrl+Alt+F9 (plan B). Ctrl+Alt+A (known QQ/WeChat conflict) and Ctrl+Shift+X (taken on the reference machine) are avoided.",
-    },
-    SettingText {
         key: "settings.capture.fallback_custom",
-        label_es: "Otra alternativa",
-        label_en: "Other fallback",
-        hint_es: "Graba cualquier otra combinación.",
-        hint_en: "Record any other combination.",
+        label_es: "Atajo alternativo",
+        label_en: "Fallback shortcut",
+        hint_es: "Se usa si Impr Pant no está disponible.",
+        hint_en: "Used when Print Screen is unavailable.",
         detail_es: "Grabador de la alternativa. Se validan sintaxis, reservas y AltGr; si la combinación contiene Ctrl+Alt y escribe un carácter, se avisa antes de aceptarla.",
         detail_en: "Fallback recorder. Syntax, reserved chords and AltGr are validated; if the combination contains Ctrl+Alt and types a character, it warns before accepting it.",
     },
@@ -230,18 +221,9 @@ pub const TEXTS: &[SettingText] = &[
         detail_en: "Shortcut that starts a region capture. On Windows, Print Screen uses its own thread; on Linux it is registered through Rune (X11 grab, or the Wayland portal/KGlobalAccel on KDE). Other combinations use the window's global shortcut.",
     },
     SettingText {
-        key: "settings.capture.use_printscreen",
-        label_es: "Usar Impr Pant",
-        label_en: "Use Print Screen",
-        hint_es: "Derivado del atajo de captura.",
-        hint_en: "Derived from the capture shortcut.",
-        detail_es: "Interruptor derivado: no hay un valor aparte. Activado significa que el atajo de captura es Impr Pant; desactivado usa la alternativa. Grabar otra combinación en «Capturar» lo apaga. Al activarlo se pide confirmación y se toma el ajuste de Windows.",
-        detail_en: "Derived switch: there is no separate value. On means the capture shortcut is Print Screen; off uses the fallback. Recording another combination in «Capture» turns it off. Turning it on asks for confirmation and takes the Windows setting.",
-    },
-    SettingText {
         key: "settings.capture.warning",
-        label_es: "Recortes dejará de abrirse",
-        label_en: "Snipping Tool stops opening",
+        label_es: "Impr Pant sustituye Recortes",
+        label_en: "Replaces Snipping Tool",
         hint_es: "Win+Mayús+S seguirá funcionando.",
         hint_en: "Win+Shift+S keeps working.",
         detail_es: "Con Impr Pant asignado a Capturador, Recortes de Windows deja de abrirse con esa tecla mientras Capturador esté abierto. Win+Mayús+S sigue funcionando. Windows puede pedir cerrar sesión y volver a entrar para aplicar el cambio.",
@@ -249,7 +231,7 @@ pub const TEXTS: &[SettingText] = &[
     },
     SettingText {
         key: "settings.general.autohide",
-        label_es: "Ocultar al perder foco",
+        label_es: "Ocultar al cambiar de app",
         label_en: "Hide when unfocused",
         hint_es: "Oculta el panel al cambiar de ventana.",
         hint_en: "Hides the panel when you switch windows.",
@@ -321,17 +303,17 @@ pub const TEXTS: &[SettingText] = &[
     },
     SettingText {
         key: "settings.history.keep_latest",
-        label_es: "Conservar recientes",
-        label_en: "Keep recent copies",
+        label_es: "Proteger las más recientes",
+        label_en: "Protect newest captures",
         hint_es: "Las N más nuevas no se borran.",
         hint_en: "The newest N are never deleted.",
-        detail_es: "Se conservan las N copias más recientes aunque superen los demás límites. «No forzar» desactiva esta protección.",
-        detail_en: "The newest N copies are kept even if they exceed the other limits. “Not enforced” turns this protection off.",
+        detail_es: "Se conservan las N copias más recientes aunque superen los demás límites. «Ninguna» desactiva esta protección.",
+        detail_en: "The newest N copies are kept even if they exceed the other limits. “None” turns this protection off.",
     },
     SettingText {
         key: "settings.history.max_age",
-        label_es: "Edad máxima",
-        label_en: "Maximum age",
+        label_es: "Conservar durante",
+        label_en: "Keep for",
         hint_es: "Solo afecta a futuras limpiezas.",
         hint_en: "Only affects future cleanups.",
         detail_es: "Límite en días para la retención. Guardar la retención no borra nada: solo la vista previa y su confirmación actúan.",
@@ -339,8 +321,8 @@ pub const TEXTS: &[SettingText] = &[
     },
     SettingText {
         key: "settings.history.max_entries",
-        label_es: "Máximo de entradas",
-        label_en: "Maximum entries",
+        label_es: "Máximo de capturas",
+        label_en: "Maximum captures",
         hint_es: "Cuenta solo copias gestionadas.",
         hint_en: "Counts managed copies only.",
         detail_es: "Tope de copias del historial. Nunca cuenta archivos ajenos, importados ni activos.",
@@ -348,17 +330,26 @@ pub const TEXTS: &[SettingText] = &[
     },
     SettingText {
         key: "settings.history.max_size",
-        label_es: "Tamaño máximo",
-        label_en: "Maximum size",
+        label_es: "Espacio máximo",
+        label_en: "Space limit",
         hint_es: "Se comprueba al limpiar, no siempre.",
         hint_en: "Checked at cleanup, not always.",
         detail_es: "Límite de tamaño total en MB. Se evalúa en la vista previa de limpieza, no en segundo plano.",
         detail_en: "Total size limit in MB. It is evaluated in the cleanup preview, not in the background.",
     },
     SettingText {
+        key: "settings.history.open_folder",
+        label_es: "Carpeta del historial",
+        label_en: "History folder",
+        hint_es: "Ver las copias guardadas.",
+        hint_en: "View saved copies.",
+        detail_es: "Abre la carpeta del historial local en el gestor de archivos.",
+        detail_en: "Open the local history folder in your file manager.",
+    },
+    SettingText {
         key: "settings.history.preview",
-        label_es: "Previsualizar borrado",
-        label_en: "Preview deletion",
+        label_es: "Revisar limpieza",
+        label_en: "Review cleanup",
         hint_es: "No borra: calcula qué saldría.",
         hint_en: "No deletion: shows what would go.",
         detail_es: "Calcula qué copias seleccionadas se liberarían con la retención actual. No borra nada hasta que confirmes.",
@@ -825,8 +816,8 @@ pub const TEXTS: &[SettingText] = &[
     },
     SettingText {
         key: "settings.retention.never",
-        label_es: "Nunca",
-        label_en: "Never",
+        label_es: "Sin límite",
+        label_en: "No limit",
         hint_es: "",
         hint_en: "",
         detail_es: "Sin límite de edad: no se libera ninguna copia por antigüedad.",
@@ -843,8 +834,8 @@ pub const TEXTS: &[SettingText] = &[
     },
     SettingText {
         key: "settings.retention.not_forced",
-        label_es: "No forzar",
-        label_en: "Not enforced",
+        label_es: "Ninguna",
+        label_en: "None",
         hint_es: "",
         hint_en: "",
         detail_es: "No se reserva un mínimo de copias recientes; los límites pueden liberarlas todas.",
@@ -1023,10 +1014,8 @@ mod tests {
         "settings.a11y.section_active",
         "settings.a11y.unavailable",
         "settings.appearance.theme",
-        "settings.capture.fallback",
         "settings.capture.fallback_custom",
         "settings.capture.shortcut",
-        "settings.capture.use_printscreen",
         "settings.capture.warning",
         "settings.general.autohide",
         "settings.general.capture_sound",
@@ -1040,6 +1029,7 @@ mod tests {
         "settings.history.max_age",
         "settings.history.max_entries",
         "settings.history.max_size",
+        "settings.history.open_folder",
         "settings.history.preview",
         "settings.history.refresh",
         "settings.hotkeys.capture",
@@ -1231,7 +1221,7 @@ mod tests {
         assert!(!startup.hint_es.contains("HKCU"));
         #[cfg(target_os = "linux")]
         {
-            assert_eq!(startup.label(Lang::Es), "Iniciar al iniciar sesión");
+            assert_eq!(startup.label(Lang::Es), "Abrir al iniciar sesión");
             assert_eq!(startup.label(Lang::En), "Launch at login");
             assert!(startup.detail_es.contains("autostart"));
             assert!(startup.detail_en.contains("autostart"));

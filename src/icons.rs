@@ -55,7 +55,7 @@ use rune::Icon;
 
 /// Number of icons in [`CATALOG`]; keep in sync when adding one.
 #[cfg(test)]
-pub const COUNT: usize = 29;
+pub const COUNT: usize = 31;
 
 // --- Capture sources -------------------------------------------------------------------
 
@@ -268,9 +268,22 @@ pub static SESSION: Icon = Icon {
     body: r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M8.5 8.5a5.5 5.5 0 0 0 0 7"/><path d="M15.5 8.5a5.5 5.5 0 0 1 0 7"/><path d="M5.4 5.4a10 10 0 0 0 0 13.2"/><path d="M18.6 5.4a10 10 0 0 1 0 13.2"/></g><circle cx="12" cy="12" r="2.5" fill="currentColor"/>"#,
 };
 
+pub static GLOBE: Icon = Icon {
+    name: "cap-globe",
+    view: 24.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></g>"#,
+};
+pub static SOUND: Icon = Icon {
+    name: "cap-sound",
+    view: 24.0,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12"/></g>"#,
+};
+
 /// Every icon, in catalog order: the source for [`all`] and [`named`].
 #[cfg(test)]
 pub static CATALOG: [&Icon; COUNT] = [
+    &GLOBE,
+    &SOUND,
     &CAMERA,
     &WINDOW,
     &MONITOR,

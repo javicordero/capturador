@@ -37,15 +37,15 @@ impl RetentionField {
 
     fn label(self, state: &SettingsViewState, value: Option<u32>) -> String {
         match (self, value) {
-            (Self::Age, None) => ui_label(state, "settings.retention.never", "Nunca"),
+            (Self::Age, None) => ui_label(state, "settings.retention.never", "Sin límite"),
             (_, None) => ui_label(state, "settings.retention.no_limit", "Sin límite"),
             (Self::Age, Some(days)) => match state.lang {
                 Lang::Es => format!("{days} días"),
                 Lang::En => format!("{days} days"),
             },
             (Self::Entries, Some(entries)) => match state.lang {
-                Lang::Es => format!("{entries} entradas"),
-                Lang::En => format!("{entries} entries"),
+                Lang::Es => format!("{entries} capturas"),
+                Lang::En => format!("{entries} captures"),
             },
             (Self::TotalMb, Some(mb)) => format!("{mb} MB"),
         }
@@ -101,7 +101,7 @@ pub(super) fn keep_latest_choice(
             next.keep_latest = value;
             ChoiceItem {
                 label: if value == 0 {
-                    ui_label(state, "settings.retention.not_forced", "No forzar")
+                    ui_label(state, "settings.retention.not_forced", "Ninguna")
                 } else {
                     match state.lang {
                         Lang::Es => format!("{value} más recientes"),
@@ -146,7 +146,7 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             "retencion-dias",
             "settings.history.max_age",
             IconRef::History,
-            "Edad máxima",
+            "Conservar durante",
         )
         .choice(age_items, age_current),
         base_row(
@@ -154,7 +154,7 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             "retencion-entradas",
             "settings.history.max_entries",
             IconRef::Copy,
-            "Máximo de entradas",
+            "Máximo de capturas",
         )
         .choice(entries_items, entries_current),
         base_row(
@@ -162,7 +162,7 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             "retencion-tamano",
             "settings.history.max_size",
             IconRef::Save,
-            "Tamaño máximo",
+            "Espacio máximo",
         )
         .choice(size_items, size_current),
         base_row(
@@ -170,12 +170,12 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             "retencion-conservar",
             "settings.history.keep_latest",
             IconRef::Pin,
-            "Conservar recientes",
+            "Proteger las más recientes",
         )
         .choice(keep_items, keep_current),
     ];
 
-    let copies_rows = vec![
+    let history_rows = vec![
         base_row(
             state,
             "actualizar",
@@ -191,13 +191,28 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
         ),
         base_row(
             state,
+            "abrir-carpeta",
+            "settings.history.open_folder",
+            IconRef::Folder,
+            "Carpeta del historial",
+        )
+        .button(
+            button_label(state, "Abrir", "Open"),
+            SettingsAction::OpenHistoryFolder,
+            !status.busy,
+            false,
+        ),
+    ];
+    let copies_rows = vec![
+        base_row(
+            state,
             "vista-previa",
             "settings.history.preview",
             IconRef::Search,
-            "Previsualizar borrado",
+            "Revisar limpieza",
         )
         .button(
-            button_label(state, "Previsualizar", "Preview"),
+            button_label(state, "Revisar", "Review"),
             SettingsAction::PreviewHistoryDelete(status.history_selected_ids.clone()),
             // Con selección se previsualiza ese borrado; sin ella, la
             // retención configurada. Solo hace falta que haya historial.
@@ -219,17 +234,42 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
         ),
     ];
 
-    let mut copies = card("copies", state, "Copias", "Copies", copies_rows);
+    let mut copies = card(
+        "copies",
+        state,
+        "Limpieza del historial",
+        "History cleanup",
+        copies_rows,
+    );
+    let mut history = card(
+        "history",
+        state,
+        "Historial local",
+        "Local history",
+        history_rows,
+    );
     if !status.history_notice.trim().is_empty() {
-        // El último estado del historial es información, no una fila: vive
-        // como nota de la tarjeta que sí tiene botones.
-        copies.note = Some(Cow::Owned(status.history_notice.clone()));
+        let target = if status.history_has_preview {
+            &mut copies
+        } else {
+            &mut history
+        };
+        target.note = Some(Cow::Owned(status.history_notice.clone()));
     }
 
-    vec![
-        card("retention", state, "Retención", "Retention", retention_rows),
-        copies,
-    ]
+    let mut retention = card(
+        "retention",
+        state,
+        "Conservación del historial",
+        "History limits",
+        retention_rows,
+    );
+    retention.note = Some(button_label(
+        state,
+        "Los límites solo se aplican al confirmar una limpieza.",
+        "Limits only apply when you confirm a cleanup.",
+    ));
+    vec![retention, history, copies]
 }
 // ---------------------------------------------------------------------------
 // API pública: modelo, resolución y despacho
@@ -246,6 +286,32 @@ mod tests {
     use crate::settings_view::test_support::*;
     use super::*;
     use crate::settings::{RuntimeStatus, Section, SettingsAction};
+
+    #[test]
+    fn history_summary_and_deletion_preview_belong_to_distinct_cards() {
+        let state = SettingsViewState::new(Section::Archivos);
+        let mut settings = Settings::default();
+        for (preview, owner) in [(false, "history"), (true, "copies")] {
+            settings.set_status(RuntimeStatus {
+                history_entries: 2,
+                history_has_preview: preview,
+                history_notice: "2 · 32 KiB".into(),
+                ..RuntimeStatus::default()
+            });
+            let model = SettingsView::model(&settings, &state);
+            assert!(
+                model
+                    .cards
+                    .iter()
+                    .any(|c| c.id == owner && c.note.as_deref() == Some("2 · 32 KiB"))
+            );
+            assert_eq!(find(&model, "confirmar").enabled, preview);
+            assert_eq!(
+                SettingsView::activate(&model, index_of(&model, "abrir-carpeta")),
+                Some(RowAction::Dispatch(SettingsAction::OpenHistoryFolder))
+            );
+        }
+    }
 
     /// La vista previa de retención no exige selección: `preview_history`
     /// aplica la retención cuando la selección está vacía (FULL-11 H-01).

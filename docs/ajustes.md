@@ -46,7 +46,7 @@ español hasta completarse; no hay recarga ni reinicio.
 En Windows la opción se llama «Iniciar con Windows» / *Start with Windows* y
 añade o quita la entrada de inicio de tu cuenta
 (`HKCU\...\Run\Capturador`, cadena `REG_SZ` con la ruta del ejecutable). En
-Linux se llama «Iniciar al iniciar sesión» / *Launch at login* y escribe o borra
+Linux se llama «Abrir al iniciar sesión» / *Launch at login* y escribe o borra
 `$XDG_CONFIG_HOME/autostart/capturador.desktop` (`~/.config/autostart` por
 defecto) con `Exec` apuntando al ejecutable actual. La app relee la entrada
 tras escribir para verificar y, si falla, revierte el estado visible. **No** se
@@ -54,7 +54,7 @@ activa sola al arrancar ni en el primer inicio; el instalador puede ofrecerla,
 pero solo con consentimiento explícito. Desactivar borra solo esa entrada; si no
 existía, la operación termina correctamente.
 
-### Ocultar al perder foco
+### Ocultar al cambiar de app
 Oculta el panel cuando otra ventana recibe el foco. Nunca se oculta mientras hay
 una captura, un guardado o un diálogo en curso. La app sigue residente en la
 bandeja del sistema y se reabre desde allí o con su atajo. Se guarda como
@@ -94,8 +94,7 @@ memoria: no se guarda nada hasta la segunda pulsación.
 Cuatro acciones principales: **Capturar** (sustituye el lote), **Iniciar o
 capturar en sesión**, **Finalizar sesión** y **Guardar captura o lote**
 (diálogo de guardado desde cualquier aplicación). La tarjeta **Atajo de
-captura** añade el interruptor de Impr Pant y su alternativa (ver «Impr Pant»
-en Captura). El atajo de sesión inicia la sesión si
+captura** permite editar el atajo principal y su alternativa. El atajo de sesión inicia la sesión si
 no la hay (con su primera captura) y, con sesión activa, captura y añade al
 lote: **nunca la finaliza**. Para terminarla están su propio atajo, el botón
 del panel, la bandeja y el botón Detener del indicador. La bandeja y el botón
@@ -142,16 +141,14 @@ del escritorio completo no incluye esas superficies.
 La casilla «Usar Capturador como aplicación predeterminada para Impr Pant» se
 ofrece **solo en el instalador**, marcada por defecto, con consentimiento
 visible, verificación física y reversión. Es independiente del atajo elegido en
-la app: la tarea del instalador decide si se toma Impr Pant al instalar y el
-interruptor de Ajustes decide qué atajo registra Capturador después.
+la app: la tarea del instalador decide si se toma Impr Pant al instalar y la
+fila «Capturar» de Ajustes decide qué atajo registra Capturador después.
 
-En **Ajustes → Atajos de teclado** hay dos tarjetas:
+En **Ajustes → Atajos de teclado** estas tarjetas permiten configurar Impr Pant:
 
-- **Atajo de captura**: la combinación de captura, el interruptor **Usar
-  Impr Pant** y la **alternativa** que se registra mientras Impr Pant no esté
-  disponible. La alternativa por defecto es `Ctrl+Alt+C`; si está ocupada, se
-  prueba `Ctrl+Alt+X`. Grabar otra combinación en «Capturar» apaga el
-  interruptor.
+- **Atajo de captura**: pulsa «Capturar» o «Atajo alternativo» y escribe la
+  combinación. Si Impr Pant no está disponible, se usa la alternativa
+  (`Ctrl+Alt+C` de fábrica) y, si está ocupada, se prueba `Ctrl+Alt+X`.
 - **Impr Pant en Windows**: el **estado** (quién abre Impr Pant), la **entrega**
   (registro aceptado o verificada) y el **respaldo** (valor anterior y su
   origen), con las acciones **Usar Capturador**, **Restaurar ajuste** y
@@ -190,25 +187,27 @@ copias gestionadas. Es por usuario: no hay ajustes globales del sistema.
 
 ## Historial
 
-### Edad máxima, máximo de entradas, tamaño máximo
+### Conservar durante, máximo de capturas, espacio máximo
 Límites de retención en días, número de copias y MB totales. Guardar la
 retención **no borra nada**: solo cambia la política que usará la vista previa de
-limpieza. «Nunca» / «Sin límite» desactivan ese límite concreto.
+limpieza. «Sin límite» desactiva ese límite concreto.
 
-### Conservar recientes
-Reserva las N copias más nuevas aunque superen los demás límites. «No forzar»
+### Proteger las más recientes
+Reserva las N copias más nuevas aunque superen los demás límites. «Ninguna»
 desactiva la reserva y deja que los límites liberen lo que corresponda.
 
-### Limpieza / Previsualizar / Confirmar
+### Limpieza / Revisar / Borrar
 Solo se actúa sobre copias **gestionadas** por Capturador, nunca sobre archivos
 ajenos, importados o activos, ni siguiendo enlaces o uniones fuera del almacén.
 La vista previa calcula qué se liberaría; la confirmación borra únicamente esas
 candidatas. Sin vista previa pendiente, el botón de borrar no hace nada.
 
-### Servicio / Último estado / Actualizar
-Muestran e informan del estado del historial local. «Actualizar» relee la lista
-sin borrar ni modificar nada; «Último estado» resume copias verificadas,
-entradas dañadas o «sin incidencias».
+### Historial local
+Al entrar se consulta el historial salvo que haya una revisión pendiente.
+«Actualizar» vuelve a leer las copias y muestra su número y el tamaño de sus
+PNG. «Abrir» muestra la carpeta del historial en el gestor de archivos.
+Las capturas del lote actual y los PNG temporales del portapapeles se
+gestionan por separado.
 
 ## Privacidad
 

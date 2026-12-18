@@ -83,6 +83,15 @@ pub(super) fn sidebar(model: &Model, state: &SettingsViewState, look: &Look) -> 
         )
 }
 
+fn navigate(s: &mut Settings, section: Section, tx: &mut Tx) {
+    let entering_history = section == Section::Archivos && s.section().canonical() != section;
+    s.select(section);
+    if entering_history && !s.status().history_has_preview {
+        s.dispatch(crate::settings::SettingsAction::RefreshHistory);
+    }
+    tx.focus(nav_key(section), true);
+}
+
 pub(super) fn nav_item(
     active_section: Section,
     section: Section,
@@ -127,38 +136,32 @@ pub(super) fn nav_item(
         .focus_fill(palette.focus_fill)
         .no_focus_ring()
         .on_press_tx(move |s: &mut Settings, tx: &mut Tx| {
-            s.select(section);
-            tx.focus(nav_key(section), true);
+            navigate(s, section, tx);
         })
         .on_key(
             move |s: &mut Settings, event: &KeyEvent, tx: &mut Tx| match &event.key {
                 Key::Up => {
                     let next = s.section().offset(-1);
-                    s.select(next);
-                    tx.focus(nav_key(next), true);
+                    navigate(s, next, tx);
                     true
                 }
                 Key::Down => {
                     let next = s.section().offset(1);
-                    s.select(next);
-                    tx.focus(nav_key(next), true);
+                    navigate(s, next, tx);
                     true
                 }
                 Key::Home => {
                     let next = Section::ALL[0];
-                    s.select(next);
-                    tx.focus(nav_key(next), true);
+                    navigate(s, next, tx);
                     true
                 }
                 Key::End => {
                     let next = Section::ALL[Section::ALL.len() - 1];
-                    s.select(next);
-                    tx.focus(nav_key(next), true);
+                    navigate(s, next, tx);
                     true
                 }
                 Key::Enter => {
-                    s.select(section);
-                    tx.focus(nav_key(section), true);
+                    navigate(s, section, tx);
                     true
                 }
                 _ => false,
@@ -498,7 +501,7 @@ mod tests {
         let general = model_of(Section::General);
         let row = find(&general, "inicio-sesion");
         let expected_es = if cfg!(target_os = "linux") {
-            "Iniciar al iniciar sesión: desactivado"
+            "Abrir al iniciar sesión: desactivado"
         } else {
             "Iniciar con Windows: desactivado"
         };
@@ -534,7 +537,7 @@ mod tests {
             .map(|(_, node)| node)
             .find(|node| {
                 node.label()
-                    .is_some_and(|label| label.starts_with("Ocultar al perder foco"))
+                    .is_some_and(|label| label.starts_with("Ocultar al cambiar de app"))
             })
             .expect("interruptor de auto-ocultar en el árbol accesible");
         assert_eq!(switch.role(), Role::Switch);

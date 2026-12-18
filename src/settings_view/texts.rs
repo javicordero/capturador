@@ -70,7 +70,7 @@ pub(super) fn catalog_row(
 /// cuando lleva un dato que el valor no puede mostrar y renombrar la fila no
 /// bastaría; el resto de pistas del catálogo siguen disponibles para el
 /// tooltip y la documentación, pero no se pintan bajo el título.
-pub(super) const VISIBLE_HINTS: [&str; 1] = ["confirmar"];
+pub(super) const VISIBLE_HINTS: [&str; 2] = ["confirmar", "capture-fallback-custom"];
 
 /// Pista que se pinta bajo el título: solo las tres documentadas.
 pub(super) fn visible_hint(id: &str, hint: Option<Cow<'static, str>>) -> Option<Cow<'static, str>> {
@@ -569,11 +569,12 @@ mod tests {
 
     #[test]
     fn hints_are_optional_and_can_disappear_when_the_state_makes_them_false() {
-        // Solo la fila documentada («confirmar») puede llevar pista.
+        // Las pistas se reservan para la alternativa y la confirmación.
         for section in Section::ALL {
             for row in model_of(section).rows() {
                 assert!(
-                    row.id == "confirmar" || row.description.is_none(),
+                    matches!(row.id, "confirmar" | "capture-fallback-custom")
+                        || row.description.is_none(),
                     "{} de {} no debería llevar pista",
                     row.id,
                     section.id()

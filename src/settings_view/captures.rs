@@ -4,7 +4,7 @@
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
 use super::*;
-use crate::settings::{HotkeyField, Settings, SettingsAction};
+use crate::settings::{HotkeyField, Settings};
 use std::borrow::Cow;
 use super::printscreen::printscreen_card;
 use super::hotkey_status::hotkey_status_text;
@@ -24,55 +24,11 @@ pub(super) fn shortcut_needs_attention(s: &Settings) -> bool {
         || !crate::preferences::find_conflicts(hotkeys).is_empty()
 }
 
-/// Presets cortos de la alternativa de captura, en orden de recomendación.
-///
-/// Se evitan `Ctrl+Alt+A` (conflicto conocido con QQ/WeChat) y `Ctrl+Mayús+X`
-/// (ocupada con error 1409 en el equipo de referencia). El grabador permite
-/// cualquier otra.
-pub(super) const CAPTURE_FALLBACK_PRESETS: [&str; 4] =
-    ["Ctrl+Alt+C", "Ctrl+Alt+X", "Ctrl+Mayús+C", "Ctrl+Alt+F9"];
-
-pub(super) fn same_chord_text(first: &str, second: &str) -> bool {
-    match (
-        crate::hotkey_host::Chord::parse(first),
-        crate::hotkey_host::Chord::parse(second),
-    ) {
-        (Ok(first), Ok(second)) => first == second,
-        _ => first.trim().eq_ignore_ascii_case(second.trim()),
-    }
-}
-
-pub(super) fn fallback_choice(prefs: &crate::preferences::Preferences) -> (Vec<ChoiceItem>, usize) {
-    let current = prefs.hotkeys.capture_fallback.clone();
-    let mut values: Vec<String> = CAPTURE_FALLBACK_PRESETS
-        .iter()
-        .map(|value| (*value).to_string())
-        .collect();
-    if !values.iter().any(|value| same_chord_text(value, &current)) {
-        values.push(current.clone());
-    }
-    let selected = values
-        .iter()
-        .position(|value| same_chord_text(value, &current))
-        .unwrap_or(0);
-    let items = values
-        .into_iter()
-        .map(|value| ChoiceItem {
-            label: value.clone(),
-            action: SettingsAction::SetHotkey {
-                field: HotkeyField::CaptureFallback,
-                value,
-            },
-        })
-        .collect();
-    (items, selected)
-}
-
 pub(super) fn capture_card(s: &Settings, state: &SettingsViewState) -> Card {
     let prefs = s.preferences();
     let using_printscreen = prefs.hotkeys.capture_uses_printscreen();
     let capturing = s.capturing();
-    let mut rows = vec![
+    let rows = vec![
         base_row(
             state,
             "capture",
@@ -85,52 +41,19 @@ pub(super) fn capture_card(s: &Settings, state: &SettingsViewState) -> Card {
             prefs.hotkeys.capture.clone(),
             capturing == Some(HotkeyField::Capture),
         ),
-        // Interruptor derivado: no hay un booleano aparte. ON = Impr Pant;
-        // OFF = la alternativa persistida.
-        base_row(
-            state,
-            "capture-printscreen",
-            "settings.capture.use_printscreen",
-            IconRef::Camera,
-            "Usar Impr Pant",
-        )
-        .toggle(
-            using_printscreen,
-            SettingsAction::SetHotkey {
-                field: HotkeyField::Capture,
-                value: "Impr Pant".into(),
-            },
-            SettingsAction::SetHotkey {
-                field: HotkeyField::Capture,
-                value: prefs.hotkeys.capture_fallback.clone(),
-            },
-        ),
-    ];
-    let (items, selected) = fallback_choice(prefs);
-    rows.push(
-        base_row(
-            state,
-            "capture-fallback",
-            "settings.capture.fallback",
-            IconRef::Session,
-            "Alternativa si Impr Pant no está disponible",
-        )
-        .choice(items, selected),
-    );
-    rows.push(
         base_row(
             state,
             "capture-fallback-custom",
             "settings.capture.fallback_custom",
             IconRef::Session,
-            "Otra alternativa",
+            "Atajo alternativo",
         )
         .hotkey(
             HotkeyField::CaptureFallback,
             prefs.hotkeys.capture_fallback.clone(),
             capturing == Some(HotkeyField::CaptureFallback),
         ),
-    );
+    ];
     let mut card = card(
         "capture",
         state,
@@ -138,11 +61,13 @@ pub(super) fn capture_card(s: &Settings, state: &SettingsViewState) -> Card {
         "Capture shortcut",
         rows,
     );
-    card.note = Some(Cow::Owned(ui_label(
-        state,
-        "settings.capture.warning",
-        "Con Impr Pant, Recortes deja de abrirse con esa tecla mientras Capturador esté abierto. Win+Mayús+S sigue funcionando; Windows puede pedir cerrar sesión.",
-    )));
+    if using_printscreen && crate::platform::capabilities().printscreen_setup {
+        card.note = Some(Cow::Owned(ui_label(
+            state,
+            "settings.capture.warning",
+            "Impr Pant sustituye Recortes",
+        )));
+    }
     card
 }
 

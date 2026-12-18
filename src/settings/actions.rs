@@ -38,6 +38,8 @@ pub enum SettingsAction {
     ResetDefaults,
     /// Volver a leer la lista del historial local.
     RefreshHistory,
+    /// Mostrar el directorio del historial local.
+    OpenHistoryFolder,
     /// Guardar los límites de retención. No borra nada: solo cambia la política
     /// que una vista previa + confirmación pueden usar.
     SetHistoryRetention(HistoryRetention),
@@ -85,6 +87,7 @@ impl SettingsAction {
         matches!(
             self,
             Self::SetStartup(_)
+                | Self::OpenHistoryFolder
                 | Self::RefreshHistory
                 | Self::PreviewHistoryDelete(_)
                 | Self::ConfirmHistoryCleanup
@@ -285,6 +288,7 @@ impl Settings {
                 self.prefs = self.prefs.reset_user_defaults_preserving_printscreen();
             }
             SettingsAction::SetStartup(_)
+            | SettingsAction::OpenHistoryFolder
             | SettingsAction::RefreshHistory
             | SettingsAction::PreviewHistoryDelete(_)
             | SettingsAction::ConfirmHistoryCleanup
@@ -563,6 +567,7 @@ mod tests {
         let before = settings.preferences().clone();
 
         for action in [
+            SettingsAction::OpenHistoryFolder,
             SettingsAction::RefreshHistory,
             SettingsAction::PreviewHistoryDelete(vec![3, 5]),
             SettingsAction::ConfirmHistoryCleanup,
@@ -573,7 +578,7 @@ mod tests {
 
         assert_eq!(settings.preferences(), &before);
         assert!(settings.pending().is_none());
-        assert_eq!(log.lock().unwrap().len(), 3);
+        assert_eq!(log.lock().unwrap().len(), 4);
     }
 
     /// El interruptor de este panel legacy tenía el orden de hijos invertido
