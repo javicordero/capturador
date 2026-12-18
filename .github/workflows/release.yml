@@ -89,7 +89,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire libxkbcommon-dev libwayland-dev desktop-file-utils
+          sudo apt-get install -y pkg-config libgstreamer1.0-0 libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire libxkbcommon-dev libwayland-dev desktop-file-utils
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
       - run: cargo build --release --locked

@@ -96,7 +96,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config \
-            libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire \
+            libgstreamer1.0-0 libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire \
             libxkbcommon-dev \
             libwayland-dev \
             desktop-file-utils \
