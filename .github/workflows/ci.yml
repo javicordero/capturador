@@ -81,7 +81,7 @@ jobs:
         run: cargo test --locked wayland
 
   linux-package:
-    name: Linux packaging (.deb and tarball)
+    name: Linux packaging (.deb, tarball and AppImage)
     # Pin the glibc baseline independently of the cross-check runner.
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -96,7 +96,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config \
-            libgstreamer1.0-dev gstreamer1.0-plugins-base \
+            libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire \
             libxkbcommon-dev \
             libwayland-dev \
             desktop-file-utils \
@@ -116,12 +116,28 @@ jobs:
       - name: Build portable tarball
         run: packaging/linux/build-tarball.sh --skip-build
 
-      # AppImage is intentionally not built in CI yet: it needs linuxdeploy and
-      # appimagetool (two AppImages) plus FUSE, and the AppDir/library curation
-      # has not been validated on a real Linux machine. Enable it once that
-      # validation exists:
-      # - name: Build AppImage
-      #   run: packaging/linux/build-appimage.sh --skip-build
+      - name: Download AppImage tools
+        # linuxdeploy is pinned to the release validated on a real Linux
+        # desktop. Its bundled strip (binutils 2.35) cannot read RELR
+        # sections in current distribution libraries, so the extracted
+        # linuxdeploy runs with the runner's strip instead. appimagetool
+        # runs via --appimage-extract-and-run and needs no FUSE.
+        run: |
+          set -eu
+          tools="$RUNNER_TEMP/appimage-tools"
+          mkdir -p "$tools"
+          cd "$tools"
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage appimagetool-x86_64.AppImage
+          ./linuxdeploy-x86_64.AppImage --appimage-extract >/dev/null
+          cp "$(command -v strip)" squashfs-root/usr/bin/strip
+          printf '#!/bin/sh\nexec "%s/appimagetool-x86_64.AppImage" --appimage-extract-and-run "$@"\n' "$tools" > appimagetool
+          chmod +x appimagetool squashfs-root/usr/bin/linuxdeploy
+          echo "LINUXDEPLOY=$tools/squashfs-root/usr/bin/linuxdeploy" >> "$GITHUB_ENV"
+          echo "APPIMAGETOOL=$tools/appimagetool" >> "$GITHUB_ENV"
+      - name: Build AppImage
+        run: packaging/linux/build-appimage.sh --skip-build
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
@@ -132,4 +148,6 @@ jobs:
             packaging/linux/out/*.deb.sha256
             packaging/linux/out/*.tar.gz
             packaging/linux/out/*.tar.gz.sha256
+            packaging/linux/out/*.AppImage
+            packaging/linux/out/*.AppImage.sha256
           if-no-files-found: error
