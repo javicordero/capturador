@@ -6,8 +6,9 @@
 //!
 //! Cada benchmark es un `#[test] #[ignore]` que imprime sus tiempos por stdout;
 //! hay que ejecutarlo con `--nocapture`. No hay aserciones de rendimiento: los
-//! números se registran en `docs/swarm/reports/BASELINE-perf.md` a partir de
-//! tres ejecuciones completas.
+//! números de Linux se registran en `docs/rendimiento-linux.md` a partir de
+//! cinco pasadas tras una de calentamiento; las referencias históricas de
+//! Windows están en `docs/swarm/reports/BASELINE-perf.md`.
 //!
 //! Comando (PowerShell, release, una ejecución):
 //! ```text
@@ -35,10 +36,11 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use crate::batch::Store;
+use crate::batch::{Store, save_many};
 use crate::combine::{CombineLayout, MemoryLimits, combine_from_paths};
 use crate::gallery::{Gallery, Item, MAX_CACHED_THUMBS};
 use crate::history::History;
+use crate::history_runtime::{HistoryFilter, HistoryService};
 use crate::pin::{MAX_DECODED_PREVIEWS, PinContent, PreviewCache};
 use crate::platform::capture::{RectI, crop_bgra_to_rgba, darken_pixels, encode_capture_png};
 use image::{Rgba, RgbaImage};
@@ -531,6 +533,97 @@ fn history_import_4k() {
         "history/import 4K (validación CRC + copia + fsync + índice)",
         started.elapsed(),
         png.len() as u64,
+    );
+}
+
+/// Guardado de un lote de ocho PNG 1080p con la ruta real `save_many`:
+/// copia sin sobrescribir, `flush` y `sync_all` por archivo. Los PNG de
+/// origen se preparan fuera del cronómetro y cada pasada usa un directorio
+/// de destino nuevo.
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn save_batch_8x1080p() {
+    let dir = TempDir::new("save-batch");
+    let mut paths = Vec::with_capacity(8);
+    let mut total_bytes = 0u64;
+    for index in 0..8u32 {
+        let image = synthetic_rgba(WIDTH, HEIGHT, 200 + index);
+        let bytes = encode_png(image.as_raw(), WIDTH, HEIGHT);
+        total_bytes += bytes.len() as u64;
+        let path = dir.join(&format!("captura-{index}.png"));
+        fs::write(&path, &bytes).expect("escribir PNG de origen");
+        paths.push(path);
+    }
+    let destination = dir.join("destino");
+    fs::create_dir_all(&destination).expect("crear destino");
+    let started = Instant::now();
+    let saved = save_many(&paths, &destination).expect("guardar los ocho PNG");
+    let elapsed = started.elapsed();
+    assert_eq!(saved.len(), paths.len());
+    report_ms_bytes(
+        "save/batch 8x1080p (copia + flush + fsync)",
+        elapsed,
+        total_bytes,
+    );
+}
+
+/// Vista, búsqueda y restauración con el servicio real del worker de
+/// historial sobre 50 entradas 1080p. La vista previa inicial pobla la caché
+/// del escaneo; las tres operaciones cronometradas se ejecutan después con
+/// la caché caliente, como en la UI tras importar. Restaurar lee y verifica
+/// los PNG de las ocho entradas más recientes.
+#[test]
+#[ignore = "benchmark de rendimiento; ejecutar con --ignored --nocapture"]
+fn history_service_50x1080p() {
+    const ENTRIES: usize = 50;
+    let dir = TempDir::new("history-service");
+    let root = dir.join("history");
+    let source = dir.join("origen.png");
+    let image = synthetic_rgba(WIDTH, HEIGHT, 99);
+    let png = encode_png(image.as_raw(), WIDTH, HEIGHT);
+    fs::write(&source, &png).expect("escribir fuente");
+
+    let mut service = HistoryService::open(&root).expect("abrir servicio de historial");
+    for _ in 0..ENTRIES {
+        service.import_png(&source).expect("importar al historial");
+    }
+    // Pobla la caché de escaneo; no se cronometra.
+    let warm = service.view().expect("vista inicial");
+    assert_eq!(warm.items.len(), ENTRIES);
+    let ids: Vec<u64> = warm.items.iter().take(8).map(|item| item.id()).collect();
+
+    let started = Instant::now();
+    let view = service.view().expect("vista en caliente");
+    report_ms(
+        &format!("history/service view warm ({ENTRIES} entradas 1920x1080)"),
+        started.elapsed(),
+    );
+    assert_eq!(view.items.len(), ENTRIES);
+
+    let started = Instant::now();
+    let found = service
+        .search("origen", &HistoryFilter::default().with_min_width(1920))
+        .expect("buscar en el historial");
+    report_ms(
+        &format!("history/service search warm ({ENTRIES} entradas, consulta origen + filtro 1920)"),
+        started.elapsed(),
+    );
+    assert_eq!(found.len(), ENTRIES);
+
+    let started = Instant::now();
+    let restored = service
+        .restore_bytes(&ids)
+        .expect("restaurar ocho capturas");
+    let elapsed = started.elapsed();
+    let bytes: u64 = restored
+        .iter()
+        .map(|capture| capture.bytes.len() as u64)
+        .sum();
+    assert_eq!(restored.len(), 8);
+    report_ms_bytes(
+        "history/service restore 8x1080p (lectura + verificación CRC)",
+        elapsed,
+        bytes,
     );
 }
 

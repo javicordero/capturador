@@ -1392,6 +1392,51 @@ mod tests {
         }
     }
     #[test]
+    #[ignore = "sonda de unión y PNG de scroll Linux sin portal"]
+    fn linux_scroll_png_probe() {
+        let crop = Crop {
+            frame: (1920, 1080),
+            width: 1800,
+            height: 1000,
+            left: 60,
+            top: 40,
+        };
+        let frames: Vec<_> = (0..5)
+            .map(|step| {
+                (0..1080u32)
+                    .flat_map(|y| ((y + step * 120) | 0xff000000).to_le_bytes().repeat(1920))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for _ in 0..6 {
+            let mut stitch = ScrollCapture::new(crop);
+            stitch.fold(1920, 1080, &frames[0]).unwrap();
+            let start = Instant::now();
+            for i in 1..5 {
+                stitch
+                    .fold(1920, 1080, std::hint::black_box(&frames[i]))
+                    .unwrap();
+            }
+            let fold = start.elapsed();
+            let image = stitch.image.finish();
+            assert_eq!((image.width, image.height), (1800, 1480));
+            let start = Instant::now();
+            let mut png = Vec::new();
+            crate::platform::capture::encode_capture_png(
+                &mut png,
+                &image.rgba,
+                image.width,
+                image.height,
+            )
+            .unwrap();
+            let encode = start.elapsed();
+            println!(
+                "scroll/png moving 1800x1480: fold={fold:?} encode={encode:?} bytes={}",
+                png.len()
+            );
+        }
+    }
+    #[test]
     #[ignore = "requiere GStreamer con fdsrc y rawvideoparse"]
     fn portal_stream_discards_preview_and_pending_scroll_on_release() {
         use std::{
