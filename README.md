@@ -16,7 +16,7 @@
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
 <p align="center">
-  <a href="#my-pc-my-software">The project</a> · <a href="#download-capturador-100">Download</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
+  <a href="#download-capturador-100">Download</a> · <a href="#my-pc-my-software">The project</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
   · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
 
@@ -48,14 +48,6 @@ Region, window, monitor under the pointer, primary monitor or full desktop.
 **Local history**
 Go back to earlier captures and choose how long and how much space to keep. Everything stays on your computer.
 
-## My PC, My Software
-
-I wanted to build something, but I couldn’t decide what. Then I thought: why not everything?
-
-I started with a bare Arch Linux install and began building every app I needed. Capturador became **#001** because I needed a screenshot just to show you the empty desktop.
-
-[Explore My PC, My Software →](https://mypcmysoftware.com/en/)
-
 ## Download Capturador 1.0.0
 
 Tested on Linux and Windows. Linux requires glibc 2.39 or later.
@@ -67,6 +59,14 @@ Tested on Linux and Windows. Linux requires glibc 2.39 or later.
 | Linux x86_64 | [Per-user install (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x86_64.tar.gz) |
 
 [SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.0/SHA256SUMS) · [Release notes](https://github.com/javicordero/capturador/releases/tag/v1.0.0)
+
+## My PC, My Software
+
+I wanted to build something, but I couldn’t decide what. Then I thought: why not everything?
+
+I started with a bare Arch Linux install and began building every app I needed. Capturador became **#001** because I needed a screenshot just to show you the empty desktop.
+
+[Explore My PC, My Software →](https://mypcmysoftware.com/en/)
 
 ## Install with AI
 

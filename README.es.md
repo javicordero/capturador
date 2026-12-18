@@ -16,7 +16,7 @@
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
 <p align="center">
-  <a href="#my-pc-my-software">El proyecto</a> · <a href="#descargar-capturador-100">Descargar</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
+  <a href="#descargar-capturador-100">Descargar</a> · <a href="#my-pc-my-software">El proyecto</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
   · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
@@ -48,14 +48,6 @@ Región, ventana, monitor bajo el puntero, principal o escritorio completo.
 **Historial local**
 Recupera capturas anteriores y elige cuánto tiempo y espacio guardar. Todo se queda en tu equipo.
 
-## My PC, My Software
-
-Llevaba un tiempo con ganas de desarrollar algo, pero no se me ocurría nada… Entonces se me ocurrió: ¿por qué no todo?
-
-Instalé un Arch Linux vacío y empecé a desarrollar cada aplicación que necesitaba. Capturador se convirtió en el proyecto **#001** porque hasta para enseñar un escritorio vacío necesitaba una captura.
-
-[Descubre My PC, My Software →](https://mypcmysoftware.com/)
-
 ## Descargar Capturador 1.0.0
 
 Probado en Linux y Windows. Linux requiere glibc 2.39 o posterior.
@@ -67,6 +59,14 @@ Probado en Linux y Windows. Linux requiere glibc 2.39 o posterior.
 | Linux x86_64 | [Instalación por usuario (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.0/Capturador-1.0.0-x86_64.tar.gz) |
 
 [SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.0/SHA256SUMS) · [Notas de la versión](https://github.com/javicordero/capturador/releases/tag/v1.0.0)
+
+## My PC, My Software
+
+Llevaba un tiempo con ganas de desarrollar algo, pero no se me ocurría nada… Entonces se me ocurrió: ¿por qué no todo?
+
+Instalé un Arch Linux vacío y empecé a desarrollar cada aplicación que necesitaba. Capturador se convirtió en el proyecto **#001** porque hasta para enseñar un escritorio vacío necesitaba una captura.
+
+[Descubre My PC, My Software →](https://mypcmysoftware.com/)
 
 ## Instalar con IA
 
