@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="docs/linux-validacion.md"><img alt="Linux · in testing" src="https://img.shields.io/badge/Linux-in_testing-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
-  <a href="https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1"><img alt="Windows x64 · RC1" src="https://img.shields.io/badge/Windows_x64-RC1-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1"><img alt="Windows x64 · 0.2.0-rc1" src="https://img.shields.io/badge/Windows_x64-0.2.0--rc1-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
   <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=rust&amp;logoColor=FF6868"></a><br>
   <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/-@javicordero__dev-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=x&amp;logoColor=FF6868"></a>
 </p>
@@ -45,7 +45,7 @@ I’d already started Capturador. It became project **#001** because even to sho
 
 ## Install with AI
 
-**Windows:** [download the x64 installer](https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1). **Linux:** paste this into an agent with terminal access. The per-user installation was tested on Arch Linux.
+**Windows:** [download the x64 installer](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1). **Linux:** [download the .deb or tarball](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1), or paste this into an agent with terminal access. The per-user installation was tested on Arch Linux.
 
 ```text
 Install Capturador for my Linux user from the public repository
@@ -66,7 +66,7 @@ Tell me how to launch it or what is missing.
 
 ### Windows x64
 
-[Download v0.1.0-rc1](https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1) and check the [SHA-256 checksum](docs/release-notes-0.1.0-rc1.md) before running the unsigned installer. It installs for your user without administrator access. Open Capturador from Start. Windows 11 is the test target; Windows 10 is unverified. The screenshots and features here reflect `main`, which is newer than RC1.
+[Download v0.2.0-rc1](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1) and check the [SHA-256 checksum and installation notes](docs/release-notes-0.2.0-rc1.md) before running the unsigned installer. It installs for your user without administrator access. Open Capturador from Start. Windows 11 is the test target; Windows 10 is unverified.
 
 <details>
 <summary>Build the latest Windows version</summary>
@@ -84,7 +84,22 @@ cargo build --release --locked
 
 ### Linux
 
-Linux support is in testing. You’ll need Git, Bash, [rustup](https://rustup.rs/), a C/C++ toolchain, Vulkan drivers, [GStreamer development headers](docs/scroll-manual.md) and the [desktop dependencies](docs/linux-validacion.md). From a fresh checkout:
+Linux support is in testing. See [which desktop workflows still need testing](docs/linux-validacion.md#validación-de-la-candidata).
+
+Download the [v0.2.0-rc1 Linux artifacts](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1) (built on Ubuntu 24.04, glibc 2.39 or newer):
+
+```bash
+# Per-user tarball, no root:
+tar -xzf Capturador-0.2.0-x86_64.tar.gz
+PREFIX="$HOME/.local" bash Capturador-0.2.0-x86_64/install.sh
+~/.local/bin/capturador
+
+# Or Debian/Ubuntu package:
+sudo apt install ./capturador_0.2.0-1_amd64.deb
+capturador
+```
+
+To build from source you’ll need Git, Bash, [rustup](https://rustup.rs/), a C/C++ toolchain, Vulkan drivers, [GStreamer development headers](docs/scroll-manual.md) and the [desktop dependencies](docs/linux-validacion.md). From a fresh checkout:
 
 ```bash
 git clone https://github.com/javicordero/capturador.git
@@ -101,13 +116,14 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 
 ![Light panel with the capture mode picker expanded](docs/capturas/actual/panel-modos-claro.png)
 
-- **Keep a menu open.** Start a session and capture each step as you go. A floating counter shows how many you have.
-- **Paste the batch.** On Windows, paste all the files into a folder or the latest image into an editor. On Linux, Rune offers files, paths and the last PNG (up to 32 MiB) together. Support depends on the backend and destination.
-- **Make one illustration.** Open the gallery from the counter, reorder the steps and combine them into one PNG.
-- **Keep a reference in sight.** Pin a screenshot above other windows while you work.
-- **Revisit earlier captures.** Preview your local history, set a retention period or clear it in Settings.
-- **Capture (Linux).** On native X11 with XTEST, drag to the bottom of the window or turn the wheel down while holding the mouse button. Release to finish. On Wayland, focus the page, share the monitor and allow keyboard control. Hold the left button at the bottom of the screen or turn the wheel down while dragging. The selection outline stays visible while the page scrolls live: the app sends Down Arrow to the focused window until you release. Keep focus on the page, outside text fields. `Esc` cancels the selection and right-click cancels. With a shared window or without automatic control, scroll manually after release and choose **Finish**. [Requirements and limitations](docs/scroll-manual.md).
-- **Capture a long page (Windows).** Choose **Modes → Scroll**, hold the left mouse button over the window and scroll slowly so each view overlaps the previous one. Hold the pointer at the bottom edge for automatic scrolling. Release to finish or press `Esc` to cancel. Large jumps and lazy loading can leave gaps.
+- **Capture a session step by step.** Start a session and capture each step without stopping to save. A floating counter and stacked thumbnails show how many you have; select several to act on them together.
+- **Capture a long page with scroll.** On Windows, choose **Modes → Scroll**, hold the left mouse button over the window and scroll slowly so each view overlaps the previous one. Hold the pointer at the bottom edge for automatic scrolling. Release to finish or press `Esc` to cancel. Large jumps and lazy loading can leave gaps. On native Linux X11 with XTEST, drag to the bottom of the window or turn the wheel down while holding the mouse button; release to finish. On Wayland, focus the page, share the monitor and allow keyboard control: hold the left button at the bottom of the screen or turn the wheel down while dragging. The selection outline stays visible while the page scrolls live: the app sends Down Arrow to the focused window until you release. Keep focus on the page, outside text fields. `Esc` cancels the selection and right-click cancels. With a shared window or without automatic control, scroll manually after release and choose **Finish**. [Requirements and limitations](docs/scroll-manual.md).
+- **Drag a capture anywhere (one capture or the whole batch).** From the toast after capturing or the gallery (open it from the counter), drag one capture or the whole selection into a folder, an editor or another app as real PNG files in copy mode. To paste with `Ctrl+V`, on Windows all files go into a folder and the latest image into an editor; on Linux, Rune offers files, paths and the last PNG (up to 32 MiB) together, depending on the backend and destination.
+- **Pin captures on screen.** Keep one or several captures above other windows while you work. Drag them or move them with the arrow keys, and use the toolbar to save, copy, copy the path, show in folder, open or remove it; `Esc` or the unpin button closes it.
+- **Save, copy, copy path, open, show in folder.** These actions are available from the toast, the gallery and a pinned capture for one capture or the selection or batch. Saving one file opens a file dialog and saving several asks for a folder; an existing name gets a suffix and is never overwritten. Copy publishes the files and offers the latest capture as an image; copy path copies plain text paths, one per line; open uses the default viewer and show in folder reveals the file in your file manager.
+- **Reorder and combine the batch.** Open the gallery from the counter, reorder the steps and combine the selection or the whole batch horizontally, vertically or into a two-column grid into one new PNG; the originals stay untouched.
+- **Capture modes.** Region, visible window picker, monitor under the pointer, primary monitor and full virtual desktop. `Print Screen` always starts Region; pick the others in the panel. PNG at 1:1 native size with no rescaling; `Esc` cancels without touching the batch. On Wayland the desktop portal decides which options are available.
+- **Local history.** Preview earlier captures, set retention in days, number of copies and total MB, protect the newest N copies, and clear only managed copies after a preview and confirmation. History and preferences stay on your computer; Capturador works offline without accounts or telemetry.
 
 ## Performance
 

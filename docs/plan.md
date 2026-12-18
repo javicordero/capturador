@@ -2,14 +2,20 @@
 
 El usuario autorizó avanzar de Fase 2 a Fase 5 sin pedir confirmación entre fases. Una fase se marca integrada cuando existe un binario reproducible y pasan sus pruebas automatizables; «integrada» no equivale a «validada físicamente». Registrar fallos no bloqueantes y continuar el trabajo independiente. La aplicación es local, sin telemetría ni privilegios de administrador para su uso normal; Rune es la interfaz principal y Win32 se limita a integración con el escritorio.
 
+## Criterios de lanzamiento en Linux
+
+Linux es la plataforma de desarrollo activo. Windows queda aplazado.
+Antes de una estable, completa la [matriz de la candidata](linux-validacion.md#validación-de-la-candidata)
+en los dos equipos físicos. Bloquean la estable los flujos esenciales sin
+validar o fallidos y las regresiones graves de funciones con soporte anunciado.
+Registra aparte las mejoras de otros escritorios y los defectos menores.
+
 ## Port multiplataforma (2026-12-11)
 
 Port a Linux sin cambiar el comportamiento en Windows. La fachada
 `platform` tiene backend real en Windows y Linux, y `mock` en el resto:
 `src/main.rs` arranca el shell de Rune en Linux.
-**Windows sigue siendo la única plataforma soportada**: Linux está implementado
-y ya verificado en WSL2 real (build, suite, `.deb` y arranque X11), pendiente
-de validación en el escritorio Linux del usuario.
+En esa fecha se verificaron en WSL2 la compilación, la suite, el `.deb` y el arranque X11.
 
 | Fase | Estado | Detalle |
 |---|---|---|
@@ -68,6 +74,11 @@ hardware), aunque compilar, `cargo test`, el `.deb` y el arranque X11 ya se
 verificaron en WSL2; retirada del gate maestro (etapas 1–2);
 y validación manual de la captura en Windows (overlay, picker y GDI) fuera de
 la suite.
+- Validación en escritorio real de la captura en Wayland por portal y del
+  scroll en Linux. El diagnóstico previo del portal (2026-12-12) se conserva en
+  [`swarm/reports/WAYLAND-01-portal-handoff.md`](swarm/reports/WAYLAND-01-portal-handoff.md)
+  y la investigación previa del scroll (2026-12-14) en
+  [`captura-scroll-linux.md`](captura-scroll-linux.md).
 
 ## Estado de la última ejecución (2026-12-11, ronda Impr Pant F1–F5 y cierre documental)
 
@@ -149,10 +160,11 @@ VM y capturas visuales de las tarjetas.
 
 ### Panel
 
-- La cabecera empieza con la **marca oficial sin placa** (`panel-brand`):
-  `src/assets/tray-32.png` embebido con `include_bytes!`, decodificado una sola
-  vez por hilo de UI y pintado a 16×16 pt con `El::pixels_fit`/`SurfaceFit::Fit`.
-  Sustituye al cuadrado de acento con el glifo genérico `icons::CAMERA`.
+- La cabecera empieza con la **marca oficial sin placa** (`panel-brand`, clave
+  `panel-brand`): `src/assets/tray-32.png` embebido con `include_bytes!`,
+  decodificado una sola vez por hilo de UI y pintado a 16×16 pt con
+  `El::pixels_fit`/`SurfaceFit::Fit`. Sustituye al cuadrado de acento con el
+  glifo genérico `icons::CAMERA`.
 - `PANEL_SIZE` es **572×176** y `PANEL_SIZE_EXPANDED` **572×208**; con la banda de
   Impr Pant la altura es **213** (**245** expandido), es decir +37 pt.
 - El aire muerto bajo la línea de estado era el sobrante de una base inflada

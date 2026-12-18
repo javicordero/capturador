@@ -1,16 +1,37 @@
 # Validación de Capturador en Linux
 
-- **Fecha:** 2026-12-11
-- **Alcance:** cómo compilar, probar y validar Capturador en un Linux real.
-- **Estado:** el backend Linux está integrado y el port sigue en validación.
-  **Windows sigue siendo la única plataforma soportada**; Linux ya compila,
-  pasa su suite y arranca en WSL2 real, pero falta la validación en un
-  escritorio Linux. Esta guía no promete soporte completo ni fechas.
+Linux está en desarrollo activo y en pruebas. La [instalación por usuario](../README.es.md)
+se probó en Arch Linux. Las [mediciones en el Pavilion](rendimiento-linux.md)
+y las pruebas históricas de WSLg tienen un alcance distinto de la validación
+interactiva de una versión.
 
-Parte de esta guía ya se validó en WSL2 real (Arch Linux, WSLg) el 2026-12-11:
-build, suite, `.deb` y arranque X11. Lo que sigue siendo tuyo es la interacción
-en un escritorio real (sección 7). Si algo no coincide, es información útil:
-repórtalo con la plantilla de la sección 6.
+## Validación de la candidata
+
+Antes de una estable, usa la misma revisión en los dos equipos físicos.
+Registra la fecha, el commit o SHA-256, la distribución, el escritorio y la
+sesión real en cada fila. Sustituye «pendiente» por «pasa» o «falla» con
+evidencia de cada flujo. Conserva los resultados por versión.
+
+| Equipo | Fecha y candidata | Entorno | Instalación y arranque | Captura y cancelación | Lote y guardado | Pegado externo | Evidencia |
+|---|---|---|---|---|---|---|---|
+| HP Pavilion 15 | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
+| Segundo equipo físico | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
+
+1. Instala el paquete en un perfil limpio y abre el panel desde el lanzador.
+2. Captura una región reconocible y comprueba sus píxeles. Cancela otra selección y verifica que el lote no cambia.
+3. Añade una segunda captura, guarda el lote y vuelve a abrir ambos archivos. Comprueba contenido y orden.
+4. Pega la última imagen en otra aplicación y compara el resultado con la captura.
+
+**Bloquean la estable** los pasos anteriores fallidos o pendientes en cualquiera
+de los equipos y las regresiones graves en funciones con soporte anunciado.
+La pérdida o corrupción de datos y los defectos críticos de seguridad bloquean
+cualquier publicación. Una beta o RC puede completar la validación si indica
+qué falta. Mantén los controles de publicación del proyecto.
+
+**Cobertura adicional:** usa la sección 5 para ampliar las pruebas según el
+entorno. La falta de pruebas en GNOME, Sway u otras sesiones experimentales
+no bloquea la estable. Documenta los límites y comunica los fallos con la
+plantilla de la sección 6.
 
 ## 0. Validación ya hecha en WSL2 (2026-12-11)
 
@@ -28,7 +49,7 @@ Esto demuestra que el código compila, pasa sus pruebas y arranca en Linux real.
 captura interactiva, DPI y hardware siguen pendientes de la validación del
 usuario (sección 7).
 
-## 1. Qué está verificado y qué no
+## 1. Evidencia inicial del port (2026-12-11)
 
 | Área | Estado | Evidencia |
 |---|---|---|
@@ -328,6 +349,12 @@ error explícito. En Plasma se registró la solicitud real, pero venció el
 plazo de tres minutos sin confirmación. Falta validar la selección y el
 guardado en Plasma, GNOME y Sway.
 
+> **Diagnóstico previo (2026-12-12):** antes de la implementación,
+> `src/platform/capture/linux/wayland.rs` devolvía un error fijo sin llamar al portal.
+> Evidencia del entorno, plan de implementación, comandos para probar el portal
+> y criterios de aceptación en
+> [`swarm/reports/WAYLAND-01-portal-handoff.md`](swarm/reports/WAYLAND-01-portal-handoff.md).
+
 ### 4.4 Impr Pant y atajos globales en Linux
 
 Impr Pant **no tiene un mecanismo propio de captura de bajo nivel** en Linux:
@@ -600,11 +627,10 @@ xprop -root _NET_SUPPORTING_WM_CHECK _NET_ACTIVE_WINDOW 2>/dev/null || true
   (**907 passed, 0 failed, 0 ignored**), el `.deb` se genera, se instala y se
   desinstala, y el binario arranca en X11 sin pánico. El type-check cruzado ya
   no es la única evidencia.
-- **Sigue siendo tuyo (no verificado):** la interacción en un escritorio real:
+- **Pruebas que WSLg no acredita:**
   captura X11 (región, ventana, monitor, escritorio), overlay multi-monitor y
   DPI mixto, selector de ventanas, pegado entre apps, guardado por portal,
-  bandeja, atajos globales, autoarranque XDG, tema del escritorio y cualquier
-  validación en hardware Linux real. WSLg no es un escritorio normal: no hay
+  bandeja, atajos globales, autoarranque XDG, tema del escritorio y comportamiento del hardware. WSLg no es un escritorio normal: no hay
   host de bandeja ni sesión de escritorio completa.
 
 Si algo de esto funciona en tu máquina, también es información valiosa:
@@ -613,16 +639,18 @@ anota qué versión, qué escritorio y qué pasos seguiste.
 ## 8. Empaquetado e instalación
 
 Los scripts de `packaging/linux/` generan artefactos para probar en tu máquina.
-**No hay paquetes publicados**, pero el `.deb` real ya se generó, instaló y
-desinstaló en WSL2 (Arch), y su binario arrancó en X11 bajo WSLg. La estructura
-también se valida en Windows. Detalle de cada formato:
-[packaging/linux/README.md](../../packaging/linux/README.md).
+La pre-release `v0.2.0-rc1` publica el `.deb` y el tarball Linux; el `.deb`
+real también se generó, instaló y desinstaló en WSL2 (Arch), y su binario
+arrancó en X11 bajo WSLg. La estructura se valida además en Windows. Detalle de
+cada formato: [packaging/linux/README.md](../packaging/linux/README.md).
 
 ### 8.1 Descargar el paquete Linux
 
-Hoy no hay paquetes Linux publicados en una release: el artefacto del CI es la
-única vía para conseguir un binario Linux ya compilado. Todo lo que se descarga
-aquí es material de prueba, sin firma.
+La release [v0.2.0-rc1](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1)
+(pre-release) incluye `capturador_0.2.0-1_amd64.deb`,
+`Capturador-0.2.0-x86_64.tar.gz` y `SHA256SUMS` para probar la instalación.
+El artefacto `capturador-linux` del CI sigue disponible como vía alternativa.
+Todo lo que se descarga aquí es material de prueba, sin firma.
 
 #### Vía artefactos de GitHub Actions
 
@@ -645,18 +673,15 @@ prueba con el run más reciente.
 
 #### Vía release
 
-Hoy **no existe ninguna release con paquetes Linux** (la `v0.1.0-rc1` solo
-trae el instalador de Windows). Cuando se publique una, el camino sería:
-
-1. Abrir <https://github.com/javicordero/capturador/releases>.
+1. Abrir <https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1>.
 2. Entrar en la release y bajar a **Assets**.
-3. Descargar el archivo del formato elegido (`.deb`, `.AppImage` o
-   `.tar.gz`).
-4. Si la release incluye `SHA256SUMS`, verificar antes de instalar:
+3. Descargar el archivo del formato elegido (`.deb` o `.tar.gz`) y `SHA256SUMS`.
+4. Verificar antes de instalar:
    `sha256sum -c SHA256SUMS --ignore-missing`.
 5. Instalar con las instrucciones del formato.
 
-No des por hecha una release: comprueba la página antes.
+La `v0.1.0-rc1` solo trae el instalador de Windows. No des por hecha una
+release futura: comprueba la página antes.
 
 #### Qué formato elegir
 
@@ -686,8 +711,8 @@ siguientes.
 - **No están firmados**: solo hay hashes `.sha256` junto a cada archivo, y un
   hash no prueba autoría.
 - **Validación parcial en Linux real**: el `.deb` de este árbol se instaló y
-  arrancó en WSL2 (WSLg). El AppImage y el tarball no se han probado, y falta
-  la interacción en un escritorio real. Si algo falla, usa la plantilla de la
+  arrancó en WSL2 (WSLg). La instalación por usuario desde el tarball se probó en
+  Arch Linux. El AppImage requiere validación independiente. Si algo falla, usa la plantilla de la
   sección 6.
 
 ### 8.2 Paquete Debian (.deb)

@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="docs/linux-validacion.md"><img alt="Linux · en pruebas" src="https://img.shields.io/badge/Linux-in_testing-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
-  <a href="https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1"><img alt="Windows x64 · RC1" src="https://img.shields.io/badge/Windows_x64-RC1-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1"><img alt="Windows x64 · 0.2.0-rc1" src="https://img.shields.io/badge/Windows_x64-0.2.0--rc1-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
   <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=rust&amp;logoColor=FF6868"></a><br>
   <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/-@javicordero__dev-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=x&amp;logoColor=FF6868"></a>
 </p>
@@ -45,7 +45,7 @@ Ya había empezado Capturador. Se convirtió en el proyecto **#001** porque hast
 
 ## Instalar con IA
 
-**Windows:** [descarga el instalador x64](https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1). **Linux:** copia este bloque en un agente con acceso a la terminal. La instalación por usuario se ha probado en Arch Linux.
+**Windows:** [descarga el instalador x64](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1). **Linux:** [descarga el .deb o el tarball](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1), o copia este bloque en un agente con acceso a la terminal. La instalación por usuario se ha probado en Arch Linux.
 
 ```text
 Instala Capturador para mi usuario de Linux desde el repositorio público
@@ -66,7 +66,7 @@ Dime cómo abrirlo o qué falta.
 
 ### Windows x64
 
-[Descarga v0.1.0-rc1](https://github.com/javicordero/capturador/releases/tag/v0.1.0-rc1) y verifica la [suma SHA-256](docs/release-notes-0.1.0-rc1.md) antes de ejecutar el instalador sin firmar. Se instala para tu usuario sin permisos de administrador. Abre Capturador desde Inicio. Se prueba en Windows 11; Windows 10 sigue sin validar. Las imágenes y funciones de esta página corresponden a `main`, posterior a la RC1.
+[Descarga v0.2.0-rc1](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1) y verifica la [suma SHA-256 y las notas de instalación](docs/release-notes-0.2.0-rc1.md) antes de ejecutar el instalador sin firmar. Se instala para tu usuario sin permisos de administrador. Abre Capturador desde Inicio. Se prueba en Windows 11; Windows 10 sigue sin validar.
 
 <details>
 <summary>Compilar la última versión para Windows</summary>
@@ -84,7 +84,22 @@ cargo build --release --locked
 
 ### Linux
 
-Linux está en pruebas. Necesitas Git, Bash, [rustup](https://rustup.rs/), herramientas de compilación de C/C++, controladores Vulkan, [cabeceras de GStreamer](docs/scroll-manual.md) y las [dependencias del escritorio](docs/linux-validacion.md). Desde una copia nueva:
+Linux está en pruebas. Consulta [qué pruebas de escritorio quedan pendientes](docs/linux-validacion.md#validación-de-la-candidata).
+
+Descarga los [artefactos Linux de v0.2.0-rc1](https://github.com/javicordero/capturador/releases/tag/v0.2.0-rc1) (compilados en Ubuntu 24.04, glibc 2.39 o posterior):
+
+```bash
+# Tarball por usuario, sin root:
+tar -xzf Capturador-0.2.0-x86_64.tar.gz
+PREFIX="$HOME/.local" bash Capturador-0.2.0-x86_64/install.sh
+~/.local/bin/capturador
+
+# O paquete Debian/Ubuntu:
+sudo apt install ./capturador_0.2.0-1_amd64.deb
+capturador
+```
+
+Para compilar desde el código necesitas Git, Bash, [rustup](https://rustup.rs/), herramientas de compilación de C/C++, controladores Vulkan, [cabeceras de GStreamer](docs/scroll-manual.md) y las [dependencias del escritorio](docs/linux-validacion.md). Desde una copia nueva:
 
 ```bash
 git clone https://github.com/javicordero/capturador.git
@@ -101,13 +116,14 @@ PREFIX="$HOME/.local" bash Capturador-*/install.sh
 
 ![Panel claro con la fila de modos de captura desplegada](docs/capturas/actual/panel-modos-claro.png)
 
-- **Captura un menú paso a paso.** Inicia una sesión y avanza sin parar a guardar. Un contador flotante te dice cuántas capturas llevas.
-- **Pega el lote.** En Windows, pega todos los archivos en una carpeta o la última imagen en un editor. En Linux, Rune ofrece los archivos, las rutas y el último PNG (hasta 32 MiB) en una misma operación. Depende del backend y del destino.
-- **Crea una sola ilustración.** Abre la galería desde el contador, ordena los pasos y combínalos en un PNG.
-- **Ten una referencia a la vista.** Fija una captura sobre las demás ventanas mientras trabajas.
-- **Recupera capturas.** Consulta el historial local, elige cuánto tiempo conservarlo o límpialo desde Ajustes.
-- **Capturar (Linux).** En X11 nativo con XTEST, arrastra al borde inferior de la ventana o gira la rueda hacia abajo sin soltar el botón. Suelta para terminar. En Wayland, deja activa la página, comparte el monitor y permite controlar el teclado. Mantén el botón izquierdo pulsado en el borde inferior de la pantalla o gira la rueda hacia abajo durante el arrastre. El recuadro de selección sigue visible mientras la página se desplaza en directo: la aplicación envía pulsaciones de flecha abajo a la ventana activa hasta que sueltes. Mantén el foco en la página, fuera de campos de texto. `Esc` cancela durante la selección y clic derecho cancela. Si compartes una ventana o no hay control automático, desplaza manualmente tras soltar y pulsa **Terminar**. [Requisitos y límites](docs/scroll-manual.md).
-- **Captura una página larga (Windows).** Elige **Modos → Scroll**, mantén pulsado el botón izquierdo sobre la ventana y baja despacio para que las vistas se solapen. Deja el puntero en el borde inferior para avanzar automáticamente. Suelta para terminar o pulsa `Esc` para cancelar. Los saltos grandes y la carga diferida pueden dejar huecos.
+- **Captura un menú paso a paso.** Inicia una sesión y captura cada paso sin parar a guardar. Un contador flotante y las miniaturas apiladas te muestran cuántas llevas; selecciona varias para actuar sobre ellas a la vez.
+- **Captura una página larga con scroll.** En Windows, elige **Modos → Scroll**, mantén pulsado el botón izquierdo sobre la ventana y baja despacio para que las vistas se solapen. Deja el puntero en el borde inferior para avanzar automáticamente. Suelta para terminar o pulsa `Esc` para cancelar. Los saltos grandes y la carga diferida pueden dejar huecos. En X11 nativo de Linux con XTEST, arrastra al borde inferior de la ventana o gira la rueda hacia abajo sin soltar el botón; suelta para terminar. En Wayland, deja activa la página, comparte el monitor y permite controlar el teclado: mantén pulsado el botón izquierdo en el borde inferior de la pantalla o gira la rueda hacia abajo durante el arrastre. El recuadro de selección sigue visible mientras la página se desplaza en directo: la aplicación envía pulsaciones de flecha abajo a la ventana activa hasta que sueltes. Mantén el foco en la página, fuera de campos de texto. `Esc` cancela durante la selección y clic derecho cancela. Si compartes una ventana o no hay control automático, desplaza manualmente tras soltar y pulsa **Terminar**. [Requisitos y límites](docs/scroll-manual.md).
+- **Arrastra la captura donde quieras (una captura o todo el lote).** Desde el aviso tras capturar o desde la galería (ábrela desde el contador), arrastra una captura o la selección completa a una carpeta, un editor u otra aplicación como archivos PNG reales en modo copia. Para pegar con `Ctrl+V`: en Windows todos los archivos van a una carpeta y la última imagen a un editor; en Linux, Rune ofrece archivos, rutas y el último PNG (hasta 32 MiB) juntos, según el backend y el destino.
+- **Fija capturas en pantalla.** Deja una o varias capturas encima de las demás ventanas mientras trabajas. Arrástralas o muévelas con las flechas y usa su barra para guardar, copiar, copiar la ruta, mostrar en carpeta, abrir o quitarla del lote; `Esc` o el botón Desfijar la cierra.
+- **Guardar, copiar, copiar ruta, abrir y mostrar en carpeta.** Estas acciones están en el aviso, la galería y una captura fijada, para una captura o para la selección o el lote. Guardar un archivo abre el diálogo de archivo y guardar varios pide una carpeta; si el nombre existe se añade un sufijo y nunca se sobrescribe. Copiar publica los archivos y ofrece la última captura como imagen; copiar ruta copia texto plano, una por línea; abrir usa el visor predeterminado y mostrar en carpeta enseña el archivo en el explorador de archivos.
+- **Reordena y combina el lote.** Abre la galería desde el contador, ordena los pasos y combina la selección o todo el lote en horizontal, vertical o cuadrícula de dos columnas en un PNG nuevo; los originales quedan intactos.
+- **Modos de captura.** Región, ventana visible elegida, monitor bajo el puntero, monitor principal y escritorio virtual completo. `Impr Pant` siempre lanza Región; el resto se elige en el panel. PNG a tamaño real 1:1 sin reescalar; `Esc` cancela sin tocar el lote. En Wayland, el portal del escritorio decide qué opciones están disponibles.
+- **Historial local.** Revisa capturas anteriores, ajusta la retención en días, número de copias y MB totales, protege las N copias más recientes y limpia solo las copias gestionadas tras una vista previa y confirmación. El historial y las preferencias se quedan en tu equipo; Capturador funciona sin conexión, sin cuentas ni telemetría.
 
 ## Rendimiento
 

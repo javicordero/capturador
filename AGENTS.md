@@ -12,6 +12,11 @@ Consulta `../rune-desktop-guidelines/README.md` y
 Mantén la ficha `../rune-desktop-guidelines/paletas/capturador.md`
 al cambiar la identidad visual o los datos del repositorio.
 
+Para las versiones Linux, aplica «Compatibilidad y lanzamientos» de
+`../rune-desktop-guidelines/arquitectura-linux.md` y registra los resultados
+en la [matriz de Capturador](docs/linux-validacion.md#validación-de-la-candidata).
+Conserva la comprobación de componentes compartidos en todos los canales.
+
 ## Rendimiento para la web
 
 - Sigue `../rune-desktop-guidelines/rendimiento/README.md`. El identificador de
