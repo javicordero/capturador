@@ -1,5 +1,5 @@
 //! Selector y captura continua con el portal de escritorio.
-//! El desplazamiento automático solo se habilita con un monitor y puntero autorizados.
+//! El desplazamiento automático solo se habilita con un monitor y teclado autorizados.
 use super::State;
 use crate::platform::capture::{
     Region,
@@ -28,7 +28,6 @@ enum Command {
     Resize(Crop),
     Start(Crop),
     Live(Crop),
-    Released,
     Advance(Direction),
     Edge(Option<Direction>),
     Unavailable,
@@ -58,7 +57,6 @@ enum Direction {
 #[derive(Default)]
 struct Extension {
     live: bool,
-    fixed: bool,
     edge: Option<Instant>,
     zone: Option<Direction>,
     wheel: f32,
@@ -177,17 +175,12 @@ fn cancel_overlay(s: &mut OverlayState, tx: &mut Tx) {
     }
 }
 
-fn overlay_key(keys: &mut Keys, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    let command = match e.key {
-        rune::Key::Escape => {
-            tx.close_window();
-            Command::Cancel
-        }
-        rune::Key::Enter if keys.fixed => Command::Finish,
-        rune::Key::Text(ref t) if keys.fixed && t == " " => Command::Edge(None),
-        _ => return false,
-    };
-    let _ = keys.send.send(command);
+fn overlay_key(send: &mut Sender<Command>, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if e.key != rune::Key::Escape {
+        return false;
+    }
+    tx.close_window();
+    let _ = send.send(Command::Cancel);
     true
 }
 
@@ -293,25 +286,6 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                         },
                     ),
             );
-        if s.extension.fixed {
-            // Fuera del marco interceptar el puntero sin reenviar la rueda.
-            let x = crop.left as f32 * scale;
-            let y = crop.top as f32 * scale;
-            let right = x + crop.width as f32 * scale;
-            let bottom = y + crop.height as f32 * scale;
-            let mut layer = el().size(fw * scale, fh * scale).child(outline);
-            for (left, top, width, height) in [
-                (0., 0., fw * scale, y),
-                (0., bottom, fw * scale, fh * scale - bottom),
-                (0., y, x, bottom - y),
-                (right, y, fw * scale - right, bottom - y),
-            ] {
-                if width > 0. && height > 0. {
-                    layer = layer.child(el().absolute(left, top).size(width, height).hit());
-                }
-            }
-            return row().w_full().h_full().center().child(layer);
-        }
         let selector = el()
             .key("preview")
             .size(fw * scale, fh * scale)
@@ -341,7 +315,7 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                     let _ = s.send.send(Command::Resize(next));
                 }
                 if d.phase == rune::Phase::Up {
-                    let _ = s.send.send(Command::Released);
+                    let _ = s.send.send(Command::Finish);
                     return;
                 }
                 let edge = d.h - d.y <= edge_zone(d.h)
@@ -378,11 +352,9 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
             let valid = next.width > 0 && next.height > 0;
             let live = s.extension.live;
             if released && (valid || live) {
-                if !live {
-                    s.preview = None;
-                }
+                s.preview = None;
                 let _ = s.send.send(if live {
-                    Command::Released
+                    Command::Finish
                 } else {
                     Command::Start(next)
                 });
@@ -654,14 +626,14 @@ fn extend(
     frames: &mut Frames,
     stitch: &mut Live,
     rx: &mpsc::Receiver<Command>,
-    mut pending: Motion,
     mut scroll: impl FnMut(Direction) -> Result<()>,
 ) -> Result<bool> {
     let started = Instant::now();
     let mut next = started;
+    let mut pending = Motion::default();
     // En KWin la confirmación de presentación de Rune puede quedar pendiente
     // incluso con el marco ya visible en PipeWire. Drenar la transición sin
-    // enviar impulsos antes de aplicar la región de entrada.
+    // enviar impulsos si el usuario ya soltó el botón.
     for _ in 0..4 {
         frames.poll_for(Duration::from_millis(16), |_, _, _| Ok(()))?;
     }
@@ -683,7 +655,7 @@ fn extend(
             "Scroll: timeout"
         );
         // Si un repintado largo ocultó las filas comunes, conservar el
-        // gesto sin enviar giros hasta verificar que llegó el avance.
+        // gesto sin enviar teclas hasta verificar que llegó el avance.
         if let Some(deadline) = pending.resume_before {
             if Instant::now() >= deadline {
                 pending = Motion::default();
@@ -877,16 +849,11 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
 
 // Rune cancela el arrastre al perder el foco de teclado. Solo esta capa
 // transparente toma las teclas; el selector conserva el ratón al volver a Chrome.
-struct Keys {
-    send: Sender<Command>,
-    fixed: bool,
-}
-
-fn keyboard_view(_: &Keys, _: &mut Cx<Keys>) -> El {
+fn keyboard_view(_: &Sender<Command>, _: &mut Cx<Sender<Command>>) -> El {
     el()
 }
 
-fn keyboard_spec(display: DisplayTarget) -> rune::ConfiguredOverlay<Keys> {
+fn keyboard_spec(display: DisplayTarget) -> rune::ConfiguredOverlay<Sender<Command>> {
     OverlaySpec::new("capturador-escape", (1., 1.), keyboard_view)
         .options(OverlayOptions {
             display,
@@ -929,14 +896,7 @@ fn overlay_session(
     let windows = kwin::windows(monitor, (w, h), &data);
     let first = Pixels::from_rgba(w as u32, h as u32, data);
     let preview = first.clone();
-    // Rune solo enumera las pantallas en el hilo de interfaz.
-    let (outputs, output_rx) = mpsc::sync_channel(1);
-    handle.update(move |_, _| {
-        let _ = outputs.send((overlay_display(monitor), rune::displays().len() == 1));
-    });
-    let (display, single_output) = output_rx
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap_or((DisplayTarget::UnderPointer, false));
+    let display = overlay_display(monitor);
     let keyboard_display = display.clone();
     let keyboard_send = send.clone();
     let overlay: OverlayHandle<OverlayState> = handle.overlay(move || {
@@ -952,15 +912,7 @@ fn overlay_session(
         };
         (selector_spec(display), state)
     });
-    let keyboard = handle.overlay(move || {
-        (
-            keyboard_spec(keyboard_display),
-            Keys {
-                send: keyboard_send,
-                fixed: false,
-            },
-        )
-    });
+    let keyboard = handle.overlay(move || (keyboard_spec(keyboard_display), keyboard_send));
     overlay.show();
     keyboard.show();
     keyboard.request_keys();
@@ -998,36 +950,16 @@ fn overlay_session(
                 rgba: still.rgba,
             }));
         }
-        // El grab implícito de Wayland devuelve incluso la rueda del portal
-        // al selector. Fijar primero el recorte y abrir un hueco al soltar.
-        let mut crop = crop;
-        let mut pending = Motion::default();
-        loop {
-            match rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
-                Ok(Command::Resize(next)) => crop = next,
-                Ok(Command::Advance(dir)) => pending.advance(dir),
-                Ok(Command::Edge(dir)) => pending.edge = dir,
-                Ok(Command::Released) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => bail!("Selection timeout"),
-                _ => return Ok(None),
-            }
-        }
         let mut stitch = first
             .with_rgba(|_, _, bytes| Live::new(crop, bytes))
             .context("Missing preview")??;
         drop(first);
+        // Esperar a que el compositor devuelva el teclado antes de enviar flechas.
+        close_overlay(&keyboard);
         let _excluded = focus::activate(crop, monitor)?;
-        // Las zonas de entrada solo cubren el monitor del selector.
-        // Con varias salidas dejar que el usuario gire la rueda directamente.
-        if monitor.is_none() || !single_output {
-            pending = Motion::default();
-        }
-        overlay.update(|s, _| s.extension.fixed = true);
-        overlay.set_input(OverlayInput::Regions);
-        keyboard.update(|keys, _| keys.fixed = true);
         #[cfg(debug_assertions)]
-        eprintln!("scroll: marco fijo, rueda directa; selector excluido={_excluded}");
-        if !extend(frames, &mut stitch, &rx, pending, |dir| {
+        eprintln!("scroll: selector excluido={_excluded}");
+        if !extend(frames, &mut stitch, &rx, |dir| {
             remote.scroll(dir == Direction::Up)
         })? {
             return Ok(None);
@@ -1046,7 +978,7 @@ fn overlay_session(
 
 pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String> {
     // X11 nativo: overlay real con auto-scroll por el borde inferior (sin portal).
-    // En Wayland se negocia una sesión conjunta de pantalla y puntero.
+    // En Wayland se negocia una sesión conjunta de pantalla y teclado.
     #[cfg(target_os = "linux")]
     if let Some(result) = crate::platform::capture::try_x11_scroll() {
         return result;
@@ -1121,7 +1053,7 @@ pub(crate) fn standalone() -> Result<Option<Region>, String> {
 mod tests {
     use super::*;
     #[test]
-    fn overlay_queues_wheel_then_passes_input_inside_fixed_crop() {
+    fn overlay_scrolls_before_release_and_stops_on_up() {
         let (send, rx) = mpsc::channel();
         let pixels = Pixels::new();
         pixels.set(320, 200, vec![255; 320 * 200 * 4]);
@@ -1176,30 +1108,11 @@ mod tests {
         assert_eq!(rt.state.crop.width, 185);
         rt.pointer_up(x + 105., y + 60.);
         rt.frame(0.02);
-        let mut released = false;
-        while let Ok(cmd) = rx.try_recv() {
-            assert!(!released);
-            released = matches!(cmd, Command::Released);
-        }
-        assert!(released);
-        rt.update(|s, _| s.extension.fixed = true);
-        rt.frame(0.02);
-        let covered = |x, y| {
-            rt.hit_regions()
-                .iter()
-                .any(|&[a, b, w, h]| x >= a && x < a + w && y >= b && y < b + h)
-        };
-        assert!(!covered(x, y));
-        for (a, b) in [(1., y), (319., y), (x, 1.), (x, 199.)] {
-            assert!(covered(a, b), "{:?}", rt.hit_regions());
-        }
-        rt.wheel_event(wheel(-40.));
-        assert!(rx.try_recv().is_err());
-        let mut keys = keyboard_runtime(rt.state.send.clone());
-        keys.update(|k, _| k.fixed = true);
-        keys.key(rune::Key::Enter.into());
-        keys.frame(0.);
-        assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
+        let mut pending = Motion::default();
+        assert_eq!(
+            live_commands(&rx, &mut pending, &mut rt.state.crop),
+            Some(true)
+        );
     }
 
     #[test]
@@ -1263,7 +1176,7 @@ mod tests {
         assert!(matches!(rx.try_recv(), Ok(Command::Edge(None))));
         rt.pointer_up(250., 65.);
         rt.frame(0.01);
-        assert!(matches!(rx.try_recv(), Ok(Command::Released)));
+        assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
     }
     #[test]
     fn bottom_edge_starts_once_and_stops_when_pointer_leaves_zone() {
@@ -1324,7 +1237,7 @@ mod tests {
         rt.pointer_up(260., 110.);
         rt.frame(0.01);
         assert!(matches!(rx.try_recv(), Ok(Command::Resize(c)) if c.height==80));
-        assert!(matches!(rx.try_recv(), Ok(Command::Released)));
+        assert!(matches!(rx.try_recv(), Ok(Command::Finish)));
         for _ in 0..40 {
             rt.frame(0.01);
         }
@@ -1351,16 +1264,11 @@ mod tests {
         ext.fire(deadline, bottom, &send);
         assert!(rx.try_recv().is_err());
     }
-    fn keyboard_runtime(send: Sender<Command>) -> rune::Runtime<Keys> {
+    fn keyboard_runtime(send: Sender<Command>) -> rune::Runtime<Sender<Command>> {
         let spec = keyboard_spec(DisplayTarget::UnderPointer);
         assert_eq!(spec.options.keys, KeyPolicy::Exclusive);
         assert_eq!(spec.options.input, OverlayInput::None);
-        let mut rt = rune::Runtime::new(
-            Keys { send, fixed: false },
-            keyboard_view,
-            (1., 1.),
-            rune::Env::new(false, 1.),
-        );
+        let mut rt = rune::Runtime::new(send, keyboard_view, (1., 1.), rune::Env::new(false, 1.));
         rt.on_key = Some(overlay_key);
         rt.frame(0.);
         rt
@@ -1570,7 +1478,7 @@ mod tests {
         let mut delayed = None;
         let start = Instant::now();
         assert!(
-            extend(&mut frames, &mut stitch, &rx, Motion::default(), |dir| {
+            extend(&mut frames, &mut stitch, &rx, |dir| {
                 assert_eq!(dir, Direction::Down);
                 ticks += 1;
                 if ticks == 1 {

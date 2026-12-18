@@ -1,8 +1,9 @@
-//! El portal solo recibe giros de rueda una vez liberado el arrastre.
+//! Durante el arrastre Wayland retiene la rueda en el selector. El teclado
+//! permanece en la aplicación activa y se envían pulsaciones de las flechas verticales.
 use anyhow::{Context, Result, bail, ensure};
 use ashpd::desktop::{
     PersistMode, ResponseError,
-    remote_desktop::{Axis, DeviceType, RemoteDesktop},
+    remote_desktop::{DeviceType, KeyState, RemoteDesktop},
     screencast::{CursorMode, Screencast, SourceType},
 };
 use std::{
@@ -12,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-const TOKEN_FILE: &str = "portal-scroll-pointer-token";
+const TOKEN_FILE: &str = "portal-scroll-keyboard-token";
 
 fn token_path() -> Option<PathBuf> {
     let mut path = crate::preferences::default_path().ok()?;
@@ -97,8 +98,8 @@ impl ScrollInjector {
                 proxy
                     .available_device_types()
                     .await?
-                    .contains(DeviceType::Pointer),
-                "Sin puntero"
+                    .contains(DeviceType::Keyboard),
+                "Sin teclado"
             );
             let cast = Screencast::new().await?;
             let sources = cast.available_source_types().await? & SourceType::Monitor;
@@ -114,7 +115,7 @@ impl ScrollInjector {
             proxy
                 .select_devices(
                     &session.0,
-                    DeviceType::Pointer.into(),
+                    DeviceType::Keyboard.into(),
                     restore_token,
                     PersistMode::ExplicitlyRevoked,
                 )
@@ -170,7 +171,7 @@ impl ScrollInjector {
         let monitor = stream.source_type() == Some(SourceType::Monitor)
             || (stream.source_type().is_none() && stream.position().is_some());
         let size = stream.size().filter(|&(w, h)| monitor && w > 0 && h > 0);
-        let authorized = monitor && selected.devices().contains(DeviceType::Pointer);
+        let authorized = monitor && selected.devices().contains(DeviceType::Keyboard);
         let monitor_bounds = size.and_then(|(w, h)| stream.position().map(|(x, y)| (x, y, w, h)));
         let fd = cast.open_pipe_wire_remote(&session.0).await?;
         Ok(Some(Self {
@@ -209,12 +210,16 @@ impl ScrollInjector {
     }
 
     pub fn scroll(&self, up: bool) -> Result<()> {
-        ensure!(self.authorized, "Sin puntero");
-        async_io::block_on(self.proxy.notify_pointer_axis_discrete(
-            &self.session.0,
-            Axis::Vertical,
-            if up { -1 } else { 1 },
-        ))?;
+        let key = if up { 103 } else { 108 }; // Linux evdev, sin el desplazamiento XKB.
+        ensure!(self.authorized, "Sin teclado");
+        async_io::block_on(async {
+            self.proxy
+                .notify_keyboard_keycode(&self.session.0, key, KeyState::Pressed)
+                .await?;
+            self.proxy
+                .notify_keyboard_keycode(&self.session.0, key, KeyState::Released)
+                .await
+        })?;
         Ok(())
     }
 }
