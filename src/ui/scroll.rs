@@ -157,6 +157,35 @@ struct OverlayState {
     send: Sender<Command>,
 }
 
+fn close_overlay(overlay: &OverlayHandle<OverlayState>) {
+    overlay.release_keys();
+    overlay.hide();
+    // Esperar la confirmación de Wayland antes de restaurar las ventanas.
+    // Si termina el bucle de eventos, no bloquear al trabajador indefinidamente.
+    let (tx, rx) = mpsc::channel();
+    overlay.after_hidden(move |_, _| {
+        let _ = tx.send(());
+    });
+    let _ = rx.recv_timeout(Duration::from_secs(1));
+    overlay.close();
+}
+
+fn cancel_overlay(s: &mut OverlayState, tx: &mut Tx) {
+    if s.preview.take().is_some() {
+        s.extension = Extension::default();
+        tx.close_window();
+        let _ = s.send.send(Command::Cancel);
+    }
+}
+
+fn overlay_key(s: &mut OverlayState, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if e.key != rune::Key::Escape {
+        return false;
+    }
+    cancel_overlay(s, tx);
+    true
+}
+
 fn overlay_unavailable(s: &mut OverlayState, availability: Availability, _: &mut Tx) {
     if availability == Availability::Unavailable {
         let _ = s.send.send(Command::Unavailable);
@@ -183,6 +212,40 @@ fn overlay_display(monitor: Option<(i32, i32, i32, i32)>) -> DisplayTarget {
 // El monitor compartido incluye el panel de Plasma bajo la ventana maximizada.
 fn edge_zone(height: f32) -> f32 {
     (height * 0.1).clamp(24., 72.)
+}
+
+// Rune consume Esc durante un arrastre y lo entrega como Drag::escaped().
+// select_pixels conserva el dibujo compartido, pero su callback convierte
+// ese gesto en un recorte vacío indistinguible de un clic en (0, 0).
+fn selection<S: 'static>(
+    pixels: &Pixels,
+    crop: Crop,
+    bounds: (f32, f32),
+    accent: rune::Color,
+    cancel: fn(&mut S, &mut Tx),
+    update: impl Fn(&mut S, Crop, bool, &mut Tx) + 'static,
+) -> El {
+    desktop_region::select_pixels(pixels, crop, bounds, accent, |_: &mut S, _, _, _| {}).on_drag(
+        move |s: &mut S, d, tx| {
+            if d.escaped() {
+                cancel(s, tx);
+                return;
+            }
+            let mut next = Crop {
+                frame: crop.frame,
+                ..Default::default()
+            };
+            if !d.cancelled() && d.w > 0. && d.h > 0. {
+                let span = |a: f32, b: f32, size: f32, pixels: i32| {
+                    let coord = |v: f32| ((v / size).clamp(0., 1.) * pixels as f32).round() as i32;
+                    (coord(a.min(b)), (coord(a) - coord(b)).abs())
+                };
+                (next.left, next.width) = span(d.start_x, d.x, d.w, crop.frame.0);
+                (next.top, next.height) = span(d.start_y, d.y, d.h, crop.frame.1);
+            }
+            update(s, next, d.phase == rune::Phase::Up && !d.cancelled(), tx);
+        },
+    )
 }
 
 fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
@@ -239,9 +302,9 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
             .key("preview")
             .size(fw * scale, fh * scale)
             .cursor(rune::Cursor::Crosshair)
-            .on_drag(|s: &mut OverlayState, d, _| {
+            .on_drag(|s: &mut OverlayState, d, tx| {
                 if d.cancelled() || d.w <= 0. || d.h <= 0. {
-                    let _ = s.send.send(Command::Cancel);
+                    cancel_overlay(s, tx);
                     return;
                 }
                 let coord = |v: f32, size: f32, pixels: i32| {
@@ -284,18 +347,20 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
                 }
                 true
             })
-            .on_secondary_press(|s: &mut OverlayState, _, _| {
-                let _ = s.send.send(Command::Cancel);
-            })
+            .on_secondary_press(|s: &mut OverlayState, _, tx| cancel_overlay(s, tx))
             .child(outline);
         return row().w_full().h_full().center().child(selector);
     }
-    let selector = desktop_region::select_pixels(
+    let selector = selection(
         pixels,
         crop,
         (w, h),
         accent,
+        cancel_overlay,
         move |s: &mut OverlayState, next, released, _| {
+            if s.preview.is_none() {
+                return;
+            }
             let valid = next.width > 0 && next.height > 0;
             let live = s.extension.live;
             if released && (valid || live) {
@@ -341,9 +406,7 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
         }
         true
     })
-    .on_secondary_press(|s: &mut OverlayState, _, _| {
-        let _ = s.send.send(Command::Cancel);
-    });
+    .on_secondary_press(|s: &mut OverlayState, _, tx| cancel_overlay(s, tx));
     row().w_full().h_full().center().child(selector)
 }
 
@@ -401,11 +464,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let crop = c.crop;
     if let Some(pixels) = &c.preview {
         let (w, h) = cx.window_size();
-        let selector = desktop_region::select_pixels(
+        let selector = selection(
             pixels,
             crop,
             (w - 40., h - 130.),
             accent,
+            |s, _| command(s, Command::Cancel),
             |s: &mut State, next, released, tx| {
                 if let Some(c) = &mut s.scroll {
                     c.crop = next;
@@ -829,14 +893,16 @@ fn overlay_session(
         .options(OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
             display: overlay_display(monitor),
-            keys: KeyPolicy::None,
+            keys: KeyPolicy::Exclusive,
             input: OverlayInput::All,
             ..OverlayOptions::default()
         })
+        .on_key(overlay_key)
         .on_availability(overlay_unavailable);
         (spec, state)
     });
     overlay.show();
+    overlay.request_keys();
     let run = || -> Result<Option<Region>> {
         let end = Instant::now() + Duration::from_secs(180);
         let mut armed = None;
@@ -847,6 +913,7 @@ fn overlay_session(
                 Ok(Command::Start(c)) => break (c, false),
                 Ok(Command::Live(c)) => break (c, true),
                 Ok(Command::Unavailable) => return Err(OverlayUnavailable.into()),
+                Ok(Command::Cancel) => return Ok(None),
                 Err(mpsc::RecvTimeoutError::Timeout) if until < end => {
                     armed = None;
                     overlay.update(move |s, _| {
@@ -874,6 +941,9 @@ fn overlay_session(
             .with_rgba(|_, _, bytes| Live::new(crop, bytes))
             .context("Missing preview")??;
         drop(first);
+        // El desplazamiento se inyecta en la ventana activa: soltar el teclado
+        // antes de enfocarla evita que el selector se quede las flechas.
+        overlay.release_keys();
         let excluded = focus::activate(crop, monitor)?;
         if excluded {
             overlay.update(|s, _| s.extension.tinted = true);
@@ -892,7 +962,7 @@ fn overlay_session(
     if let Err(e) = &result {
         eprintln!("scroll: {e:#}");
     }
-    overlay.close();
+    close_overlay(&overlay);
     result
 }
 
@@ -1175,6 +1245,52 @@ mod tests {
         ext.fire(deadline, bottom, &send);
         assert!(rx.try_recv().is_err());
     }
+    #[test]
+    fn escape_dismisses_selection_even_during_a_drag() {
+        for phase in 0..=2 {
+            let (send, rx) = mpsc::channel();
+            let state = OverlayState {
+                windows: vec![],
+                preview: Some(Pixels::from_rgba(320, 200, vec![255; 320 * 200 * 4])),
+                crop: Crop {
+                    frame: (320, 200),
+                    ..Default::default()
+                },
+                extension: Extension::default(),
+                send,
+            };
+            let mut rt =
+                rune::Runtime::new(state, overlay_view, (320., 200.), rune::Env::new(false, 1.));
+            rt.on_key = Some(overlay_key);
+            rt.frame(0.);
+            rt.pointer_move(40., 50.);
+            rt.key(rune::Key::Enter.into());
+            rt.frame(0.);
+            assert_eq!(rt.cursor(), rune::Cursor::Crosshair);
+            assert!(rx.try_recv().is_err());
+            if phase >= 1 {
+                rt.pointer_down(40., 50.);
+            }
+            if phase == 2 {
+                rt.pointer_move(171., 101.);
+            }
+            rt.key(rune::Key::Escape.into());
+            rt.frame(0.);
+            assert!(
+                matches!(rx.try_recv(), Ok(Command::Cancel)),
+                "phase {phase}"
+            );
+            assert!(rt.find("preview").is_none());
+            assert_ne!(rt.cursor(), rune::Cursor::Crosshair);
+            rt.pointer_up(171., 101.);
+            rt.pointer_down(40., 50.);
+            rt.pointer_move(171., 101.);
+            rt.pointer_up(171., 101.);
+            rt.frame(0.);
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
     #[test]
     fn release_starts_a_region_without_a_mode_or_start_button() {
         for (lang, dark) in [(Language::Es, true), (Language::En, false)] {
