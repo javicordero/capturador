@@ -166,6 +166,16 @@ plugin files plus `gst-plugin-scanner` into `usr/lib/gstreamer-1.0/` before
 reports `GStreamer: missing pipewiresrc, videoconvert` in
 `--desktop-capabilities` even on a host with the plugins installed.
 
+After `linuxdeploy` runs, the script replaces its default `AppRun` symlink
+with a small wrapper script. A symlink lets the bundled plugins resolve
+their `libgst*` dependencies (`RUNPATH $ORIGIN` = `usr/lib/gstreamer-1.0`)
+against the host libraries, which breaks on a distribution newer than the
+build host (mixed GStreamer symbols, e.g. `gst_vec_deque_free`). The wrapper
+prepends `$APPDIR/usr/lib` to `LD_LIBRARY_PATH`, the bundled plugin
+directory to `GST_PLUGIN_PATH` and sets `GST_PLUGIN_SCANNER` to the bundled
+scanner (keeping any user values after them), then `exec`s the real binary
+with the original arguments.
+
 `linuxdeploy`'s bundled `strip` (binutils 2.35) cannot read RELR sections
 (`.relr.dyn`) in current distribution libraries; on Arch Linux the build
 fails with `unknown type [0x13] section '.relr.dyn'`. Extract the

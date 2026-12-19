@@ -87,7 +87,42 @@ cp "$LINUX_DIR/$APP_ID.desktop" "$APPDIR/$APP_ID.desktop"
 cp "$LINUX_DIR/icons/hicolor/512x512/apps/$APP_NAME.png" "$APPDIR/$APP_NAME.png"
 cp "$LINUX_DIR/icons/hicolor/512x512/apps/$APP_NAME.png" "$APPDIR/.DirIcon"
 
+# linuxdeploy leaves AppRun as a symlink to the binary. The main binary
+# finds its bundled libraries through RUNPATH $ORIGIN/../lib, but the
+# bundled GStreamer plugins carry RUNPATH $ORIGIN (= usr/lib/gstreamer-1.0),
+# which does not contain libgstbase & friends, so they resolve against the
+# host libraries. On a distro newer than the build host that mixes GStreamer
+# versions (e.g. undefined symbol gst_vec_deque_free) and every bundled
+# plugin fails to load. Replace the symlink with a small wrapper that puts
+# the bundled libraries and plugins first (keeping any user values after
+# them) and execs the real binary, preserving arguments and exit status.
+install_app_run_wrapper() {
+    rm -f "$APPDIR/AppRun"
+    cat > "$APPDIR/AppRun" <<'APP_RUN_EOF'
+#!/bin/sh
+# Capturador AppImage entry point: prefer the bundled libraries and
+# GStreamer plugins over the host ones, then exec the real binary.
+APPDIR=${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}
+export APPDIR
+if [ -d "$APPDIR/usr/lib" ]; then
+    LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH
+fi
+if [ -d "$APPDIR/usr/lib/gstreamer-1.0" ]; then
+    GST_PLUGIN_PATH="$APPDIR/usr/lib/gstreamer-1.0${GST_PLUGIN_PATH:+:$GST_PLUGIN_PATH}"
+    export GST_PLUGIN_PATH
+    if [ -x "$APPDIR/usr/lib/gstreamer-1.0/gst-plugin-scanner" ]; then
+        GST_PLUGIN_SCANNER="$APPDIR/usr/lib/gstreamer-1.0/gst-plugin-scanner"
+        export GST_PLUGIN_SCANNER
+    fi
+fi
+exec "$APPDIR/usr/bin/capturador" "$@"
+APP_RUN_EOF
+    chmod +x "$APPDIR/AppRun"
+}
+
 if [ "$APPDIR_ONLY" -eq 1 ]; then
+    install_app_run_wrapper
     note "AppDir ready: $APPDIR"
     exit 0
 fi
@@ -164,6 +199,9 @@ if [ -n "$LINUXDEPLOY" ]; then
 else
     warn "linuxdeploy not found: the AppImage will use the system libraries"
 fi
+
+# Install the wrapper after linuxdeploy, which (re)creates AppRun as a symlink.
+install_app_run_wrapper
 
 if [ -z "$APPIMAGETOOL" ]; then
     die "appimagetool not found; install it or use --appdir-only"
