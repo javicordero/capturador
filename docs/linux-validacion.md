@@ -164,6 +164,55 @@ la distribución Linux (AppImage y sus arreglos de CI/empaquetado).
   historial en `~/.local/share/Capturador` no viven en el AppImage y se
   conservan.
 
+### 1.0.2 · 19 de diciembre de 2026 — Corrección del AppImage
+
+Candidata para el próximo tag `v1.0.2`: corrección de empaquetado
+(`a121636`) y bump de versión sobre `e41d6d1` (`093bae4` y esta
+documentación). Entre `v1.0.1` (`e41d6d1`) y esta candidata no hay
+cambios en `src/`, `tests/`, `Cargo.toml` (salvo la versión) ni
+`vendor/`: el código de la app no cambia; solo cambia el `AppRun` del
+AppImage.
+
+- **Hallazgo en el asset publicado de 1.0.1:** en el host Arch,
+  `--desktop-capabilities` del AppImage publicado (build Ubuntu 24.04)
+  reporta `GStreamer: falta pipewiresrc, videoconvert`. Los plugins
+  empaquetados cargan contra `/usr/lib/libgstbase-1.0.so.0` del sistema
+  (`undefined symbol gst_vec_deque_free`) porque el `AppRun` de
+  linuxdeploy es un symlink sin wrapper y el RUNPATH del plugin es
+  `$ORIGIN` (`usr/lib/gstreamer-1.0`), que no contiene `libgstbase`.
+  El AppImage local de Arch daba OK en el mismo host y el publicado
+  también forzando `LD_LIBRARY_PATH`/`GST_PLUGIN_PATH` a su `usr/lib`.
+- **Corrección (`a121636`):** `build-appimage.sh` sustituye el symlink
+  `AppRun` por un wrapper que antepone `$APPDIR/usr/lib` a
+  `LD_LIBRARY_PATH`, el directorio de plugins empaquetados a
+  `GST_PLUGIN_PATH` y fija `GST_PLUGIN_SCANNER` al scanner empaquetado
+  (conservando los valores previos del usuario detrás), y hace `exec` del
+  binario real preservando argumentos y código de salida. Se instala tras
+  linuxdeploy (que recrea el symlink) y también en `--appdir-only`. La
+  lógica de descubrimiento de `gst-plugin-scanner` (layouts Arch y
+  Ubuntu, `79ffcda`) no cambia.
+- **Suite:** `cargo test --locked`: 1113 passed, 0 failed, 22 ignored,
+  tanto antes de la corrección como con el bump a 1.0.2 aplicado.
+- **Verificación local (Arch, antes de publicar):** rebuild del AppImage
+  con `--skip-build` (linuxdeploy extraído de `79ffcda`-era y
+  appimagetool vía `--appimage-extract-and-run`): `--desktop-capabilities`
+  dice `GStreamer: OK` sin forzar el entorno, vía FUSE, con
+  `--appimage-extract-and-run` y lanzando el `AppRun` del AppDir. Como
+  control de la regresión, el contenido extraído del AppImage publicado
+  de 1.0.1 (librerías Ubuntu) con el nuevo `AppRun` wrapper da
+  `GStreamer: OK` en este host Arch, mientras que el symlink original
+  sigue dando `falta pipewiresrc, videoconvert`.
+- **Asset publicado:** lo genera `release.yml` en `ubuntu-24.04` desde
+  el tag `v1.0.2`. Tras publicar, verificar el asset descargado contra
+  `SHA256SUMS` y `--desktop-capabilities` en Arch sin forzar el entorno.
+  La re-prueba interactiva del AppImage publicado (scroll incluido)
+  queda pendiente para el usuario antes de anunciarlo o actualizar la
+  web; no se lanzó ninguna GUI interactiva sobre su sesión.
+- **Actualización del AppImage:** igual que en 1.0.1, no participa en el
+  canal firmado `.bin`/`.update`: se descarga el AppImage nuevo de la
+  release y se sustituye el archivo; ajustes e historial en
+  `~/.local/share/Capturador` se conservan.
+
 ## 0. Validación ya hecha en WSL2 (2026-12-11)
 
 En WSL2 real (Arch Linux, root, WSLg) sobre el `main` fusionado:
