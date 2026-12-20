@@ -7,6 +7,10 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'README*.md'
+      - 'AGENTS.md'
+      - 'docs/**/*.md'
   pull_request:
   workflow_dispatch:
 
@@ -15,17 +19,24 @@ permissions:
 
 # A newer run on the same branch or PR cancels the previous one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
 
 jobs:
   windows:
+    if: github.event_name != 'push'
     name: Windows tests and checks
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain
         # rustup reads rust-toolchain.toml and installs the pinned channel.
@@ -33,15 +44,11 @@ jobs:
 
       - name: Cargo cache
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test
         run: cargo test --locked
-
-      - name: Check tests
-        run: cargo check --locked --tests
-
-      - name: Check
-        run: cargo check --locked
 
   cross-check:
     name: Cross-check (Linux)
@@ -50,6 +57,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install Linux system dependencies
         # Compile-time libraries needed by Rune/winit on Linux
@@ -73,14 +82,14 @@ jobs:
 
       - name: Cargo cache
         uses: Swatinem/rust-cache@v2
-
-      - name: Check
-        run: cargo check --locked
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test Wayland capture without a desktop
         run: cargo test --locked wayland
 
   linux-package:
+    if: github.event_name != 'push'
     name: Linux packaging (.deb, tarball and AppImage)
     # Pin the glibc baseline independently of the cross-check runner.
     runs-on: ubuntu-24.04
@@ -88,6 +97,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install Linux system dependencies
         # Same build libraries as cross-check, plus the Debian packaging and
@@ -107,6 +118,8 @@ jobs:
 
       - name: Cargo cache
         uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Version, package metadata and the installed file list come from
       # Cargo.toml and packaging/linux/, never from a second copy.
@@ -150,4 +163,5 @@ jobs:
             packaging/linux/out/*.tar.gz.sha256
             packaging/linux/out/*.AppImage
             packaging/linux/out/*.AppImage.sha256
+          retention-days: 1
           if-no-files-found: error
