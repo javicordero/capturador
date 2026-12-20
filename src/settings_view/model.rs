@@ -37,8 +37,6 @@ pub enum IconRef {
     Trash,
     /// Detener.
     Stop,
-    /// Engranaje.
-    Settings,
     /// Ojo tachado.
     Hide,
     /// Flecha abajo.
@@ -71,7 +69,6 @@ impl IconRef {
             Self::Pin => &icons::PIN,
             Self::Trash => &icons::TRASH,
             Self::Stop => &icons::STOP,
-            Self::Settings => &icons::SETTINGS,
             Self::Hide => &icons::HIDE,
             Self::ChevronDown => &icons::CHEVRON_DOWN,
             Self::Folder => &icons::FOLDER,

@@ -6,7 +6,7 @@ use super::control::notice_bar;
 use super::keys::{nav_key, pane_key};
 use super::look::{
     CONTENT_PADDING, ROW_PADDING_X, SIDEBAR_WIDTH, TYPE_CARD, TYPE_DESC, TYPE_ROW, TYPE_TITLE,
-    TYPE_VALUE, active_nav_fill, card_fill, focus_icon_tint, focus_tint, sidebar_fill,
+    active_nav_fill, card_fill, focus_icon_tint, focus_tint, sidebar_fill,
 };
 use super::rows::row_element;
 use super::texts::{section_icon, section_key};
@@ -28,10 +28,8 @@ pub(super) fn sidebar(model: &Model, state: &SettingsViewState, look: &Look) -> 
         nav = nav.child(nav_item(model.section, section, state, look));
     }
 
-    col()
+    rune_settings::sidebar(sidebar_fill(palette))
         .w(metrics.px(SIDEBAR_WIDTH))
-        .h_full()
-        .fill(sidebar_fill(palette))
         .child(
             row()
                 .w_full()
@@ -39,9 +37,7 @@ pub(super) fn sidebar(model: &Model, state: &SettingsViewState, look: &Look) -> 
                 .center_y()
                 .px(metrics.px(14.0))
                 .py(metrics.px(14.0))
-                .child(
-                    icon(IconRef::Settings.svg(), metrics.px(16.0)).color(palette.text_secondary),
-                )
+                .child(icon(&rune_settings::GEAR, metrics.px(16.0)).color(palette.text_secondary))
                 .child(
                     text(state.text_of("settings.window.title", "Ajustes").label)
                         .font(TYPE_TITLE)
@@ -113,7 +109,7 @@ pub(super) fn nav_item(
         .replace("{name}", &title)
         .replace("{nombre}", &title);
 
-    let mut item = row()
+    let mut item = rune_settings::navigation()
         .w_full()
         .min_h(metrics.px(30.0))
         .gap(metrics.px(8.0))
@@ -168,7 +164,7 @@ pub(super) fn nav_item(
             },
         )
         .child(focus_icon_tint(
-            icon(section_icon(section).svg(), metrics.px(16.0)).color(if active {
+            icon(section_icon(section), metrics.px(16.0)).color(if active {
                 palette.accent
             } else {
                 palette.text_secondary
@@ -178,13 +174,11 @@ pub(super) fn nav_item(
         ))
         .child(
             focus_tint(
-                text(title)
-                    .font(if active { TYPE_VALUE } else { TYPE_ROW })
-                    .color(if active {
-                        palette.text
-                    } else {
-                        palette.text_secondary
-                    }),
+                text(title).font(rune_settings::BODY).color(if active {
+                    palette.text
+                } else {
+                    palette.text_secondary
+                }),
                 &key,
                 palette,
             )
@@ -242,20 +236,16 @@ pub(super) fn content(model: &Model, state: &SettingsViewState, look: &Look) -> 
         };
         let button = |key: &'static str, label: &'static str, action: Action| {
             let enabled = updates.phase != Phase::Checking;
-            rune::el()
+            rune_settings::button_face(palette.card_fill, palette.text, false)
                 .key(key)
                 .role("button")
                 .label(label)
                 .focusable(enabled)
                 .disabled(!enabled)
-                .h(metrics.px(32.0))
-                .px(metrics.px(10.0))
-                .radius(metrics.px(7.0))
-                .fill(palette.accent.alpha(0.10))
-                .hover_fill(palette.accent.alpha(0.18))
-                .focus_fill(palette.accent.alpha(0.25))
+                .h(metrics.px(32.))
+                .px(metrics.px(10.))
+                .focus_fill(palette.accent.alpha(0.15))
                 .child(text(label).font(TYPE_ROW).color(palette.text))
-                .center()
                 .on_press_tx(move |_: &mut Settings, _| {
                     if enabled {
                         rune_updater::request(action);
@@ -303,14 +293,46 @@ pub(super) fn content(model: &Model, state: &SettingsViewState, look: &Look) -> 
         index += 1;
     }
 
-    col()
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
+    let colors = rune_settings::Look {
+        family: rune::Family::Sans,
+        background: palette.window_opaque,
+        surface: palette.card_fill,
+        text: palette.text,
+        muted: palette.text_secondary,
+        border: palette.border,
+        accent: palette.accent,
+    };
+    let es = state.lang == settings_texts::Lang::Es;
+    let close = colors
+        .button(if es { "Cerrar" } else { "Close" }, true)
+        .key("settings-close")
+        .on_press(|s: &mut crate::settings::Settings| {
+            s.dispatch(crate::settings::SettingsAction::Close)
+        });
+    let bar = colors
+        .bar(if es {
+            "Los cambios se aplican al instante."
+        } else {
+            "Changes take effect immediately."
+        })
+        .child(close);
+    let scrolling = col()
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(body)
+        .child(body);
+    col().grow(1.).min_w(0.).h_full().child(scrolling).child(
+        col()
+            .w_full()
+            .px(metrics.px(CONTENT_PADDING))
+            .pb(metrics.px(CONTENT_PADDING))
+            .gap(12.)
+            .child(rune_settings::divider(palette.border))
+            .child(bar),
+    )
 }
 
 pub(super) fn card_element(
@@ -324,11 +346,8 @@ pub(super) fn card_element(
     let palette = look.palette;
     let metrics = look.metrics;
 
-    let mut container = col()
-        .w_full()
-        .fill(card_fill(palette))
+    let mut container = rune_settings::card(card_fill(palette), palette.border, look.hairline)
         .radius(metrics.radius_lg())
-        .border(look.hairline, palette.border)
         .motion(motion::SNAP)
         .child(
             row()

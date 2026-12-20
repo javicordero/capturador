@@ -21,9 +21,9 @@ pub(super) const TYPE_VALUE: TextStyle = type_::LABEL;
 pub(super) const TYPE_DESC: TextStyle = TextStyle::new(11.0, 400.0);
 
 /// Ancho de la barra lateral, en puntos.
-pub(super) const SIDEBAR_WIDTH: f32 = 190.0;
+pub(super) const SIDEBAR_WIDTH: f32 = rune_settings::SIDEBAR;
 /// Alto mínimo de una fila sin descripción.
-pub(super) const ROW_HEIGHT: f32 = 34.0;
+pub(super) const ROW_HEIGHT: f32 = rune_settings::ROW_HEIGHT;
 /// Alto mínimo de una fila con descripción (sigue siendo una sola línea).
 pub(super) const ROW_HEIGHT_DESC: f32 = 46.0;
 /// Límite duro de la descripción de fila; la prueba lo comprueba.
@@ -32,7 +32,7 @@ pub const MAX_DESCRIPTION_CHARS: usize = 64;
 /// Ventana lógica por defecto de la vista (la de `AppSpec`), en puntos.
 pub const WINDOW_SIZE: (f32, f32) = (800.0, 640.0);
 /// Margen interior del panel de contenido, en puntos.
-pub(super) const CONTENT_PADDING: f32 = 20.0;
+pub(super) const CONTENT_PADDING: f32 = rune_settings::PADDING;
 /// Margen interior horizontal de una fila, en puntos.
 pub(super) const ROW_PADDING_X: f32 = 14.0;
 /// Separación entre icono, etiqueta y extremo de una fila, en puntos.

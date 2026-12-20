@@ -9,6 +9,7 @@ repository = "https://github.com/javicordero/capturador"
 hot = ["rune/hot"]
 
 [dependencies]
+rune-settings = { path = "vendor/rune-settings" }
 desktop-region = { path = "vendor/desktop-region" }
 anyhow = "1"
 rune-updater = { path = "vendor/rune-updater" }

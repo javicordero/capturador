@@ -98,39 +98,19 @@ pub(super) fn control_element(
             .truncate()
             .help(value)
         }
-        Control::Choice(_, _) => row()
-            .gap(metrics.px(6.0))
-            .center_y()
+        Control::Choice(_, _) => rune_settings::selector()
+            .gap(metrics.px(7.))
+            .min_h(metrics.px(26.))
             .child(
-                chip(
-                    focus_tint(
-                        text(spec.value.clone().unwrap_or_default())
-                            .font(TYPE_VALUE)
-                            .color(if choice_open {
-                                palette.accent
-                            } else {
-                                palette.text
-                            }),
-                        key,
-                        palette,
-                    )
-                    .max_lines(1)
-                    .truncate(),
-                    look,
+                focus_tint(
+                    text(spec.value.clone().unwrap_or_default())
+                        .font(rune_settings::BODY)
+                        .color(palette.text),
+                    key,
+                    palette,
                 )
-                .border(
-                    look.hairline,
-                    if choice_open {
-                        palette.accent.alpha(0.55)
-                    } else {
-                        palette.border
-                    },
-                )
-                .fill(if choice_open {
-                    palette.accent.alpha(0.12)
-                } else {
-                    palette.text.alpha(0.06)
-                }),
+                .max_lines(1)
+                .truncate(),
             )
             .child(focus_tint(
                 icon(IconRef::ChevronDown.svg(), metrics.px(12.0)).color(if choice_open {
@@ -146,30 +126,17 @@ pub(super) fn control_element(
             enabled,
             danger,
         } => {
-            let accent = if *danger {
+            let text_color = if !*enabled {
+                palette.text_tertiary
+            } else if *danger {
                 palette.danger
             } else {
-                palette.accent
+                palette.text
             };
-            let (text_color, fill, border) = if *enabled {
-                // El tinte conserva la identidad del acento, pero la tinta es
-                // el texto de la paleta: acento sobre su propio tinte no llega
-                // a 4,5:1 en oscuro (contrato de THEME-CONTRAST-01).
-                (palette.text, accent.alpha(0.14), accent.alpha(0.45))
-            } else {
-                (
-                    palette.text_tertiary,
-                    palette.text.alpha(0.03),
-                    palette.border,
-                )
-            };
-            row()
-                .center_y()
-                .px(metrics.px(8.0))
-                .py(metrics.px(3.0))
-                .radius(metrics.radius_sm())
-                .fill(fill)
-                .border(look.hairline, border)
+            rune_settings::button_face(palette.card_fill, palette.text, false)
+                .min_w(metrics.px(60.))
+                .h(metrics.px(28.))
+                .px(metrics.px(10.))
                 .motion(motion::SNAP)
                 .child(
                     focus_tint(
@@ -242,8 +209,7 @@ pub(super) fn control_element(
 pub(super) fn chip(content: El, look: &Look) -> El {
     let palette = look.palette;
     let metrics = look.metrics;
-    row()
-        .center_y()
+    rune_settings::chip()
         .px(metrics.px(7.0))
         .py(metrics.px(2.0))
         .radius(metrics.radius_sm())

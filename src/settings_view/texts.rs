@@ -24,13 +24,11 @@ pub(super) fn section_key(section: Section) -> &'static str {
     }
 }
 
-pub(super) fn section_icon(section: Section) -> IconRef {
+pub(super) fn section_icon(section: Section) -> &'static rune::Icon {
     match section.canonical() {
-        Section::General => IconRef::Settings,
-        // No hay icono de teclado en el catálogo: la cámara sigue identificando
-        // los atajos de captura.
-        Section::Capturas => IconRef::Camera,
-        Section::Archivos => IconRef::Folder,
+        Section::General => rune_settings::Section::General.icon(),
+        Section::Capturas => rune_settings::Section::Shortcuts.icon(),
+        Section::Archivos => rune_settings::Section::Files.icon(),
         Section::Apariencia | Section::Atajos | Section::Historial | Section::Privacidad => {
             unreachable!()
         }

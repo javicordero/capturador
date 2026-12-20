@@ -14,7 +14,7 @@ use super::state::lang_from;
 use super::*;
 use crate::settings::{self, NoticeKind, Settings, SettingsAction};
 use crate::settings_texts::{self, Lang};
-use rune::{Key, KeyEvent, Tx, col, icon, row, text, tok::motion};
+use rune::{Key, KeyEvent, Tx, col, icon, text, tok::motion};
 
 pub(super) fn nearest_interactive_row(rows: &[&Row], from: usize, delta: isize) -> Option<usize> {
     let mut index = from as isize + delta;
@@ -60,7 +60,7 @@ pub(super) fn row_element(
     let choice_open = state
         .open_choice
         .is_some_and(|open| open.section == model.section && open.row == spec.id);
-    let mut line = row()
+    let mut line = rune_settings::field()
         .w_full()
         .min_h(metrics.px(if has_description {
             ROW_HEIGHT_DESC

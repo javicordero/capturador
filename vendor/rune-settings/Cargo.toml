@@ -1,0 +1,14 @@
+[package]
+name = "rune-settings"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+publish = false
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "a32440d3cf787e90bb9eafcf6618ea1b67eadfac" }
+
+[features]
+legacy-press = []
+
+[lints]

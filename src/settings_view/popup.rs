@@ -7,7 +7,7 @@ use super::keys::row_key;
 use super::look::{CONTROL_WIDTH, TYPE_VALUE};
 use super::*;
 use crate::settings::{Settings, SettingsAction};
-use rune::{Align, Color, Key, KeyEvent, Side, Tx, col, el, icon, row, text, tok::motion};
+use rune::{Align, Key, KeyEvent, Side, Tx, col, el, icon, text, tok::motion};
 
 /// Decides whether an item that measures `height` opens above its anchor.
 ///
@@ -77,22 +77,13 @@ pub(super) fn choice_popup(
         let chosen = index == *selected;
         let is_highlight = index == highlight;
         let action = item.action.clone();
-        let mut line = row()
+        let mut line = rune_settings::menu_item(palette.text, is_highlight)
             .key(choice_item_key(&anchor, index))
-            .w_full()
-            .gap(metrics.px(8.0))
-            .center_y()
-            .px(metrics.px(8.0))
-            .py(metrics.px(5.0))
-            .radius(metrics.radius_sm())
+            .min_h(metrics.px(30.))
+            .px(metrics.px(10.))
             .role("option")
             .label(item.label.clone())
             .checked(chosen)
-            .fill(if is_highlight {
-                palette.accent.alpha(0.16)
-            } else {
-                Color::TRANSPARENT
-            })
             .motion(motion::SNAP)
             .on_press_tx(move |s: &mut Settings, _tx: &mut Tx| {
                 s.close_choice();
@@ -101,14 +92,18 @@ pub(super) fn choice_popup(
             .child(
                 text(item.label.clone())
                     .font(TYPE_VALUE)
-                    .color(if chosen { palette.accent } else { palette.text })
+                    .color(rune_settings::option_ink(
+                        palette.text,
+                        palette.accent,
+                        chosen,
+                    ))
                     .max_lines(1)
                     .truncate()
                     .grow(1.0),
             );
         if chosen {
             line = line.child(
-                icon(IconRef::Check.svg(), metrics.px(12.0))
+                icon(&rune_settings::TICK, metrics.px(14.0))
                     .key(choice_check_key(&anchor))
                     .color(palette.accent),
             );
@@ -118,17 +113,13 @@ pub(super) fn choice_popup(
 
     let actions: Vec<SettingsAction> = items.iter().map(|item| item.action.clone()).collect();
     let len = actions.len();
-    let surface = col()
+    let surface = rune_settings::menu_surface(palette.card_fill, palette.text)
         .key(format!("{anchor}-popup"))
         .role("listbox")
         .label(spec.label.to_string())
-        .padding(metrics.px(4.0))
-        .min_w(metrics.px(150.0))
+        .padding(metrics.px(4.))
+        .min_w(metrics.px(166.))
         .max_w(metrics.px(CONTROL_WIDTH))
-        .radius(metrics.radius_md())
-        .fill(palette.surface)
-        .border(look.hairline, palette.border_strong)
-        .shadow(metrics.px(6.0), metrics.px(18.0), palette.shadow)
         .motion(motion::SNAP)
         .anchored_fit(anchor, Side::Bottom, Align::End, metrics.px(4.0))
         .on_escape(|s: &mut Settings, _tx: &mut Tx| s.close_choice())
