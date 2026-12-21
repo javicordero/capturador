@@ -58,7 +58,7 @@ del autor**, aceptando el coste de contraste medido.
 - En claro (`#FFFFFF`) el resultado es aceptable para el dibujo: mediana 9,13 y
   27,1 % del área por debajo de 3:1, que son las luces del glifo.
 
-Es una **excepción documentada** a la norma de `mypc` (placa
+Es una **excepción documentada** a la norma de `mypc-engineering` (placa
 condicional cuando el glifo no alcanza contraste suficiente sobre el fondo). La
 norma común **no se modifica** por este caso: la excepción vive aquí y no cambia
 el criterio para otros proyectos. La ficha `projects/capturador/identity/palette.md` del

@@ -71,7 +71,7 @@ Pruebas complementarias en el Pavilion con Arch Linux:
   instalación, captura, scroll, cancelación, guardado, pegado, reinicio,
   actualización con datos previos y desinstalación en Windows 11, incluida
   la matriz M-06 de [Impr Pant](pruebas.md).
-- **Actualizador:** prueba aislada de `desktop-platform` en `147a548` con
+- **Actualizador:** prueba aislada de `mypc-platform` en `147a548` con
   clave efímera superada (reinicio, reversión e instalación al salir).
   Pendiente validar el canal real. Instalar la estable manualmente sobre
   esta candidata de igual versión.

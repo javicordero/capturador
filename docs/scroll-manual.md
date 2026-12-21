@@ -82,4 +82,4 @@ En Wayland automático se amplía hacia arriba y hacia abajo; X11 y ScreenCast m
 
 Referencias de diseño: [WayScrollShot](https://github.com/jswysnemc/wayscrollshot/blob/ab15b8a44326b1c20252447ab6b656333d116649/src/capture.rs) separa región y proveedor; [Shotori](https://github.com/shotori-screenshot/shotori/blob/aa1fc73a547570cfe7404d2aff9172d70b9a6d60/src/platform/scroll_capture/session.rs) distingue inactividad y adquisición. Aquí se reutilizan el portal y el selector de Grabador, además del acumulador de Capturador.
 
-Diagnóstico: `capturador --desktop-capabilities` consulta las fuentes y cursores que anuncia ScreenCast y verifica los complementos básicos de GStreamer. No abre la selección ni concede permisos. [desktop-platform](https://github.com/javicordero/desktop-platform) proporciona el selector y la detección.
+Diagnóstico: `capturador --desktop-capabilities` consulta las fuentes y cursores que anuncia ScreenCast y verifica los complementos básicos de GStreamer. No abre la selección ni concede permisos. [mypc-platform](https://github.com/javicordero/mypc-platform) proporciona el selector y la detección.

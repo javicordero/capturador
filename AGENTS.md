@@ -1,6 +1,6 @@
 # AGENTS.md — Capturador
 
-Para las tareas comunes consulta `../mypc/AGENTS.md` · `../mypc/projects/capturador/`. La compilación debe funcionar sin este repositorio privado.
+Para las tareas comunes consulta `../mypc-engineering/AGENTS.md` · `../mypc-platform/projects/capturador/`. La compilación debe funcionar sin este repositorio privado.
 
 Reglas de trabajo del repositorio. El plan, la especificación y el estado viven
 en `docs/plan.md`, `docs/fase-1.md`, `docs/pruebas.md` y
@@ -25,4 +25,4 @@ Registra cada candidata en la [matriz local](docs/linux-validacion.md#validació
 
 ## Lanzamiento
 
-Solo antes de etiquetar o publicar, verifica la candidata con `../desktop-platform/check-release.sh capturador`. Detén el lanzamiento si falla. No edites las copias a mano.
+Solo antes de etiquetar o publicar, verifica la candidata con `../mypc-platform/check-release.sh capturador`. Detén el lanzamiento si falla. No edites las copias a mano.
