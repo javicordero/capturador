@@ -47,12 +47,18 @@ pub const PANEL_THUMB_CACHE_LIMIT: usize = 8;
 /// el borde de la tarjeta de `panel_view` y la silueta nativa se recorta con
 /// `platform::round_window` al mismo radio. Vive en una función para que la
 /// prueba global y la creación real no puedan divergir.
-pub fn panel_window_options() -> WindowOptions {
+///
+/// Con `start_hidden` el panel nace con `visible: false`: en Windows y X11 se
+/// crea oculto y en Wayland se difiere hasta el primer `show()` desde la
+/// bandeja o el atajo. Así el inicio automático (`--background`) no muestra
+/// ninguna ventana.
+pub fn panel_window_options(start_hidden: bool) -> WindowOptions {
     WindowOptions {
         borderless: true,
         transparent: false,
         always_on_top: true,
         resizable: false,
+        visible: !start_hidden,
         min_size: Some(PANEL_MIN_SIZE),
         ..WindowOptions::default()
     }

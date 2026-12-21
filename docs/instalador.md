@@ -28,9 +28,10 @@ WiX/MSI y a un instalador propio:
 - escribe una sola preferencia de Windows (el interruptor de Impr Pant) solo si
   se deja marcada la tarea correspondiente, guarda antes su valor previo y lo
   restaura al desinstalar **solo si el actual sigue siendo el escrito por
+
   Capturador**; Inno añade su entrada documentada de desinstalación
   y, al desinstalar, se limpia el valor de inicio automático de la app si
-  apunta a esta instalación.
+  apunta a esta instalación (con o sin `--background`).
 
 MSI per-user añade Windows Installer, reparación/auto-reparación, validaciones
 ICE y acciones personalizadas frágiles para la guía. Un instalador propio
@@ -212,10 +213,11 @@ no acabar en una ubicación protegida o compartida.
   Impr Pant condicionado a la tarea `printscreen`, y al desinstalar restaura
   **solo si el valor actual sigue siendo el que escribió Capturador**; si no
   coincide, avisa y no lo toca. Inno crea además su entrada documentada de
+
   desinstalación. Al desinstalar también borra
   `HKCU\...\Run\Capturador` solo si su valor es exactamente
-  `"<carpeta de instalación>\capturador.exe"`; un valor homónimo de otra ruta
-  no se toca.
+  `"<carpeta de instalación>\capturador.exe"` o esa misma ruta seguida de
+  ` --background`; un valor homónimo de otra ruta no se toca.
 - Los datos de usuario (`%LOCALAPPDATA%\Capturador`: `preferences.json`,
   `History`, `Clipboard`) **no se borran** al desinstalar. Es deliberado para
   no destruir capturas o historial sin consentimiento; se documenta cómo
@@ -234,7 +236,8 @@ La sección `[UninstallDelete]` solo limpia archivos del actualizador. Escribe e
 | `HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled` (DWORD) | `0`, **solo si la tarea `printscreen` sigue marcada** (marcada por defecto; `/TASKS="!printscreen"` la desmarca también en silencio), la directiva no bloquea, el respaldo se creó y no hay un cambio activo previo | Solo si el actual sigue siendo el escrito por Capturador: se restaura el previo o se elimina si no existía, **sin preguntar**. Si no coincide o no se puede leer, no se toca y se avisa (en silencio queda en el log) |
 | `HKCU\Software\Capturador\PrintScreen` | `Schema`=1, `Active`, `WasPresent`, `PreviousValue` (solo si `WasPresent`=1), `WrittenValue`=0, `ChangedAt` (segundos desde 1970, diagnóstico), `Origin` (`installer`/`legacy-installer`) y `LastChange` (`applied`/`reverted`/`mismatch`/`unreadable`): respaldo canónico del valor previo | Se limpia solo tras restaurar y verificar, o si el valor ya estaba restaurado. Si no coincide, se conserva (en silencio se marca `Active`=0 con `LastChange`=`mismatch`/`unreadable`) |
 | `HKCU\Software\Capturador\Installer` | Clave antigua del respaldo (`WasPresent`, `PreviousValue`) | Se migra a `...\PrintScreen` como `Origin=legacy-installer` y se borra cuando queda vacía; el desinstalador todavía la lee como compatibilidad |
-| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Capturador` | **No lo escribe el instalador**; lo escribe la app si el usuario activa «Iniciar con Windows» | Solo si el valor es exactamente `"<carpeta de instalación>\capturador.exe"` |
+
+| `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Capturador` | **No lo escribe el instalador**; lo escribe la app si el usuario activa «Iniciar con Windows» | Solo si el valor es exactamente `"<carpeta de instalación>\capturador.exe"` (con o sin ` --background`) |
 
 Desmarcar la casilla de Impr Pant impide la escritura del interruptor y la
 creación del respaldo. En una instalación silenciosa se aplican las tareas por
@@ -432,10 +435,11 @@ compilación:
   `WrittenValue`: si coincide restaura el previo (o lo elimina), relee para
   verificar y solo entonces limpia el registro; si no coincide o no se puede
   leer, no toca el valor y avisa (en silencio deja `LastChange` y
+
   `Active=0`). `CurUninstallStepChanged` también borra
   `Run\Capturador` solo si el valor es exactamente
-  `"<app>\capturador.exe"`; no toca Recortes, otras entradas de `Run` ni
-  otras preferencias.
+  `"<app>\capturador.exe"` o esa ruta seguida de ` --background`; no toca
+  Recortes, otras entradas de `Run` ni otras preferencias.
 - **Codificación**: `.iss`, `impr-pant-guia.txt` e `impr-pant-guia-en.txt`
   son UTF-8 con BOM; los textos de ambos idiomas se conservan en la
   compilación.
@@ -572,8 +576,10 @@ ha ejecutado. Marcar solo con evidencia de una máquina Windows real.
       instalador escribe el interruptor de Impr Pant y su respaldo bajo
       `HKCU\Software\Capturador\PrintScreen` (migrando la clave antigua
       `...\Installer` si existía). Al desinstalar se restaura solo si el valor
+
       actual sigue siendo el escrito por Capturador, y se borra
-      `Run\Capturador` únicamente si apuntaba a esta instalación.
+      `Run\Capturador` únicamente si apuntaba a esta instalación (con o sin
+      `--background`).
 - [ ] **I-15** Con el interruptor de Windows desactivado, Impr Pant abre el
       selector de Capturador con la app abierta y otra app enfocada.
 - [ ] **I-16** Con el interruptor activado, Impr Pant vuelve a abrir Recortes;

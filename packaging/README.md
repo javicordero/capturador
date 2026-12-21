@@ -241,9 +241,10 @@ packaging\out\
   puede leer, no toca el valor y avisa (en silencio lo deja en el log).
   También consulta
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Capturador` y borra ese
-  valor **solo si coincide exactamente** con `"<carpeta de instalación>\capturador.exe"`,
-  es decir, si lo creó esta instalación. Un valor con el mismo nombre que
-  apunte a otro ejecutable no se toca.
+  valor **solo si coincide exactamente** con `"<carpeta de instalación>\capturador.exe"`
+  o con esa misma ruta seguida de ` --background`, es decir, si lo creó esta
+  instalación. Un valor con el mismo nombre que apunte a otro ejecutable no se
+  toca.
 
 ### Qué no hace
 

@@ -596,7 +596,11 @@ fn test_item(id: u64) -> crate::batch::Capture {
 #[test]
 fn only_the_toast_window_is_transparent() {
     let windows = [
-        ("panel", panel_window_options(), panel_windows_options()),
+        (
+            "panel",
+            panel_window_options(false),
+            panel_windows_options(),
+        ),
         ("hud", hud_window_options(), hud_windows_options()),
         (
             "galería",
@@ -621,7 +625,12 @@ fn only_the_toast_window_is_transparent() {
         format!("{:?}", toast::windows_options()).contains("undecorated_shadow: None"),
         "el aviso no pide sombra nativa"
     );
-    assert_eq!(panel_window_options().min_size, Some(PANEL_MIN_SIZE));
+    assert_eq!(panel_window_options(false).min_size, Some(PANEL_MIN_SIZE));
+    assert!(panel_window_options(false).visible);
+    assert!(
+        !panel_window_options(true).visible,
+        "el inicio en segundo plano no debe mostrar el panel"
+    );
     assert_eq!(hud_window_options().min_size, Some(HUD_SIZE));
     assert_eq!(
         gallery::window_options().min_size,
@@ -635,6 +644,31 @@ fn only_the_toast_window_is_transparent() {
     assert_eq!(toast::MAX_CARD_WIDTH_PT, 366.0);
     assert_eq!(toast::MAX_CARD_HEIGHT_PT, 226.0);
 }
+
+/// El arranque con `--background` no muestra ninguna ventana: el panel nace
+/// oculto y el estado de visibilidad arranca oculto, sin marcar ocultación
+/// manual (la bandeja y el atajo pueden abrirlo después).
+#[test]
+fn background_start_creates_the_panel_hidden_and_leaves_it_reopenable() {
+    assert!(!panel_window_options(true).visible);
+    let state = State {
+        panel_visibility: crate::panel_state::PanelState::new(false),
+        ..Default::default()
+    };
+    assert!(!state.panel_visibility.is_visible());
+    assert!(!state.panel_visibility.was_hidden_by_user());
+    let production = ui_source("run");
+    for wiring in [
+        "let start_hidden = !demo.open_settings && crate::startup::launched_in_background();",
+        "panel_window_options(start_hidden)",
+        "PanelState::new(!start_hidden)",
+        "if start_hidden {",
+        "finish_startup(s, startup_panel, startup_settings, migrate_startup)",
+    ] {
+        assert!(production.contains(wiring), "falta el cableado {wiring}");
+    }
+}
+
 /// FRAME-ROUND-01: el recorte nativo nunca puede ser menor que la tarjeta
 /// redondeada que dibuja la vista; si lo fuera, la región cortaría el borde
 /// y si falta del todo reaparece el cuadrado exterior de la raíz.

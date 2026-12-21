@@ -412,6 +412,32 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_start_ignores_incidental_reveals_and_opens_from_the_tray() {
+        let mut state = PanelState::new(false);
+        assert!(!state.is_visible());
+        assert!(!state.was_hidden_by_user());
+        assert_eq!(
+            state.apply(Event::ShowRequested(Reason::Sync)),
+            Effect::None
+        );
+        assert_eq!(state.apply(Event::CaptureStarted), Effect::None);
+        assert_eq!(state.apply(Event::CaptureFinished), Effect::None);
+        assert!(
+            !state.is_visible(),
+            "terminar una captura no puede abrir el panel"
+        );
+        assert_eq!(state.apply(Event::TrayClicked), Effect::Show);
+        assert!(state.is_visible());
+        assert!(!state.was_hidden_by_user());
+        assert_eq!(
+            state.apply(Event::ShowRequested(Reason::Hotkey)),
+            Effect::Show,
+            "un show del usuario mientras ya está visible no lo oculta"
+        );
+        assert!(state.is_visible());
+    }
+
+    #[test]
     fn close_button_hides_and_remembers_the_user_intent() {
         let mut state = panel();
         assert_eq!(

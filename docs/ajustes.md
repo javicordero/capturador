@@ -46,13 +46,19 @@ español hasta completarse; no hay recarga ni reinicio.
 En Windows la opción se llama «Iniciar con Windows» / *Start with Windows* y
 añade o quita la entrada de inicio de tu cuenta
 (`HKCU\...\Run\Capturador`, cadena `REG_SZ` con la ruta del ejecutable). En
+
 Linux se llama «Abrir al iniciar sesión» / *Launch at login* y escribe o borra
 `$XDG_CONFIG_HOME/autostart/capturador.desktop` (`~/.config/autostart` por
-defecto) con `Exec` apuntando al ejecutable actual. La app relee la entrada
-tras escribir para verificar y, si falla, revierte el estado visible. **No** se
+defecto) con `Exec` apuntando al ejecutable actual. La entrada incluye el
+argumento `--background`: al entrar en la sesión Capturador queda residente en
+la bandeja con el panel oculto, sin abrir ni enfocar ninguna ventana; abrirlo a
+mano (o desde el menú) sigue mostrando el panel. La app relee la entrada tras
+escribir para verificar y, si falla, revierte el estado visible. **No** se
 activa sola al arrancar ni en el primer inicio; el instalador puede ofrecerla,
-pero solo con consentimiento explícito. Desactivar borra solo esa entrada; si no
-existía, la operación termina correctamente.
+pero solo con consentimiento explícito. Si ya existía una entrada del formato
+anterior que apunta exactamente a este ejecutable, la app le añade
+`--background` una sola vez sin activar ni desactivar el inicio. Desactivar
+borra solo esa entrada; si no existía, la operación termina correctamente.
 
 ### Ocultar al cambiar de app
 Oculta el panel cuando otra ventana recibe el foco. Nunca se oculta mientras hay

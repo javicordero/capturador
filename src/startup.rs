@@ -6,19 +6,24 @@
 //!   otra clave ni valor.
 //! - **Linux:** escribe o borra `$XDG_CONFIG_HOME/autostart/capturador.desktop`
 //!   (`~/.config/autostart/...` por defecto), el mecanismo XDG de inicio de
-//!   sesión. El archivo declara `Exec=<ruta absoluta>` y
+//!   sesión. El archivo declara `Exec=<ruta absoluta> --background` y
 //!   `X-GNOME-Autostart-enabled=true`. Desactivarlo borra solo ese archivo y es
 //!   idempotente; un escritorio que ignore XDG puede no arrancarlo.
+//! - La entrada añade siempre [`BACKGROUND_FLAG`] (`--background`): al iniciar
+//!   sesión Capturador queda residente en la bandeja con el panel oculto, sin
+//!   robar el foco. Abrirlo a mano (sin el argumento) sigue mostrando el panel.
 //! - [`set_enabled`] crea la entrada con la ruta del ejecutable actual;
 //!   desactivarlo borra únicamente esa entrada. Es idempotente en ambos
 //!   sentidos y verifica la escritura antes de declararla buena.
 //! - [`is_enabled`] compara el valor guardado con el comando esperado sin
 //!   escribir nada. [`status`] añade la clasificación que muestra Ajustes
-//!   (`Disabled`/`Enabled`/`Stale`/`Unavailable`).
-//! - Ninguna función se llama automáticamente al arrancar: la app solo escribe
-//!   cuando el usuario activa la opción en Ajustes (o el instalador, con su
-//!   propio consentimiento). Importar llamar `set_enabled` es una decisión
-//!   explícita del llamante.
+//!   (`Disabled`/`Enabled`/`Legacy`/`Stale`/`Unavailable`).
+//! - Una entrada del formato anterior (misma ruta sin `--background`) se
+//!   clasifica como [`StartupStatus::Legacy`]; [`migrate_legacy`] le añade el
+//!   argumento sin activar ni desactivar el inicio y es la única escritura que
+//!   la app hace al arrancar sin una acción explícita del usuario. El resto no
+//!   se llama automáticamente: la app solo escribe cuando el usuario activa la
+//!   opción en Ajustes (o el instalador, con su propio consentimiento).
 //! - El hilo de la bandeja nunca escribe el registro: Ajustes es el único punto
 //!   que llama a [`set_enabled`].
 //! - El acceso Win32 vive en la fachada `crate::platform`; este módulo solo
@@ -32,13 +37,15 @@
 //!   convierte ni se reescribe un valor ajeno a Capturador salvo que el usuario
 //!   active/desactive el inicio con [`set_enabled`] (que toca exactamente
 //!   [`VALUE_NAME`]).
-//! - En Windows las rutas se entrecomillan siempre, no se añaden argumentos y
-//!   no se expanden variables de entorno. Un valor escrito por otra herramienta
-//!   con `REG_EXPAND_SZ` o rutas sin comillas aparecerá como `Stale` aunque
-//!   lance esta aplicación: es el comportamiento conservador deliberado.
-//! - En Linux `Exec` sigue el formato de campo de escritorio: sin comillas si
-//!   la ruta no tiene espacios ni caracteres reservados y entrecomillada con
-//!   escapes si los tiene.
+//! - En Windows las rutas se entrecomillan siempre, se añade solo
+//!   `--background` como argumento del inicio de sesión y no se expanden
+//!   variables de entorno. Un valor escrito por otra herramienta con
+//!   `REG_EXPAND_SZ`, rutas sin comillas u otros argumentos aparecerá como
+//!   `Stale` aunque lance esta aplicación: es el comportamiento conservador
+//!   deliberado.
+//! - En Linux `Exec` sigue el formato de campo de escritorio: la ruta va sin
+//!   comillas si no tiene espacios ni caracteres reservados y entrecomillada
+//!   con escapes si los tiene; después se añade ` --background`.
 //! - Un cambio externo (política de grupo, otro programa, un `.desktop` ajeno)
 //!   se refleja al volver a consultar; este módulo no observa nada en segundo
 //!   plano.
@@ -78,6 +85,10 @@ pub const AUTOSTART_FILE_NAME: &str = "capturador.desktop";
 /// Nombre visible de la entrada de autostart.
 const AUTOSTART_APP_NAME: &str = "Capturador";
 
+/// Argumento con el que el inicio de sesión abre Capturador en la bandeja, sin
+/// mostrar el panel. Abrirlo a mano no lo lleva: el panel se muestra normal.
+pub const BACKGROUND_FLAG: &str = "--background";
+
 /// Variable de entorno que habilita la prueba manual de escritura real.
 #[cfg(windows)]
 const REGISTRY_TEST_ENV: &str = "CAPTURADOR_ALLOW_REGISTRY_TEST";
@@ -87,8 +98,11 @@ const REGISTRY_TEST_ENV: &str = "CAPTURADOR_ALLOW_REGISTRY_TEST";
 pub enum StartupStatus {
     /// El valor no existe.
     Disabled,
-    /// Existe y apunta al ejecutable actual.
+    /// Existe y apunta al ejecutable actual con `--background`.
     Enabled,
+    /// Existe y apunta al ejecutable actual con el formato anterior, sin
+    /// `--background` (se actualizará para arrancar en segundo plano).
+    Legacy,
     /// Existe, pero apunta a otra ruta (instalación movida o entrada ajena).
     /// Contiene el comando guardado tal cual.
     Stale(String),
@@ -97,9 +111,10 @@ pub enum StartupStatus {
 }
 
 impl StartupStatus {
-    /// `true` solo cuando el sistema arrancaría este mismo ejecutable.
+    /// `true` cuando el sistema arrancaría este mismo ejecutable, aunque la
+    /// entrada conserve el formato anterior sin `--background`.
     pub fn is_enabled(&self) -> bool {
-        matches!(self, Self::Enabled)
+        matches!(self, Self::Enabled | Self::Legacy)
     }
 
     /// Comando guardado, si existe; disponible también para `Stale`.
@@ -111,12 +126,37 @@ impl StartupStatus {
     }
 }
 
+/// `true` si entre los argumentos está [`BACKGROUND_FLAG`].
+pub fn background_requested<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<std::ffi::OsStr>,
+{
+    let flag = std::ffi::OsStr::new(BACKGROUND_FLAG);
+    args.into_iter().any(|arg| arg.as_ref() == flag)
+}
+
+/// `true` si este proceso se lanzó con [`BACKGROUND_FLAG`].
+pub fn launched_in_background() -> bool {
+    background_requested(std::env::args_os())
+}
+
 /// Comando que se escribiría en `Run` para el ejecutable indicado.
 ///
-/// Las rutas se entrecomillan siempre; no se añaden argumentos. Una ruta vacía,
-/// no UTF-8 o con comillas se rechaza con un error explícito para no escribir un
-/// comando ambiguo.
+/// Las rutas se entrecomillan siempre y se añade [`BACKGROUND_FLAG`] como único
+/// argumento. Una ruta vacía, no UTF-8 o con comillas se rechaza con un error
+/// explícito para no escribir un comando ambiguo.
 pub fn command_line(executable: &std::path::Path) -> Result<String, String> {
+    command_line_with(executable, true)
+}
+
+/// Comando del formato anterior, sin `--background`: solo para reconocer y
+/// migrar entradas ya existentes.
+fn legacy_command_line(executable: &std::path::Path) -> Result<String, String> {
+    command_line_with(executable, false)
+}
+
+fn command_line_with(executable: &std::path::Path, background: bool) -> Result<String, String> {
     let text = executable
         .to_str()
         .ok_or("La ruta del ejecutable no es UTF-8")?;
@@ -126,7 +166,11 @@ pub fn command_line(executable: &std::path::Path) -> Result<String, String> {
     if text.contains('"') {
         return Err("La ruta del ejecutable contiene comillas".into());
     }
-    Ok(format!("\"{text}\""))
+    if background {
+        Ok(format!("\"{text}\" {BACKGROUND_FLAG}"))
+    } else {
+        Ok(format!("\"{text}\""))
+    }
 }
 
 /// Valor `Exec` del `.desktop` para una ruta.
@@ -135,6 +179,16 @@ pub fn command_line(executable: &std::path::Path) -> Result<String, String> {
 /// caracteres reservados y se escapan `\\`, `"`, `\`` y `$`. Una ruta vacía,
 /// no UTF-8 o con salto de línea se rechaza: no se escribe una entrada ambigua.
 pub fn desktop_exec(executable: &Path) -> Result<String, String> {
+    desktop_exec_with(executable, true)
+}
+
+/// `Exec` del formato anterior, sin `--background`: solo para reconocer y
+/// migrar entradas ya existentes.
+fn legacy_desktop_exec(executable: &Path) -> Result<String, String> {
+    desktop_exec_with(executable, false)
+}
+
+fn desktop_exec_with(executable: &Path, background: bool) -> Result<String, String> {
     let text = executable
         .to_str()
         .ok_or("La ruta del ejecutable no es UTF-8")?;
@@ -147,22 +201,26 @@ pub fn desktop_exec(executable: &Path) -> Result<String, String> {
     let needs_quotes = text
         .chars()
         .any(|character| character.is_whitespace() || "\"'\\><~|&;$*?#()`".contains(character));
-    if !needs_quotes {
-        return Ok(text.to_owned());
-    }
-    let mut quoted = String::with_capacity(text.len() + 2);
-    quoted.push('"');
-    for character in text.chars() {
-        match character {
-            '\\' => quoted.push_str("\\\\"),
-            '"' => quoted.push_str("\\\""),
-            '`' => quoted.push_str("\\`"),
-            '$' => quoted.push_str("\\$"),
-            other => quoted.push(other),
+    let mut rendered = text.to_owned();
+    if needs_quotes {
+        rendered.clear();
+        rendered.push('"');
+        for character in text.chars() {
+            match character {
+                '\\' => rendered.push_str("\\\\"),
+                '"' => rendered.push_str("\\\""),
+                '`' => rendered.push_str("\\`"),
+                '$' => rendered.push_str("\\$"),
+                other => rendered.push(other),
+            }
         }
+        rendered.push('"');
     }
-    quoted.push('"');
-    Ok(quoted)
+    if background {
+        rendered.push(' ');
+        rendered.push_str(BACKGROUND_FLAG);
+    }
+    Ok(rendered)
 }
 
 /// Ejecutable en curso, o error explícito si no se puede obtener.
@@ -192,13 +250,33 @@ fn expected_command() -> Result<String, String> {
     Err(NOT_SUPPORTED.into())
 }
 
-/// Clasifica el valor leído (o su ausencia) contra el comando esperado.
+/// Entrada del formato anterior (misma ruta, sin `--background`).
+#[cfg(windows)]
+fn legacy_expected_command() -> Result<String, String> {
+    legacy_command_line(&current_executable()?)
+}
+
+/// Entrada del formato anterior en Linux (misma ruta, sin `--background`).
+#[cfg(target_os = "linux")]
+fn legacy_expected_command() -> Result<String, String> {
+    legacy_desktop_exec(&current_executable()?)
+}
+
+/// Sin backend de inicio no hay formato anterior que reconocer.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn legacy_expected_command() -> Result<String, String> {
+    Err(NOT_SUPPORTED.into())
+}
+
+/// Clasifica el valor leído (o su ausencia) contra el comando actual y el
+/// formato anterior.
 ///
 /// Función pura: no toca el registro y es la que cubren las pruebas.
-fn classify(stored: Option<String>, expected: &str) -> StartupStatus {
+fn classify(stored: Option<String>, expected: &str, legacy: &str) -> StartupStatus {
     match stored {
         None => StartupStatus::Disabled,
         Some(command) if command == expected => StartupStatus::Enabled,
+        Some(command) if command == legacy => StartupStatus::Legacy,
         Some(command) => StartupStatus::Stale(command),
     }
 }
@@ -210,7 +288,8 @@ fn classify(stored: Option<String>, expected: &str) -> StartupStatus {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn is_enabled() -> Result<bool, String> {
     let expected = expected_command()?;
-    Ok(classify(read_run_value()?, &expected).is_enabled())
+    let legacy = legacy_expected_command()?;
+    Ok(classify(read_run_value()?, &expected, &legacy).is_enabled())
 }
 
 /// Activa o desactiva el inicio en sesión para este usuario. Devuelve el
@@ -252,9 +331,41 @@ pub fn status() -> StartupStatus {
         Ok(command) => command,
         Err(error) => return StartupStatus::Unavailable(error),
     };
+    let legacy = match legacy_expected_command() {
+        Ok(command) => command,
+        Err(error) => return StartupStatus::Unavailable(error),
+    };
     match read_run_value() {
-        Ok(stored) => classify(stored, &expected),
+        Ok(stored) => classify(stored, &expected, &legacy),
         Err(error) => StartupStatus::Unavailable(error),
+    }
+}
+
+/// Añade `--background` a la entrada de inicio existente del formato anterior.
+///
+/// Solo escribe cuando la entrada ya apunta exactamente al ejecutable actual
+/// sin el argumento (`Legacy`); no activa el inicio si estaba desactivado, no
+/// toca una ruta ajena ni una entrada con otros argumentos y conserva el estado
+/// activo. Devuelve `true` solo si actualizó la entrada. Se llama una vez
+/// desde `on_ready` para que una instalación existente empiece a arrancar en
+/// segundo plano en el siguiente inicio de sesión.
+pub fn migrate_legacy() -> Result<bool, String> {
+    if !matches!(status(), StartupStatus::Legacy) {
+        return Ok(false);
+    }
+    let command = expected_command()?;
+    write_run_value(&command)?;
+    match read_run_value()? {
+        Some(stored) if stored == command => Ok(true),
+        Some(stored) => Err(format!(
+            "Se intentó actualizar el inicio en sesión a segundo plano, pero lo guardado no \
+             coincide con lo esperado (guardado: {stored:?}). Revísalo a mano."
+        )),
+        None => Err(
+            "Se intentó actualizar el inicio en sesión a segundo plano, pero la entrada \
+             desapareció. Ninguna otra configuración fue modificada."
+                .into(),
+        ),
     }
 }
 
@@ -445,10 +556,23 @@ mod tests {
     fn quotes_paths_with_spaces_and_rejects_quotes() {
         assert_eq!(
             command_line(Path::new(r"C:\Program Files\Capturador\capturador.exe")).unwrap(),
+            r#""C:\Program Files\Capturador\capturador.exe" --background"#
+        );
+        assert_eq!(
+            legacy_command_line(Path::new(r"C:\Program Files\Capturador\capturador.exe")).unwrap(),
             r#""C:\Program Files\Capturador\capturador.exe""#
         );
         assert!(command_line(Path::new("C:\\a\"b.exe")).is_err());
         assert!(command_line(Path::new("")).is_err());
+    }
+
+    #[test]
+    fn background_flag_is_detected_only_when_present() {
+        assert!(background_requested(["capturador", "--background"]));
+        assert!(background_requested(["--background"]));
+        assert!(!background_requested(["capturador"]));
+        assert!(!background_requested(["capturador", "--background-extra"]));
+        assert!(!background_requested(Vec::<&str>::new()));
     }
 
     #[test]
@@ -461,24 +585,37 @@ mod tests {
     }
 
     #[test]
-    fn classify_reports_disabled_enabled_and_stale() {
-        let expected = r#""C:\Apps\capturador.exe""#;
-        assert_eq!(classify(None, expected), StartupStatus::Disabled);
+    fn classify_reports_disabled_enabled_legacy_and_stale() {
+        let expected = r#""C:\Apps\capturador.exe" --background"#;
+        let legacy = r#""C:\Apps\capturador.exe""#;
+        assert_eq!(classify(None, expected, legacy), StartupStatus::Disabled);
         assert_eq!(
-            classify(Some(expected.to_owned()), expected),
+            classify(Some(expected.to_owned()), expected, legacy),
             StartupStatus::Enabled
         );
         assert_eq!(
-            classify(Some(r#""D:\Otro\capturador.exe""#.to_owned()), expected),
+            classify(Some(legacy.to_owned()), expected, legacy),
+            StartupStatus::Legacy
+        );
+        assert_eq!(
+            classify(
+                Some(r#""D:\Otro\capturador.exe""#.to_owned()),
+                expected,
+                legacy
+            ),
             StartupStatus::Stale(r#""D:\Otro\capturador.exe""#.to_owned())
         );
         // Diferencias mínimas también son un valor ajeno: no se «corrige» solo.
         assert_eq!(
-            classify(Some(expected.trim_matches('"').to_owned()), expected),
+            classify(
+                Some(expected.trim_matches('"').to_owned()),
+                expected,
+                legacy
+            ),
             StartupStatus::Stale(expected.trim_matches('"').to_owned())
         );
         assert_eq!(
-            classify(Some(String::new()), expected),
+            classify(Some(String::new()), expected, legacy),
             StartupStatus::Stale(String::new())
         );
     }
@@ -489,6 +626,8 @@ mod tests {
         assert!(!stale.is_enabled());
         assert_eq!(stale.stored_command(), Some(r#""D:\Otro\capturador.exe""#));
         assert!(StartupStatus::Enabled.is_enabled());
+        assert!(StartupStatus::Legacy.is_enabled());
+        assert_eq!(StartupStatus::Legacy.stored_command(), None);
         assert!(!StartupStatus::Disabled.is_enabled());
         assert_eq!(StartupStatus::Disabled.stored_command(), None);
         let unavailable = StartupStatus::Unavailable("sin registro".into());
@@ -500,13 +639,13 @@ mod tests {
     fn command_line_always_quotes_and_keeps_unicode() {
         assert_eq!(
             command_line(Path::new(r"C:\Users\Peña\Capturador\capturador.exe")).unwrap(),
-            "\"C:\\Users\\Peña\\Capturador\\capturador.exe\""
+            "\"C:\\Users\\Peña\\Capturador\\capturador.exe\" --background"
         );
-        // Un ejecutable sin espacios también se entrecomilla: el comando es
-        // uno solo y no admite argumentos añadidos por accidente.
+        // Un ejecutable sin espacios también se entrecomilla y solo lleva el
+        // argumento de segundo plano: no admite otros añadidos por accidente.
         assert_eq!(
             command_line(Path::new(r"C:\capturador.exe")).unwrap(),
-            r#""C:\capturador.exe""#
+            r#""C:\capturador.exe" --background"#
         );
     }
 
@@ -524,9 +663,10 @@ mod tests {
 
     #[test]
     fn desktop_entry_is_exact_and_enables_gnome_autostart() {
+        let exec = desktop_exec(Path::new("/usr/bin/capturador")).unwrap();
         assert_eq!(
-            desktop_entry("/usr/bin/capturador"),
-            "[Desktop Entry]\nType=Application\nName=Capturador\nExec=/usr/bin/capturador\nX-GNOME-Autostart-enabled=true\n"
+            desktop_entry(&exec),
+            "[Desktop Entry]\nType=Application\nName=Capturador\nExec=/usr/bin/capturador --background\nX-GNOME-Autostart-enabled=true\n"
         );
         assert_eq!(AUTOSTART_FILE_NAME, "capturador.desktop");
     }
@@ -535,21 +675,29 @@ mod tests {
     fn desktop_exec_is_plain_or_quoted_with_escapes() {
         assert_eq!(
             desktop_exec(Path::new("/usr/bin/capturador")).unwrap(),
-            "/usr/bin/capturador"
+            "/usr/bin/capturador --background"
         );
         assert_eq!(
             desktop_exec(Path::new("/opt/My App/capturador")).unwrap(),
-            "\"/opt/My App/capturador\""
+            "\"/opt/My App/capturador\" --background"
         );
         assert_eq!(
             desktop_exec(Path::new("/opt/a\"b/capturador")).unwrap(),
-            "\"/opt/a\\\"b/capturador\""
+            "\"/opt/a\\\"b/capturador\" --background"
         );
         assert_eq!(
             desktop_exec(Path::new("/opt/$HOME/capturador")).unwrap(),
-            "\"/opt/\\$HOME/capturador\""
+            "\"/opt/\\$HOME/capturador\" --background"
         );
         assert!(desktop_exec(Path::new("")).is_err());
+        assert_eq!(
+            legacy_desktop_exec(Path::new("/opt/My App/capturador")).unwrap(),
+            "\"/opt/My App/capturador\""
+        );
+        assert_eq!(
+            legacy_desktop_exec(Path::new("/usr/bin/capturador")).unwrap(),
+            "/usr/bin/capturador"
+        );
     }
 
     #[test]
@@ -571,18 +719,16 @@ mod tests {
         assert_eq!(path, dir.join("autostart").join(AUTOSTART_FILE_NAME));
 
         assert_eq!(read_autostart(&dir).unwrap(), None);
-        write_autostart(&dir, "/usr/bin/capturador").unwrap();
+        let command = desktop_exec(Path::new("/usr/bin/capturador")).unwrap();
+        write_autostart(&dir, &command).unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            desktop_entry("/usr/bin/capturador")
+            desktop_entry(&command)
         );
-        assert_eq!(
-            read_autostart(&dir).unwrap(),
-            Some("/usr/bin/capturador".to_owned())
-        );
+        assert_eq!(read_autostart(&dir).unwrap(), Some(command.clone()));
 
         // Idempotente al reescribir y al borrar.
-        write_autostart(&dir, "/usr/bin/capturador").unwrap();
+        write_autostart(&dir, &command).unwrap();
         delete_autostart(&dir).unwrap();
         assert_eq!(read_autostart(&dir).unwrap(), None);
         assert!(!path.exists());

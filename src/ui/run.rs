@@ -47,9 +47,13 @@ pub fn run() {
             toggles_env.as_deref(),
             choice_env.as_deref(),
         );
+        // El inicio automático (`--background`) deja la app en la bandeja con
+        // el panel oculto; abrirla a mano o en una demo lo muestra normal.
+        let start_hidden = !demo.open_settings && crate::startup::launched_in_background();
+        let migrate_startup = !demo.open_settings;
         let mut panel = App::new(spec())
             .keep_running()
-            .configured_options(panel_window_options().windows(panel_windows_options()))
+            .configured_options(panel_window_options(start_hidden).windows(panel_windows_options()))
             .on_focus(auto_hide_on_blur)
             .on_window_geometry(panel_geometry);
         let main = panel.handle();
@@ -191,9 +195,12 @@ pub fn run() {
         // El trabajo diferido necesita handles que ya existen (Ajustes,
         // bandeja): se registra aquí, no antes. La bandeja también nace en
         // `on_ready`: el icono no hace falta para el primer frame.
+
         let ready_main = main.clone();
         let tray_panel = main.clone();
         let tray_settings = settings_handle.clone();
+        let startup_panel = main.clone();
+        let startup_settings = settings_handle.clone();
         let update_panel = main.clone();
         let update_settings = settings_handle.clone();
         let panel = rune_updater::watch_boot!(panel)
@@ -215,23 +222,11 @@ pub fn run() {
                 // Alias legado que el arnés antiguo espera, al final a propósito:
                 // NO es el primer frame; ese es `frame.first.presented`.
                 startup_diag_mark("primer_frame", startup_started);
+
                 let tray_panel = tray_panel.clone();
                 let tray_settings = tray_settings.clone();
                 ready_main.update(move |s, _| {
-                    if s.tray.is_none() {
-                        s.tray = start_tray(tray_panel, tray_settings);
-                    }
-                    // sync_hud se hace aquí y no en on_created: HUD, galería, aviso
-                    // y estado de bandeja no hacen falta para el primer frame.
-                    s.sync_hud();
-                    s.refresh_printscreen();
-                    s.reconcile_printscreen_startup();
-                    s.retry_shortcuts();
-                    s.sync_settings_status();
-                    if let Some(path) = s.prefs_path.clone() {
-                        preferences::spawn_orphan_cleanup(path);
-                    }
-                    startup_mark("capturador.on_ready.work");
+                    finish_startup(s, tray_panel, tray_settings, migrate_startup);
                 });
             });
         let panel = panel.init(move || {
@@ -247,6 +242,7 @@ pub fn run() {
                 prefs_path: preferences_path,
                 live_hotkeys,
                 shared_preferences: Some(shared_for_state),
+                panel_visibility: crate::panel_state::PanelState::new(!start_hidden),
                 ..Default::default()
             };
             apply_demo(&mut state);
@@ -256,8 +252,19 @@ pub fn run() {
             if let Some(count) = demo_toast_count() {
                 state.seed_demo_toast(count);
             }
+
             state
         });
+        // En segundo plano no hay primer frame visible que espere `on_ready`
+        // (en Wayland el panel `visible: false` ni siquiera crea la ventana
+        // nativa hasta el primer `show()`): se encola el arranque de bandeja,
+        // atajos y estado para el primer drenaje del bucle, con el guard de
+        // `startup_done` para que `on_ready` no lo repita cuando ocurra.
+        if start_hidden {
+            main.update(move |s, _| {
+                finish_startup(s, startup_panel, startup_settings, migrate_startup);
+            });
+        }
         let indicator = indicator
             .take()
             .map(|(app, _handle)| app.init(make_hud.take().expect("HUD de ventana sin construir")));
@@ -413,8 +420,49 @@ pub fn run() {
     dump_marks("salida");
 }
 
-/// Crea la bandeja y su menú. Se llama desde `on_ready`: el icono no hace
-/// falta para el primer frame y su hilo/menú no deben competir con él.
+/// Arranque único de los servicios que dependen del bucle: bandeja, migración
+/// de la entrada de inicio, estado de Impr Pant, atajos y limpieza diferida.
+///
+/// En arranque visible lo llama `on_ready` tras el primer frame; en segundo
+/// plano lo llama la actualización encolada antes del bucle para no depender
+/// de un primer frame que no existe. `startup_done` garantiza una sola
+/// ejecución por proceso.
+fn finish_startup(
+    s: &mut State,
+    tray_panel: AppHandle<State>,
+    tray_settings: AppHandle<settings::Settings>,
+    migrate_startup: bool,
+) {
+    if s.startup_done {
+        return;
+    }
+    s.startup_done = true;
+    if s.tray.is_none() {
+        s.tray = start_tray(tray_panel, tray_settings);
+    }
+    // Actualiza una entrada de inicio anterior (sin `--background`) para que el
+    // próximo inicio de sesión ya sea en segundo plano. No la activa ni la
+    // desactiva y una demo no escribe nada.
+    if migrate_startup {
+        if let Err(error) = crate::startup::migrate_legacy() {
+            eprintln!("inicio automático: no se pudo actualizar la entrada anterior: {error}");
+        }
+    }
+    // sync_hud se hace aquí y no en on_created: HUD, galería, aviso y estado
+    // de bandeja no hacen falta para el primer frame.
+    s.sync_hud();
+    s.refresh_printscreen();
+    s.reconcile_printscreen_startup();
+    s.retry_shortcuts();
+    s.sync_settings_status();
+    if let Some(path) = s.prefs_path.clone() {
+        preferences::spawn_orphan_cleanup(path);
+    }
+    startup_mark("capturador.on_ready.work");
+}
+
+/// Crea la bandeja y su menú. Se llama desde [`finish_startup`]: el icono no
+/// hace falta para el primer frame y su hilo/menú no deben competir con él.
 fn start_tray(
     panel: AppHandle<State>,
     settings: AppHandle<settings::Settings>,

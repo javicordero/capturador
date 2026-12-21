@@ -129,21 +129,21 @@ const STARTUP_LABEL_EN: &str = "Launch at login";
 const STARTUP_LABEL_EN: &str = "Start with Windows";
 
 #[cfg(target_os = "linux")]
-const STARTUP_HINT_ES: &str = "Abre Capturador al iniciar sesión.";
+const STARTUP_HINT_ES: &str = "Abre Capturador en segundo plano al iniciar sesión.";
 #[cfg(not(target_os = "linux"))]
-const STARTUP_HINT_ES: &str = "Abre Capturador al entrar en Windows.";
+const STARTUP_HINT_ES: &str = "Abre Capturador en segundo plano al entrar en Windows.";
 
-const STARTUP_HINT_EN: &str = "Opens Capturador when you sign in.";
-
-#[cfg(target_os = "linux")]
-const STARTUP_DETAIL_ES: &str = "Escribe solo la entrada de inicio de tu cuenta ($XDG_CONFIG_HOME/autostart/capturador.desktop, ~/.config/autostart por defecto), sin administrador, y comprueba que quedó legible. Se desactiva aquí mismo y nunca se activa sola al arrancar.";
-#[cfg(not(target_os = "linux"))]
-const STARTUP_DETAIL_ES: &str = "Escribe solo la entrada de inicio de tu cuenta (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Capturador), sin administrador, y comprueba que quedó legible. Se desactiva aquí mismo y nunca se activa sola al arrancar.";
+const STARTUP_HINT_EN: &str = "Opens Capturador in the background when you sign in.";
 
 #[cfg(target_os = "linux")]
-const STARTUP_DETAIL_EN: &str = "Writes only your account's startup entry ($XDG_CONFIG_HOME/autostart/capturador.desktop, ~/.config/autostart by default), with no administrator rights, and verifies it is readable. It is disabled here and never enabled by itself at launch.";
+const STARTUP_DETAIL_ES: &str = "Escribe solo la entrada de inicio de tu cuenta ($XDG_CONFIG_HOME/autostart/capturador.desktop, ~/.config/autostart por defecto) con --background para quedar en la bandeja sin mostrar el panel, sin administrador, y comprueba que quedó legible. Se desactiva aquí mismo y nunca se activa sola al arrancar; una entrada anterior del mismo ejecutable se actualiza sin cambiar si está activa.";
 #[cfg(not(target_os = "linux"))]
-const STARTUP_DETAIL_EN: &str = "Writes only your account's startup entry (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Capturador), with no administrator rights, and verifies it is readable. It is disabled here and never enabled by itself at launch.";
+const STARTUP_DETAIL_ES: &str = "Escribe solo la entrada de inicio de tu cuenta (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Capturador) con --background para quedar en la bandeja sin mostrar el panel, sin administrador, y comprueba que quedó legible. Se desactiva aquí mismo y nunca se activa sola al arrancar; una entrada anterior del mismo ejecutable se actualiza sin cambiar si está activa.";
+
+#[cfg(target_os = "linux")]
+const STARTUP_DETAIL_EN: &str = "Writes only your account's startup entry ($XDG_CONFIG_HOME/autostart/capturador.desktop, ~/.config/autostart by default) with --background so it stays in the tray without showing the panel, with no administrator rights, and verifies it is readable. It is disabled here and never enabled by itself at launch; a previous entry for the same executable is updated without changing whether it is enabled.";
+#[cfg(not(target_os = "linux"))]
+const STARTUP_DETAIL_EN: &str = "Writes only your account's startup entry (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Capturador) with --background so it stays in the tray without showing the panel, with no administrator rights, and verifies it is readable. It is disabled here and never enabled by itself at launch; a previous entry for the same executable is updated without changing whether it is enabled.";
 
 /// Catálogo completo, **ordenado por clave** (orden de bytes). La búsqueda es
 /// binaria: no desordenar al añadir entradas (una prueba lo comprueba).
@@ -1219,6 +1219,10 @@ mod tests {
         // El contenido retirado de la UI sigue disponible en el detalle.
         let startup = get("settings.general.startup").expect("inicio");
         assert!(!startup.hint_es.contains("HKCU"));
+        assert!(startup.hint_es.contains("segundo plano"));
+        assert!(startup.hint_en.contains("background"));
+        assert!(startup.detail_es.contains("--background"));
+        assert!(startup.detail_en.contains("--background"));
         #[cfg(target_os = "linux")]
         {
             assert_eq!(startup.label(Lang::Es), "Abrir al iniciar sesión");

@@ -237,7 +237,7 @@ usuario (sección 7).
 | Suite en Linux (WSL2) | Verificada | `cargo test --locked` en WSL2 real (Arch): **907 passed, 0 failed, 0 ignored** (2026-12-11). La diferencia con Windows viene de los módulos Windows-only. |
 | Arranque en Linux | Verificado en WSLg (X11) | El binario del `.deb` arranca y se mantiene vivo con `WAYLAND_DISPLAY=` en WSLg; la interacción real sigue pendiente. |
 | Captura de pantalla en Linux | **X11 y portal Wayland en validación** | Captura X11 completa en `src/platform/capture/linux/x11.rs` (región con overlay propio, ventana EWMH, monitor RandR, principal y escritorio). En Wayland se usa Screenshot (§4.3). |
-| Autoarranque XDG | **Implementado; sin validar** | El arranque Linux escribe/borra el `.desktop` en `~/.config/autostart` (XDG). Sin probar en una sesión real. |
+| Autoarranque XDG | **Implementado; sin validar** | El arranque Linux escribe/borra el `.desktop` en `~/.config/autostart` (XDG) con `Exec=<ruta> --background`: al iniciar sesión la app queda en la bandeja con el panel oculto. Sin probar en una sesión real. |
 | Rutas de datos (preferencias, lote, historial) | **Integrado; sin validar** | Preferencias, lote, historial y selector de carpeta usan las rutas XDG (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME`) en Linux. Sin probar en Linux real. |
 | Panel, Ajustes, bandeja, diálogos, atajos, portapapeles, instancia única | Implementados sobre Rune en el backend Linux | Compilan y el binario arranca en WSLg (X11); la interacción (bandeja, atajos, portapapeles) **sigue sin validar**. |
 
@@ -459,8 +459,11 @@ Qué debe verse (o intentarse), con el backend Linux actual:
 - **Captura**: en X11 debe abrir el overlay y capturar los cinco modos; nunca
   debe fingir una captura. En Wayland se espera el portal Screenshot (sección 4.3).
 - **Autoarranque XDG**: activar debe escribir un `.desktop` en
-  `~/.config/autostart` y desactivar debe borrarlo. Sin probar en una sesión
-  real.
+  `~/.config/autostart` con `Exec=<ruta> --background` y desactivar debe
+  borrarlo. Al iniciar sesión debe quedar en segundo plano (bandeja y atajos
+  vivos, sin mostrar el panel); abrir a mano sí muestra el panel. Una entrada
+  anterior sin `--background` se actualiza al arrancar. Sin probar en una
+  sesión real.
 
 Nota sobre rutas: en Linux, preferencias, lote, historial y selector usan
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME` y `XDG_CACHE_HOME` (con sus valores por
@@ -711,8 +714,10 @@ Marca cada punto como **pasa**, **falla** o **pendiente**.
 
 ### 5.10 Autoarranque
 
-- [ ] Activar escribe un `.desktop` en `~/.config/autostart`; desactivar
-      lo borra; un inicio de sesión nuevo abre Capturador.
+- [ ] Activar escribe un `.desktop` en `~/.config/autostart` con
+      `Exec=<ruta> --background`; desactivar lo borra; un inicio de sesión
+      nuevo deja Capturador en la bandeja sin mostrar el panel y un inicio
+      manual sí lo muestra.
 - [ ] Si el ajuste no está disponible o da error, anótalo: el backend existe
       pero no se ha validado en una sesión real.
 

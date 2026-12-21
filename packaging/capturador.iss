@@ -26,8 +26,8 @@
 ; Recortes, NO toca Win+Mayús+S, NO crea servicios ni tareas programadas y NO
 ; pide elevación. Solo limpia archivos propios del actualizador. Al
 ; desinstalar, y solo si HKCU\...\Run\Capturador apunta exactamente a este
-; ejecutable, borra ese valor de inicio automático creado por la app bajo
-; consentimiento.
+; ejecutable (con o sin --background), borra ese valor de inicio automático
+; creado por la app bajo consentimiento.
 ;
 ; La tarea "printscreen" está marcada por defecto. Tras instalar, si sigue
 ; marcada, se ejecuta `capturador.exe --setup-printscreen` (src/main.rs ->
@@ -893,7 +893,8 @@ begin
     Expected := '"' + ExpandConstant('{app}\capturador.exe') + '"';
     if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Capturador', RunValue) then
     begin
-      if CompareText(RunValue, Expected) = 0 then
+      if (CompareText(RunValue, Expected) = 0) or
+         (CompareText(RunValue, Expected + ' --background') = 0) then
         RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Capturador');
     end;
     ClearInstallerLanguage;

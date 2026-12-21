@@ -133,9 +133,13 @@ pub struct State {
     printscreen_mismatch: bool,
     /// Valor actual en crudo, para explicar el desajuste.
     printscreen_current: Option<u32>,
+
     /// Reconciliación de Impr Pant al arrancar: una sola vez por ejecución.
     /// Nunca toma la tecla; solo mantiene o libera lo que ya es de Capturador.
     printscreen_reconciled: bool,
+    /// Arranque de bandeja, atajos y estado ya ejecutado (una sola vez por
+    /// proceso, tanto desde `on_ready` como desde el arranque en segundo plano).
+    startup_done: bool,
     prefs_path: Option<PathBuf>,
     /// Copia compartida con el callback de Ajustes. El panel la actualiza al
     /// cambiar el destino para que un guardado posterior no lo borre.
