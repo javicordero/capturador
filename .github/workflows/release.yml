@@ -63,7 +63,7 @@ jobs:
           openssl pkeyutl -sign -rawin -inkey "$dir/key" -in "$dir/message" -out "$dir/sig"
           openssl pkeyutl -verify -rawin -pubin -inkey "$dir/pub" -keyform DER -in "$dir/message" -sigfile "$dir/sig"
 
-  desktop-platform:
+  capture-packages:
     if: github.event_name == 'push' || !inputs.verify_only
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -72,19 +72,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: capturador
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: javicordero/desktop-platform
-          ref: main
-          path: desktop-platform
-          persist-credentials: false
-      - name: Require current committed desktop packages and lockfile
-        run: desktop-platform/check-release.sh capturador
+      - name: Verify pinned capture trees and lockfile
+        run: |
+          git ls-tree HEAD:vendor -- desktop-capture desktop-region | diff -u vendor/capture.tree -
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          for name in ("desktop-capture", "desktop-region"):
+              local = tomllib.loads((Path("vendor") / name / "Cargo.toml").read_text())["package"]
+              versions = [p["version"] for p in packages if p["name"] == name and "source" not in p]
+              if local["name"] != name or versions != [local["version"]]:
+                  raise SystemExit(f"{name}: stale Cargo.lock")
+          PY
 
   build:
-    needs: [plan, desktop-platform]
+    needs: [plan, capture-packages]
     if: needs.plan.outputs.mode == 'build'
     strategy:
       matrix:
@@ -166,10 +170,10 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [plan, desktop-platform, build]
+    needs: [plan, capture-packages, build]
     if: >-
       !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
-      needs.plan.result == 'success' && needs.desktop-platform.result == 'success' &&
+      needs.plan.result == 'success' && needs.capture-packages.result == 'success' &&
       ((needs.plan.outputs.mode == 'build' && needs.build.result == 'success') ||
        (needs.plan.outputs.mode == 'restore' && needs.build.result == 'skipped'))
     runs-on: ubuntu-latest
