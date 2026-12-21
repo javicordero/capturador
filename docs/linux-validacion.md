@@ -213,6 +213,41 @@ AppImage.
   release y se sustituye el archivo; ajustes e historial en
   `~/.local/share/Capturador` se conservan.
 
+### 1.0.3 · 21 de diciembre de 2026 — Inicio en segundo plano
+
+Publicada desde `main` con los commits `4007a36`, `a5f968c` y
+`1300764`, tag `v1.0.3`. El CI de `main` (`50705179582`) quedó en verde y el
+workflow de release (`50705660032`) también: construyó en Ubuntu 24.04 y
+`windows-latest`, firmó y publicó `v1.0.3` como Latest estable
+(`2026-12-21T01:27:33Z`, 9 assets). Descargados los 9 assets de la release y
+verificado `SHA256SUMS`; las firmas Ed25519 de ambos `.update` son válidas y
+su tamaño/SHA-256 coinciden con los `.bin`. Las cuatro URLs de descarga
+del README devuelven 200.
+
+- **Cambio de producto:** el inicio automático (Run en Windows y autostart
+  XDG en Linux) añade `--background`; el panel nace oculto y los atajos y la
+  bandeja arrancan mediante `finish_startup` sin esperar un primer fotograma.
+  Las entradas antiguas sin el argumento se migran sin cambiar su estado.
+- **Suite local (Linux, Arch):** `cargo test --locked`: **1116 passed,
+  0 failed, 22 ignored**.
+- **Arranque en segundo plano en KWin Wayland aislado:** el proceso sigue
+  vivo con hilos `rune-tray` y `rune-shortcuts-`, sin marca `ventana` ni
+  ventana nativa del panel; el arranque manual sigue mostrando el panel.
+- **Migración aislada en KWin Wayland:** con un `.desktop` temporal
+  `Exec=<debug>/capturador` sin argumento, el binario nuevo lo reescribió a
+  `Exec=<debug>/capturador --background` al arrancar con `--background` y
+  siguió vivo.
+- **Instalación Linux:** tarball `Capturador-1.0.3-x86_64.tar.gz`
+  (SHA-256 `2859fca942cd1b06e90ce39255f18be3aba72842583de9bb29a8a7576b5149f5`)
+  descargado de la release y verificado contra `SHA256SUMS`, instalado en
+  `~/.local/bin/capturador` con `install.sh`; el binario instalado coincide
+  con el `.bin` de la release (`5dbf06360ba6fe580fb605dbce70afb2a430f71476853e59fa46df9e33afd29b`).
+  El AppImage 1.0.0 y su `.sha256` se borraron y su proceso se cerró; la
+  entrada de menú apunta a `~/.local/bin/capturador`. El autostart se migró
+  al arrancar a `Exec=/home/javi/.local/bin/capturador --background`.
+  `~/.local/bin/capturador --rune-update check` responde `Current: 1.0.3`.
+  En el escritorio real, `--background` deja el proceso vivo con hilos
+  `rune-tray` y `rune-shortcuts-` y sin marcas de creación de ventana.
 ## 0. Validación ya hecha en WSL2 (2026-12-11)
 
 En WSL2 real (Arch Linux, root, WSLg) sobre el `main` fusionado:
