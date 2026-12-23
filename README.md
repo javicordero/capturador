@@ -16,7 +16,7 @@
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
 <p align="center">
-  <a href="#download-capturador-103">Download</a> · <a href="#my-pc-my-software">The project</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
+  <a href="#features">Features</a> · <a href="#download-capturador-103">Download</a> · <a href="#my-pc-my-software">The project</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
   · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
 
@@ -24,32 +24,26 @@
 
 [Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
-**Capture sessions**
-Start a capture session. Chain captures and work with them as a batch.
+## Features
 
-**Scrolling capture**
-Scroll down a long page and save it as one image.
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/assets/features/sessions.webp" alt="Starting a capture session and chaining three screenshots into a batch"><br><b>Capture sessions</b><br>Start a capture session. Chain captures and work with them as a batch.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/scroll.webp" alt="Scrolling down a long page and stitching it into a single image"><br><b>Scrolling capture</b><br>Scroll down a long page and save it as one image.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/assets/features/drag.webp" alt="Dragging three PNG captures from the gallery into a folder"><br><b>Drag a capture anywhere</b><br>Drag one capture or the whole batch into a folder, an editor or another app as PNG, or paste it with <code>Ctrl+V</code>.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/pin.webp" alt="Pinning two captures so they stay floating above other windows"><br><b>Pin on screen</b><br>Keep one or several captures above other windows.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/assets/features/combine.webp" alt="Combining four captures horizontally, vertically or into a two-column grid"><br><b>Reorder and combine</b><br>Reorder the captures in the gallery and combine them horizontally, vertically or into a two-column grid.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/modes.webp" alt="Switching between Region, Window, Monitor, Primary and Full desktop capture modes"><br><b>Capture modes</b><br>Region, window, monitor under the pointer, primary monitor or full desktop.</td>
+  </tr>
+</table>
 
-**Drag a capture anywhere**
-Drag one capture or the whole batch into a folder, an editor or another app as PNG, or paste it into a folder with `Ctrl+V`.
-
-**Pin on screen**
-Keep one or several captures above other windows.
-
-**Save, copy and open**
-Save, copy, copy the path, open in the viewer or show the file in its folder, for one capture or the whole batch.
-
-**Reorder and combine**
-Reorder the captures in the gallery and combine them horizontally, vertically or into a two-column grid. The result is a new capture.
-
-**Capture modes**
-Region, window, monitor under the pointer, primary monitor or full desktop.
-
-**Start at login in the background**
-When started at sign-in, Capturador stays in the system tray and opens the panel only when you ask for it.
-
-**Local history**
-Go back to earlier captures and choose how long and how much space to keep. Everything stays on your computer.
+- **Save, copy and open**: save, copy, copy the path, open in the viewer or show the file in its folder, for one capture or the whole batch.
+- **Start at login in the background**: when started at sign-in, Capturador stays in the system tray and opens the panel only when you ask for it.
+- **Local history**: go back to earlier captures and choose how long and how much space to keep. Everything stays on your computer.
 
 ## Download Capturador 1.0.3
 

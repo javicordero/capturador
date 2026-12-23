@@ -16,7 +16,7 @@
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
 <p align="center">
-  <a href="#descargar-capturador-103">Descargar</a> · <a href="#my-pc-my-software">El proyecto</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
+  <a href="#funciones-destacadas">Funciones</a> · <a href="#descargar-capturador-103">Descargar</a> · <a href="#my-pc-my-software">El proyecto</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
   · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
@@ -24,32 +24,26 @@
 
 [Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
 
-**Sesión de capturas**
-Lanza una sesión de capturas. Encadena capturas y trabaja con ellas en bloque.
+## Funciones destacadas
 
-**Captura con scroll**
-Recorre una página larga y guárdala en una sola imagen.
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/assets/features/sessions-es.webp" alt="Iniciando una sesión de capturas y encadenando tres imágenes en un lote"><br><b>Sesión de capturas</b><br>Lanza una sesión de capturas. Encadena capturas y trabaja con ellas en bloque.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/scroll-es.webp" alt="Desplazamiento por una página larga para guardarla en una sola imagen"><br><b>Captura con scroll</b><br>Recorre una página larga y guárdala en una sola imagen.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/assets/features/drag-es.webp" alt="Arrastrando tres capturas PNG desde la galería a una carpeta"><br><b>Arrastra la captura donde quieras</b><br>Lleva una captura o todo el lote a una carpeta, un editor u otra app como PNG, o pégala con <code>Ctrl+V</code>.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/pin-es.webp" alt="Fijando dos capturas para que queden flotando encima de otras ventanas"><br><b>Fijar en pantalla</b><br>Deja una o varias capturas encima de las demás ventanas.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/assets/features/combine-es.webp" alt="Combinando cuatro capturas en horizontal, vertical o cuadrícula de dos columnas"><br><b>Ordena y combina</b><br>Reordena las capturas en la galería y únelas en horizontal, vertical o cuadrícula de dos columnas.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/modes-es.webp" alt="Alternando entre los modos Región, Ventana, Monitor, Principal y Escritorio completo"><br><b>Modos de captura</b><br>Región, ventana, monitor bajo el puntero, principal o escritorio completo.</td>
+  </tr>
+</table>
 
-**Arrastra la captura donde quieras**
-Lleva una captura o todo el lote a una carpeta, un editor u otra app como PNG, o pégala con `Ctrl+V` en una carpeta.
-
-**Fijar en pantalla**
-Deja una o varias capturas encima de las demás ventanas.
-
-**Guardar, copiar y abrir**
-Guarda, copia, copia la ruta, abre en el visor o muestra el archivo en su carpeta, con una captura o todo el lote.
-
-**Ordena y combina**
-Reordena las capturas en la galería y únelas en horizontal, vertical o cuadrícula de dos columnas. El resultado es una captura nueva.
-
-**Modos de captura**
-Región, ventana, monitor bajo el puntero, principal o escritorio completo.
-
-**Inicio en segundo plano**
-Al iniciar sesión, Capturador queda en la bandeja del sistema y abre el panel solo cuando lo pides.
-
-**Historial local**
-Recupera capturas anteriores y elige cuánto tiempo y espacio guardar. Todo se queda en tu equipo.
+- **Guardar, copiar y abrir**: guarda, copia, copia la ruta, abre en el visor o muestra el archivo en su carpeta, con una captura o todo el lote.
+- **Inicio en segundo plano**: al iniciar sesión, Capturador queda en la bandeja del sistema y abre el panel solo cuando lo pides.
+- **Historial local**: recupera capturas anteriores y elige cuánto tiempo y espacio guardar. Todo se queda en tu equipo.
 
 ## Descargar Capturador 1.0.3
 
