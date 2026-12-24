@@ -28,11 +28,10 @@
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/scroll-es.webp" alt="Capturando una página desde la estación espacial hasta la fosa de las Marianas en una sola imagen alargada"><br><b>Captura con scroll</b><br>Recorre una página larga y guárdala en una sola imagen.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/sessions-es.webp" alt="Capturando un mapa, un calendario y una pizza seguidos en la misma sesión"><br><b>Sesión de capturas</b><br>Lanza una sesión de capturas. Encadena capturas y trabaja con ellas en bloque.</td>
+    <td colspan="2" align="center" valign="top"><img src="docs/assets/features/batch-es.webp" width="560" alt="Capturando un mapa, un calendario y una pizza seguidos y pegando los tres en un chat con un solo Ctrl+V"><br><b>Sesión de capturas</b><br>Encadena varias capturas y pega todo el lote con un solo <code>Ctrl+V</code>.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/paste-es.webp" alt="Pegando tres capturas en un chat con un solo Ctrl+V"><br><b>Pega el lote de una vez</b><br>Un solo <code>Ctrl+V</code> pega todas las capturas del lote.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/scroll-es.webp" alt="Capturando una página desde la estación espacial hasta la fosa de las Marianas en una sola imagen alargada"><br><b>Captura con scroll</b><br>Recorre una página larga y guárdala en una sola imagen.</td>
     <td width="50%" valign="top"><img src="docs/assets/features/modes-es.webp" alt="Eligiendo región, ventana y escritorio en el panel para capturar un pez, su ventana y la pantalla entera"><br><b>Modos de captura</b><br>Región, ventana, monitor bajo el puntero, principal o escritorio completo.</td>
   </tr>
   <tr>

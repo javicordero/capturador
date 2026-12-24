@@ -28,11 +28,10 @@
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/scroll.webp" alt="Capturing a page from the space station down to the Mariana Trench and getting one tall image"><br><b>Scrolling capture</b><br>Scroll down a long page and save it as one image.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/sessions.webp" alt="Capturing a map, a calendar and a pizza one after another in the same session"><br><b>Capture sessions</b><br>Start a capture session. Chain captures and work with them as a batch.</td>
+    <td colspan="2" align="center" valign="top"><img src="docs/assets/features/batch.webp" width="560" alt="Capturing a map, a calendar and a pizza one after another, then pasting all three into a chat with a single Ctrl+V"><br><b>Capture sessions</b><br>Chain several captures and paste the whole batch with a single <code>Ctrl+V</code>.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/paste.webp" alt="Pasting three captures into a chat with a single Ctrl+V"><br><b>Paste the whole batch</b><br>One <code>Ctrl+V</code> pastes every capture in the batch.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/scroll.webp" alt="Capturing a page from the space station down to the Mariana Trench and getting one tall image"><br><b>Scrolling capture</b><br>Scroll down a long page and save it as one image.</td>
     <td width="50%" valign="top"><img src="docs/assets/features/modes.webp" alt="Choosing region, window and desktop in the panel to capture a fish, its window and the whole screen"><br><b>Capture modes</b><br>Region, window, monitor under the pointer, primary monitor or full desktop.</td>
   </tr>
   <tr>
