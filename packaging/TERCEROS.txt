@@ -1,4 +1,4 @@
-Capturador 1.0.3 — avisos de terceros
+Capturador 1.0.4 — avisos de terceros
 
 Este archivo acompaña al ejecutable instalado. Los textos completos de las
 licencias incluidas están en la carpeta licenses\ del directorio de instalación.
