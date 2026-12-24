@@ -20,27 +20,28 @@
   · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
-[![Capturador en acción: sesiones, scroll, combinación e historial local](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4)
+[![Capturador en acción: captura con scroll, sesiones, modos, fijar y combinar](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4)
 
-[Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
+[Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4) · 0:42 · MP4 · 1080p60 · 15 MB
 
 ## Funciones destacadas
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/sessions-es.webp" alt="Iniciando una sesión de capturas y encadenando tres imágenes en un lote"><br><b>Sesión de capturas</b><br>Lanza una sesión de capturas. Encadena capturas y trabaja con ellas en bloque.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/scroll-es.webp" alt="Desplazamiento por una página larga para guardarla en una sola imagen"><br><b>Captura con scroll</b><br>Recorre una página larga y guárdala en una sola imagen.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/scroll-es.webp" alt="Capturando una página desde la estación espacial hasta la fosa de las Marianas en una sola imagen alargada"><br><b>Captura con scroll</b><br>Recorre una página larga y guárdala en una sola imagen.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/sessions-es.webp" alt="Capturando un mapa, un calendario y una pizza seguidos en la misma sesión"><br><b>Sesión de capturas</b><br>Lanza una sesión de capturas. Encadena capturas y trabaja con ellas en bloque.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/drag-es.webp" alt="Arrastrando tres capturas PNG desde la galería a una carpeta"><br><b>Arrastra la captura donde quieras</b><br>Lleva una captura o todo el lote a una carpeta, un editor u otra app como PNG, o pégala con <code>Ctrl+V</code>.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/pin-es.webp" alt="Fijando dos capturas para que queden flotando encima de otras ventanas"><br><b>Fijar en pantalla</b><br>Deja una o varias capturas encima de las demás ventanas.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/paste-es.webp" alt="Pegando tres capturas en un chat con un solo Ctrl+V"><br><b>Pega el lote de una vez</b><br>Un solo <code>Ctrl+V</code> pega todas las capturas del lote.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/modes-es.webp" alt="Capturando una región, una ventana, cada monitor y el escritorio completo con un gato tumbado entre dos pantallas"><br><b>Modos de captura</b><br>Región, ventana, monitor bajo el puntero, principal o escritorio completo.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/combine-es.webp" alt="Combinando cuatro capturas en horizontal, vertical o cuadrícula de dos columnas"><br><b>Ordena y combina</b><br>Reordena las capturas en la galería y únelas en horizontal, vertical o cuadrícula de dos columnas.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/modes-es.webp" alt="Alternando entre los modos Región, Ventana, Monitor, Principal y Escritorio completo"><br><b>Modos de captura</b><br>Región, ventana, monitor bajo el puntero, principal o escritorio completo.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/pin-es.webp" alt="Una hoja de acordes fijada que sigue encima mientras cambian las ventanas de detrás"><br><b>Fijar en pantalla</b><br>Deja una o varias capturas encima de las demás ventanas.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/combine-es.webp" alt="Cuatro capturas unidas en vertical, en horizontal y en una cuadrícula que forma un objetivo"><br><b>Ordena y combina</b><br>Reordena las capturas en la galería y únelas en horizontal, vertical o cuadrícula de dos columnas.</td>
   </tr>
 </table>
 
+- **Arrastra la captura donde quieras**: lleva una captura o todo el lote a una carpeta, un editor u otra app como PNG.
 - **Guardar, copiar y abrir**: guarda, copia, copia la ruta, abre en el visor o muestra el archivo en su carpeta, con una captura o todo el lote.
 - **Inicio en segundo plano**: al iniciar sesión, Capturador queda en la bandeja del sistema y abre el panel solo cuando lo pides.
 - **Historial local**: recupera capturas anteriores y elige cuánto tiempo y espacio guardar. Todo se queda en tu equipo.

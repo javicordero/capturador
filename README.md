@@ -20,27 +20,28 @@
   · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
 
-[![Capturador in action: sessions, scrolling, combining screenshots and local history](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4)
+[![Capturador in action: scrolling capture, sessions, capture modes, pinning and combining](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4)
 
-[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 1:50 · MP4 · 1080p60 · 28 MB
+[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 0:42 · MP4 · 1080p60 · 15 MB
 
 ## Features
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/sessions.webp" alt="Starting a capture session and chaining three screenshots into a batch"><br><b>Capture sessions</b><br>Start a capture session. Chain captures and work with them as a batch.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/scroll.webp" alt="Scrolling down a long page and stitching it into a single image"><br><b>Scrolling capture</b><br>Scroll down a long page and save it as one image.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/scroll.webp" alt="Capturing a page from the space station down to the Mariana Trench and getting one tall image"><br><b>Scrolling capture</b><br>Scroll down a long page and save it as one image.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/sessions.webp" alt="Capturing a map, a calendar and a pizza one after another in the same session"><br><b>Capture sessions</b><br>Start a capture session. Chain captures and work with them as a batch.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/drag.webp" alt="Dragging three PNG captures from the gallery into a folder"><br><b>Drag a capture anywhere</b><br>Drag one capture or the whole batch into a folder, an editor or another app as PNG, or paste it with <code>Ctrl+V</code>.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/pin.webp" alt="Pinning two captures so they stay floating above other windows"><br><b>Pin on screen</b><br>Keep one or several captures above other windows.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/paste.webp" alt="Pasting three captures into a chat with a single Ctrl+V"><br><b>Paste the whole batch</b><br>One <code>Ctrl+V</code> pastes every capture in the batch.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/modes.webp" alt="Capturing a region, a window, each monitor and the full desktop where a cat lies across two screens"><br><b>Capture modes</b><br>Region, window, monitor under the pointer, primary monitor or full desktop.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/assets/features/combine.webp" alt="Combining four captures horizontally, vertically or into a two-column grid"><br><b>Reorder and combine</b><br>Reorder the captures in the gallery and combine them horizontally, vertically or into a two-column grid.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/modes.webp" alt="Switching between Region, Window, Monitor, Primary and Full desktop capture modes"><br><b>Capture modes</b><br>Region, window, monitor under the pointer, primary monitor or full desktop.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/pin.webp" alt="A pinned guitar chord chart staying on top while the windows behind it change"><br><b>Pin on screen</b><br>Keep one or several captures above other windows.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/combine.webp" alt="Four captures joined vertically, horizontally and in a grid that forms a camera lens"><br><b>Reorder and combine</b><br>Reorder the captures in the gallery and combine them horizontally, vertically or into a two-column grid.</td>
   </tr>
 </table>
 
+- **Drag a capture anywhere**: drag one capture or the whole batch into a folder, an editor or another app as PNG.
 - **Save, copy and open**: save, copy, copy the path, open in the viewer or show the file in its folder, for one capture or the whole batch.
 - **Start at login in the background**: when started at sign-in, Capturador stays in the system tray and opens the panel only when you ask for it.
 - **Local history**: go back to earlier captures and choose how long and how much space to keep. Everything stays on your computer.
