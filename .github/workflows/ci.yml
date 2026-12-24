@@ -103,10 +103,13 @@ jobs:
       - name: Install Linux system dependencies
         # Same build libraries as cross-check, plus the Debian packaging and
         # metadata validation tools the packaging scripts use when present.
+        # libunwind-dev is explicit so apt replaces the LLVM one preinstalled on
+        # the 22.04 runner, which conflicts with libgstreamer1.0-dev.
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config \
+            libunwind-dev \
             libgstreamer1.0-0 libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire \
             libxkbcommon-dev libxkbcommon-x11-0 \
             libwayland-dev \

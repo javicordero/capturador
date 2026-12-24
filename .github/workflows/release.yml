@@ -120,9 +120,11 @@ jobs:
             test "${tag_version%%-*}" = "$version"
           fi
       - if: runner.os == 'Linux'
+        # libunwind-dev is explicit so apt replaces the LLVM one preinstalled on
+        # the 22.04 runner, which conflicts with libgstreamer1.0-dev.
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libgstreamer1.0-0 libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev desktop-file-utils
+          sudo apt-get install -y pkg-config libunwind-dev libgstreamer1.0-0 libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev desktop-file-utils
       - uses: Swatinem/rust-cache@v2
         with:
           # Changing the build OS needs a new key: cached binaries carry its glibc.
