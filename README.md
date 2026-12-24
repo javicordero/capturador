@@ -7,8 +7,8 @@
 <p align="center">Batch screenshots for Linux and Windows · Project #001 in <em>My PC, My Software</em></p>
 
 <p align="center">
-  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.3"><img alt="Linux · 1.0.3" src="https://img.shields.io/badge/Linux-1.0.3-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
-  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.3"><img alt="Windows x64 · 1.0.3" src="https://img.shields.io/badge/Windows_x64-1.0.3-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.4"><img alt="Linux · 1.0.4" src="https://img.shields.io/badge/Linux-1.0.4-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.4"><img alt="Windows x64 · 1.0.4" src="https://img.shields.io/badge/Windows_x64-1.0.4-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
   <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=rust&amp;logoColor=FF6868"></a><br>
   <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/-@javicordero__dev-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=x&amp;logoColor=FF6868"></a>
 </p>
@@ -65,18 +65,18 @@ I started with a bare Arch Linux install and began building every app I needed.
 
 [Explore My PC, My Software →](https://mypcmysoftware.com/en/)
 
-## Download Capturador 1.0.3
+## Download Capturador 1.0.4
 
-Tested on Linux and Windows. Linux requires glibc 2.39 or later.
+Tested on Linux and Windows. Linux requires glibc 2.35 or later.
 
 | Platform | Direct download |
 | --- | --- |
-| Windows x64 | [Installer (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.3/Capturador-1.0.3-x64-setup.exe) |
-| Debian / Ubuntu amd64 | [Package (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.3/capturador_1.0.3-1_amd64.deb) |
-| Linux x86_64 | [Per-user install (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.3/Capturador-1.0.3-x86_64.tar.gz) |
-| Linux x86_64 | [AppImage](https://github.com/javicordero/capturador/releases/download/v1.0.3/Capturador-1.0.3-x86_64.AppImage) |
+| Windows x64 | [Installer (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.4/Capturador-1.0.4-x64-setup.exe) |
+| Debian / Ubuntu amd64 | [Package (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.4/capturador_1.0.4-1_amd64.deb) |
+| Linux x86_64 | [Per-user install (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.4/Capturador-1.0.4-x86_64.tar.gz) |
+| Linux x86_64 | [AppImage](https://github.com/javicordero/capturador/releases/download/v1.0.4/Capturador-1.0.4-x86_64.AppImage) |
 
-[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.3/SHA256SUMS) · [Release notes](https://github.com/javicordero/capturador/releases/tag/v1.0.3)
+[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.4/SHA256SUMS) · [Release notes](https://github.com/javicordero/capturador/releases/tag/v1.0.4)
 
 ## Install with AI
 
@@ -84,7 +84,7 @@ To build from source on Linux, paste this into an agent with terminal access. Th
 
 ```text
 Install Capturador for my Linux user from the public repository
-https://github.com/javicordero/capturador (v1.0.3).
+https://github.com/javicordero/capturador (v1.0.4).
 Check the requirements in docs/linux-validacion.md, including the
 Screenshot portal on Wayland and GStreamer 1.0 development headers (docs/scroll-manual.md). Use a clean checkout and no sudo.
 From the repository root, stop if any step fails:
@@ -101,7 +101,7 @@ Tell me how to launch it or what is missing.
 
 ### Windows x64
 
-[Download v1.0.3 (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.3/Capturador-1.0.3-x64-setup.exe) and check the [SHA-256 checksum and installation notes](https://github.com/javicordero/capturador/releases/tag/v1.0.3) before running the unsigned installer. It installs for your user without administrator access. Open Capturador from Start. Windows 11 is the test target; Windows 10 is unverified.
+[Download v1.0.4 (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.4/Capturador-1.0.4-x64-setup.exe) and check the [SHA-256 checksum and installation notes](https://github.com/javicordero/capturador/releases/tag/v1.0.4) before running the unsigned installer. It installs for your user without administrator access. Open Capturador from Start. Windows 11 is the test target; Windows 10 is unverified.
 
 <details>
 <summary>Build the latest Windows version</summary>
@@ -119,23 +119,23 @@ cargo build --release --locked
 
 ### Linux
 
-Linux builds target Ubuntu 24.04 or compatible systems. See [Linux validation and requirements](docs/linux-validacion.md).
+Linux builds target Ubuntu 22.04 or later and compatible systems. See [Linux validation and requirements](docs/linux-validacion.md).
 
-Download the [v1.0.3 Linux artifacts](https://github.com/javicordero/capturador/releases/tag/v1.0.3) (built on Ubuntu 24.04, glibc 2.39 or newer):
+Download the [v1.0.4 Linux artifacts](https://github.com/javicordero/capturador/releases/tag/v1.0.4) (built on Ubuntu 22.04, glibc 2.35 or newer):
 
 ```bash
 # Per-user tarball, no root:
-tar -xzf Capturador-1.0.3-x86_64.tar.gz
-PREFIX="$HOME/.local" bash Capturador-1.0.3-x86_64/install.sh
+tar -xzf Capturador-1.0.4-x86_64.tar.gz
+PREFIX="$HOME/.local" bash Capturador-1.0.4-x86_64/install.sh
 ~/.local/bin/capturador
 
 # Or Debian/Ubuntu package:
-sudo apt install ./capturador_1.0.3-1_amd64.deb
+sudo apt install ./capturador_1.0.4-1_amd64.deb
 capturador
 
 # Or the AppImage (no install; it does not use the built-in updater):
-chmod +x Capturador-1.0.3-x86_64.AppImage
-./Capturador-1.0.3-x86_64.AppImage
+chmod +x Capturador-1.0.4-x86_64.AppImage
+./Capturador-1.0.4-x86_64.AppImage
 ```
 
 To build from source you’ll need Git, Bash, [rustup](https://rustup.rs/), a C/C++ toolchain, Vulkan drivers, [GStreamer development headers](docs/scroll-manual.md) and the [desktop dependencies](docs/linux-validacion.md). From a fresh checkout:
@@ -201,7 +201,7 @@ If Windows keeps `Print Screen` for Snipping Tool, Capturador can take the key o
 
 ## Privacy and documentation
 
-Signed desktop builds can check GitHub for updates and download them in the background. Use **Settings → General** to disable automatic checks or install on quit. Install [v1.0.3](https://github.com/javicordero/capturador/releases/tag/v1.0.3) manually. Ordinary source builds do not check for updates. The Linux AppImage does not use the built-in updater: download the new AppImage and replace the file; settings and history in `~/.local/share/Capturador` are kept.
+Signed desktop builds can check GitHub for updates and download them in the background. Use **Settings → General** to disable automatic checks or install on quit. Install [v1.0.4](https://github.com/javicordero/capturador/releases/tag/v1.0.4) manually. Ordinary source builds do not check for updates. The Linux AppImage does not use the built-in updater: download the new AppImage and replace the file; settings and history in `~/.local/share/Capturador` are kept.
 
 Capturador works offline, without accounts or telemetry. History and preferences stay on your computer. Temporary clipboard PNGs are not removed automatically.
 

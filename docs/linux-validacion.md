@@ -213,6 +213,28 @@ AppImage.
   release y se sustituye el archivo; ajustes e historial en
   `~/.local/share/Capturador` se conservan.
 
+### 1.0.4 · 25 de diciembre de 2026 — Compatibilidad con Ubuntu 22.04
+
+Publicada desde `main` en `7a0362b`, tag `v1.0.4`. El CI completo del PR
+(`51686012096`) y el workflow de release (`51687701350`) quedaron en verde. Los
+paquetes Linux se construyen en Ubuntu 22.04. Descargados los 9 assets y
+verificado `SHA256SUMS`.
+
+- **Cambio de empaquetado:** glibc mínima 2.35 (antes 2.39), dependencias X11
+  declaradas en el `.deb` y `libxkbcommon-x11` de respaldo en el AppImage.
+- **Suite en Ubuntu 22.04 (WSL2):** `cargo test --locked`: **1116 passed,
+  0 failed, 22 ignored**, antes de los ajustes finales de empaquetado.
+- **Compilación local previa, X11 (Xvfb) en Ubuntu 22.04:** el AppImage abre el
+  panel con y sin `libxkbcommon-x11` en el sistema. El `.deb` se instala, abre
+  el panel y se desinstala en un Ubuntu 22.04 limpio.
+- **AppImage publicado, Arch en WSL2 con Xvfb:** abre el panel. Una compilación
+  local previa también se mantuvo activa en Wayland (WSLg).
+- **PipeWire:** los plugins GStreamer 1.20.3 y PipeWire 0.3.48 de Ubuntu 22.04
+  recibieron 20 fotogramas correctos de PipeWire 1.6.12 en Arch, con un
+  `gst-launch` equivalente a la canalización de la app.
+- **Pendiente:** captura con scroll interactiva, permiso del portal, bandeja y
+  atajos en un escritorio Wayland real.
+
 ### 1.0.3 · 21 de diciembre de 2026 — Inicio en segundo plano
 
 Publicada desde `main` con los commits `4007a36`, `a5f968c` y
@@ -928,7 +950,7 @@ siguientes.
 
 #### Advertencias honestas
 
-- Los artefactos del CI se compilan en **Ubuntu 24.04** (glibc reciente): en
+- Los artefactos del CI se compilan en **Ubuntu 22.04** (glibc 2.35): en
   distros con una glibc más antigua el binario puede no arrancar.
 - **No están firmados**: solo hay hashes `.sha256` junto a cada archivo, y un
   hash no prueba autoría.
