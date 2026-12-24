@@ -16,7 +16,7 @@
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
 <p align="center">
-  <a href="#features">Features</a> · <a href="#download-capturador-103">Download</a> · <a href="#my-pc-my-software">The project</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
+  <a href="#features">Features</a> · <a href="#my-pc-my-software">The project</a> · <a href="#download-capturador-103">Download</a> · <a href="#install-with-ai">Install with AI</a> · <a href="#manual-installation">Manual installation</a>
   · <a href="#performance">Performance</a> · <a href="#shortcuts">Shortcuts</a>
 </p>
 
@@ -45,6 +45,18 @@
 - **Start at login in the background**: when started at sign-in, Capturador stays in the system tray and opens the panel only when you ask for it.
 - **Local history**: go back to earlier captures and choose how long and how much space to keep. Everything stays on your computer.
 
+## My PC, My Software
+
+<p align="center"><a href="https://mypcmysoftware.com/en/"><img src="docs/assets/mypc-suite.webp" width="100%" alt="My PC My Software: a vintage computer typing 4 8 15 16 23 42 on its screen"></a></p>
+
+Capturador is project **#001** in **My PC, My Software**. Here’s the story:
+
+I wanted to build something, but I couldn’t decide what. Then I thought: why not everything?
+
+I started with a bare Arch Linux install and began building every app I needed.
+
+[Explore My PC, My Software →](https://mypcmysoftware.com/en/)
+
 ## Download Capturador 1.0.3
 
 Tested on Linux and Windows. Linux requires glibc 2.39 or later.
@@ -57,14 +69,6 @@ Tested on Linux and Windows. Linux requires glibc 2.39 or later.
 | Linux x86_64 | [AppImage](https://github.com/javicordero/capturador/releases/download/v1.0.3/Capturador-1.0.3-x86_64.AppImage) |
 
 [SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.3/SHA256SUMS) · [Release notes](https://github.com/javicordero/capturador/releases/tag/v1.0.3)
-
-## My PC, My Software
-
-I wanted to build something, but I couldn’t decide what. Then I thought: why not everything?
-
-I started with a bare Arch Linux install and began building every app I needed. Capturador became **#001** because I needed a screenshot just to show you the empty desktop.
-
-[Explore My PC, My Software →](https://mypcmysoftware.com/en/)
 
 ## Install with AI
 

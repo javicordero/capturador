@@ -16,7 +16,7 @@
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
 <p align="center">
-  <a href="#funciones-destacadas">Funciones</a> · <a href="#descargar-capturador-103">Descargar</a> · <a href="#my-pc-my-software">El proyecto</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
+  <a href="#funciones-destacadas">Funciones</a> · <a href="#my-pc-my-software">El proyecto</a> · <a href="#descargar-capturador-103">Descargar</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
   · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
@@ -45,6 +45,18 @@
 - **Inicio en segundo plano**: al iniciar sesión, Capturador queda en la bandeja del sistema y abre el panel solo cuando lo pides.
 - **Historial local**: recupera capturas anteriores y elige cuánto tiempo y espacio guardar. Todo se queda en tu equipo.
 
+## My PC, My Software
+
+<p align="center"><a href="https://mypcmysoftware.com/"><img src="docs/assets/mypc-suite.webp" width="100%" alt="My PC My Software: un ordenador antiguo escribe 4 8 15 16 23 42 en su pantalla"></a></p>
+
+Capturador es el proyecto **#001** de **My PC, My Software**. Os cuento:
+
+Llevaba un tiempo con ganas de desarrollar algo, pero no se me ocurría nada… Entonces se me ocurrió: ¿por qué no todo?
+
+Instalé un Arch Linux vacío y empecé a desarrollar cada aplicación que necesitaba.
+
+[Descubre My PC, My Software →](https://mypcmysoftware.com/)
+
 ## Descargar Capturador 1.0.3
 
 Probado en Linux y Windows. Linux requiere glibc 2.39 o posterior.
@@ -57,14 +69,6 @@ Probado en Linux y Windows. Linux requiere glibc 2.39 o posterior.
 | Linux x86_64 | [AppImage](https://github.com/javicordero/capturador/releases/download/v1.0.3/Capturador-1.0.3-x86_64.AppImage) |
 
 [SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.3/SHA256SUMS) · [Notas de la versión](https://github.com/javicordero/capturador/releases/tag/v1.0.3)
-
-## My PC, My Software
-
-Llevaba un tiempo con ganas de desarrollar algo, pero no se me ocurría nada… Entonces se me ocurrió: ¿por qué no todo?
-
-Instalé un Arch Linux vacío y empecé a desarrollar cada aplicación que necesitaba. Capturador se convirtió en el proyecto **#001** porque hasta para enseñar un escritorio vacío necesitaba una captura.
-
-[Descubre My PC, My Software →](https://mypcmysoftware.com/)
 
 ## Instalar con IA
 
