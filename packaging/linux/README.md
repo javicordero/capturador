@@ -66,7 +66,8 @@ The application version lives only in `Cargo.toml`. The scripts read it with
 `com.capturador.Capturador.metainfo.xml` carries `@VERSION@` and
 `@RELEASE_DATE@`; the build scripts substitute them from `Cargo.toml` and
 `SOURCE_DATE_EPOCH` (or today). The desktop file has no application version
-(the `Version=1.5` key is the desktop-entry spec version).
+and omits the optional spec `Version` key: Ubuntu 22.04's
+`desktop-file-validate` rejects `1.5`.
 
 ## Building a Debian package
 
@@ -104,8 +105,9 @@ Useful options: `--keep-stage` keeps the staged tree for inspection,
 ### Runtime dependencies
 
 `Depends` lists the runtime packages for GCC, GLib and GStreamer, plus
-the libraries Rune loads with `dlopen` (`libxkbcommon0`, `libwayland-client0`,
-`libxcb1`, `libvulkan1`). Check the list against `readelf -d` when changing
+the libraries Rune loads with `dlopen` (`libxkbcommon0`,
+`libxkbcommon-x11-0`, `libwayland-client0`, `libx11-6`, `libx11-xcb1`,
+`libxcb1`, `libxcursor1`, `libxi6`, `libvulkan1`). Check the list against `readelf -d` when changing
 dependencies. `Recommends` carries the optional
 desktop pieces: Vulkan drivers, the portal frontend and a backend, Zenity or
 KDialog, fontconfig, hicolor icons and a D-Bus session.
@@ -233,7 +235,7 @@ registration even when its service `PATH` lacks `~/.local/bin`.
 
 ## CI
 
-`.github/workflows/ci.yml` gets a `linux-package` job on `ubuntu-24.04`:
+`.github/workflows/ci.yml` gets a `linux-package` job on `ubuntu-22.04`:
 it installs the build libraries plus `desktop-file-utils` and `appstream`,
 builds the `.deb`, the tarball and the AppImage, and uploads them with
 `actions/upload-artifact`. The AppImage step downloads a pinned `linuxdeploy`
@@ -281,7 +283,7 @@ Not validated (needs real Linux):
   bare binary (`GStreamer: OK` after bundling the PipeWire/videoconvert/
   coreelements plugins), and a `CAPTURADOR_SHOT=panel` smoke test on an
   isolated D-Bus session (process alive, no panic). The local Arch build
-  is not the portable reference: the `ubuntu-24.04` CI build (glibc 2.39)
+  is not the portable reference: the `ubuntu-22.04` CI build (glibc 2.35)
   is. Interactive capture, tray and global shortcuts through the AppImage
   were not re-tested.
 - `build-tarball.sh` with a real binary and `install.sh`.
