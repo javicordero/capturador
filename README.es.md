@@ -33,7 +33,7 @@
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/assets/features/paste-es.webp" alt="Pegando tres capturas en un chat con un solo Ctrl+V"><br><b>Pega el lote de una vez</b><br>Un solo <code>Ctrl+V</code> pega todas las capturas del lote.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/modes-es.webp" alt="Capturando una región, una ventana, cada monitor y el escritorio completo con un gato tumbado entre dos pantallas"><br><b>Modos de captura</b><br>Región, ventana, monitor bajo el puntero, principal o escritorio completo.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/modes-es.webp" alt="Eligiendo región, ventana y escritorio en el panel para capturar un pez, su ventana y la pantalla entera"><br><b>Modos de captura</b><br>Región, ventana, monitor bajo el puntero, principal o escritorio completo.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/assets/features/pin-es.webp" alt="Una hoja de acordes fijada que sigue encima mientras cambian las ventanas de detrás"><br><b>Fijar en pantalla</b><br>Deja una o varias capturas encima de las demás ventanas.</td>

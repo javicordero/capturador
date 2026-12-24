@@ -33,7 +33,7 @@
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/assets/features/paste.webp" alt="Pasting three captures into a chat with a single Ctrl+V"><br><b>Paste the whole batch</b><br>One <code>Ctrl+V</code> pastes every capture in the batch.</td>
-    <td width="50%" valign="top"><img src="docs/assets/features/modes.webp" alt="Capturing a region, a window, each monitor and the full desktop where a cat lies across two screens"><br><b>Capture modes</b><br>Region, window, monitor under the pointer, primary monitor or full desktop.</td>
+    <td width="50%" valign="top"><img src="docs/assets/features/modes.webp" alt="Choosing region, window and desktop in the panel to capture a fish, its window and the whole screen"><br><b>Capture modes</b><br>Region, window, monitor under the pointer, primary monitor or full desktop.</td>
   </tr>
   <tr>
     <td width="50%" valign="top"><img src="docs/assets/features/pin.webp" alt="A pinned guitar chord chart staying on top while the windows behind it change"><br><b>Pin on screen</b><br>Keep one or several captures above other windows.</td>
