@@ -92,7 +92,7 @@ jobs:
     if: github.event_name != 'push'
     name: Linux packaging (.deb, tarball and AppImage)
     # Pin the glibc baseline independently of the cross-check runner.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 90
     steps:
       - name: Checkout
@@ -108,7 +108,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config \
             libgstreamer1.0-0 libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire \
-            libxkbcommon-dev \
+            libxkbcommon-dev libxkbcommon-x11-0 \
             libwayland-dev \
             desktop-file-utils \
             appstream
@@ -119,6 +119,7 @@ jobs:
       - name: Cargo cache
         uses: Swatinem/rust-cache@v2
         with:
+          key: ubuntu-22.04
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Version, package metadata and the installed file list come from
