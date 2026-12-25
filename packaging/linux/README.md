@@ -21,7 +21,7 @@ AppImage; the first GitHub run happens with the next push/tag.
 | Debian `.deb` | Primary | `build-deb.sh` | Best desktop integration: binary, menu entry, icons, AppStream, docs |
 | AppImage | Supported | `build-appimage.sh` | No sandbox and no repository; needs `linuxdeploy` + `appimagetool` on Linux |
 | Tarball `.tar.gz` | Supported | `build-tarball.sh` | Fallback for CI and advanced users; includes a per-user `install.sh` |
-| RPM | Later | - | Cheap to add with `cargo-generate-rpm` if Fedora users appear |
+| RPM `.rpm` | Supported | `build-rpm.sh` | Fedora, openSUSE and relatives; same files as the `.deb` |
 | Flatpak | Later | - | Needs app id wiring and vendored Rune first |
 | Snap | Not planned | - | Strict confinement fights X11 grabs and the tray; no WSL validation |
 
@@ -37,6 +37,7 @@ packaging/linux/
   common.sh                        Shared shell helpers (version, staging, ar)
   build-deb.sh                     Linux .deb builder (primary)
   build-deb.ps1                    Windows structure test of the .deb container
+  build-rpm.sh                     Linux .rpm builder (needs rpmbuild)
   build-appimage.sh                AppImage builder (Linux tools required)
   build-tarball.sh                 Portable .tar.gz with install.sh
   com.capturador.Capturador.desktop  Menu entry
@@ -126,6 +127,19 @@ distribution.
 The Linux shell scripts mark AppStream releases as stable only when
 `GITHUB_REF` matches `refs/tags/v<package version>` exactly. Branch builds
 and pre-release tags retain the development marker.
+
+## RPM package
+
+`build-rpm.sh` packages the same files as the `.deb` for Fedora, openSUSE and
+relatives. It needs `rpmbuild` (package `rpm` on Debian/Ubuntu, `rpm-build` on
+Fedora and openSUSE, `rpm-tools` on Arch). Dependencies are library names, so
+one package serves every distribution; those loaded with `dlopen` are declared
+by hand in the script. The package is not signed:
+
+```sh
+sudo dnf install ./capturador-<version>-1.x86_64.rpm                              # Fedora
+sudo zypper install --allow-unsigned-rpm ./capturador-<version>-1.x86_64.rpm      # openSUSE
+```
 
 ## Structure test on Windows
 
