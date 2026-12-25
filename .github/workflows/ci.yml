@@ -114,7 +114,8 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-0 zsync \
             libwayland-dev \
             desktop-file-utils \
-            appstream
+            appstream \
+            rpm
 
       - name: Rust toolchain
         run: rustup toolchain install
@@ -129,6 +130,9 @@ jobs:
       # Cargo.toml and packaging/linux/, never from a second copy.
       - name: Build Debian package
         run: packaging/linux/build-deb.sh
+
+      - name: Build RPM package
+        run: packaging/linux/build-rpm.sh --skip-build
 
       - name: Build portable tarball
         run: packaging/linux/build-tarball.sh --skip-build
@@ -163,6 +167,8 @@ jobs:
           path: |
             packaging/linux/out/*.deb
             packaging/linux/out/*.deb.sha256
+            packaging/linux/out/*.rpm
+            packaging/linux/out/*.rpm.sha256
             packaging/linux/out/*.tar.gz
             packaging/linux/out/*.tar.gz.sha256
             packaging/linux/out/*.AppImage
