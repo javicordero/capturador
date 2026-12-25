@@ -111,7 +111,7 @@ jobs:
             pkg-config \
             libunwind-dev \
             libgstreamer1.0-0 libgstreamer1.0-dev gstreamer1.0-plugins-base gstreamer1.0-pipewire \
-            libxkbcommon-dev libxkbcommon-x11-0 \
+            libxkbcommon-dev libxkbcommon-x11-0 zsync \
             libwayland-dev \
             desktop-file-utils \
             appstream
@@ -166,6 +166,7 @@ jobs:
             packaging/linux/out/*.tar.gz
             packaging/linux/out/*.tar.gz.sha256
             packaging/linux/out/*.AppImage
+            packaging/linux/out/*.AppImage.zsync
             packaging/linux/out/*.AppImage.sha256
           retention-days: 1
           if-no-files-found: error
