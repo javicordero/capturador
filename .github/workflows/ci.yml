@@ -89,7 +89,7 @@ jobs:
         run: cargo test --locked wayland
 
   linux-package:
-    if: github.event_name != 'push'
+    if: github.event_name == 'workflow_dispatch'
     name: Linux packaging (.deb, tarball and AppImage)
     # Pin the glibc baseline independently of the cross-check runner.
     runs-on: ubuntu-22.04
