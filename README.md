@@ -22,7 +22,7 @@
 
 [![Capturador in action: scrolling capture, sessions, capture modes, pinning and combining](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4)
 
-[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 0:42 · MP4 · 1080p60 · 15 MB
+[Download the video with sound](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001.mp4) · 0:34 · MP4 · 1080p60 · 14 MB
 
 ## Features
 

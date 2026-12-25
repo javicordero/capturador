@@ -22,7 +22,7 @@
 
 [![Capturador en acción: captura con scroll, sesiones, modos, fijar y combinar](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.webp)](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4)
 
-[Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4) · 0:42 · MP4 · 1080p60 · 15 MB
+[Descargar el vídeo con sonido](https://raw.githubusercontent.com/javicordero/capturador/main/Capturador-001-es.mp4) · 0:34 · MP4 · 1080p60 · 14 MB
 
 ## Funciones destacadas
 
