@@ -160,6 +160,10 @@ bundle libraries, and `appimagetool` to produce
 with install instructions. On Ubuntu 24.04 the AppImage needs `libfuse2t64`
 or `--appimage-extract-and-run`.
 
+The AppImage embeds its update information and, when `zsyncmake` (package
+`zsync`) is installed, the script also writes `<AppImage>.zsync`. The release
+publishes that file so tools such as AppImageUpdate download only what changed.
+
 The scroll pipeline loads its GStreamer plugins (`pipewiresrc`,
 `videoconvert`, `fakesink`) with `dlopen`, so the script also stages those
 plugin files plus `gst-plugin-scanner` into `usr/lib/gstreamer-1.0/` before
