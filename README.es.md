@@ -7,8 +7,8 @@
 <p align="center">Capturas por lotes para Linux y Windows · Proyecto #001 de <em>My PC, My Software</em></p>
 
 <p align="center">
-  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.4"><img alt="Linux · 1.0.4" src="https://img.shields.io/badge/Linux-1.0.4-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
-  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.4"><img alt="Windows x64 · 1.0.4" src="https://img.shields.io/badge/Windows_x64-1.0.4-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.5"><img alt="Linux · 1.0.5" src="https://img.shields.io/badge/Linux-1.0.5-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=linux&amp;logoColor=FF6868"></a>
+  <a href="https://github.com/javicordero/capturador/releases/tag/v1.0.5"><img alt="Windows x64 · 1.0.5" src="https://img.shields.io/badge/Windows_x64-1.0.5-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI0ZGNjg2OCIgZD0iTTAgMy40NDlMOS43NSAyLjF2OS40NTFIMG0xMC45NDktOS42MDJMMjQgMHYxMS40SDEwLjk0OU0wIDEyLjZoOS43NXY5LjQ1MUwwIDIwLjY5OU0xMC45NDkgMTIuNkgyNFYyNGwtMTIuOS0xLjgwMSIvPjwvc3ZnPg%3D%3D"></a>
   <a href="Cargo.toml"><img alt="Rust + Rune" src="https://img.shields.io/badge/Rust-Rune-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=rust&amp;logoColor=FF6868"></a><br>
   <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/-@javicordero__dev-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=x&amp;logoColor=FF6868"></a>
 </p>
@@ -16,7 +16,7 @@
 <p align="center"><a href="README.md">English</a> · <b>Español</b></p>
 
 <p align="center">
-  <a href="#funciones-destacadas">Funciones</a> · <a href="#my-pc-my-software">El proyecto</a> · <a href="#descargar-capturador-103">Descargar</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
+  <a href="#funciones-destacadas">Funciones</a> · <a href="#my-pc-my-software">El proyecto</a> · <a href="#descargar-capturador-105">Descargar</a> · <a href="#instalar-con-ia">Instalar con IA</a> · <a href="#instalación-manual">Instalación manual</a>
   · <a href="#rendimiento">Rendimiento</a> · <a href="#atajos">Atajos</a>
 </p>
 
@@ -65,18 +65,19 @@ Instalé un Arch Linux vacío y empecé a desarrollar cada aplicación que neces
 
 [Descubre My PC, My Software →](https://mypcmysoftware.com/)
 
-## Descargar Capturador 1.0.4
+## Descargar Capturador 1.0.5
 
 Probado en Linux y Windows. Linux requiere glibc 2.35 o posterior.
 
 | Plataforma | Descarga directa |
 | --- | --- |
-| Windows x64 | [Instalador (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.4/Capturador-1.0.4-x64-setup.exe) |
-| Debian / Ubuntu amd64 | [Paquete (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.4/capturador_1.0.4-1_amd64.deb) |
-| Linux x86_64 | [Instalación por usuario (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.4/Capturador-1.0.4-x86_64.tar.gz) |
-| Linux x86_64 | [AppImage](https://github.com/javicordero/capturador/releases/download/v1.0.4/Capturador-1.0.4-x86_64.AppImage) |
+| Windows x64 | [Instalador (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.5/Capturador-1.0.5-x64-setup.exe) |
+| Debian / Ubuntu amd64 | [Paquete (.deb)](https://github.com/javicordero/capturador/releases/download/v1.0.5/capturador_1.0.5-1_amd64.deb) |
+| Fedora / openSUSE x86_64 | [Paquete (.rpm)](https://github.com/javicordero/capturador/releases/download/v1.0.5/capturador-1.0.5-1.x86_64.rpm) |
+| Linux x86_64 | [Instalación por usuario (.tar.gz)](https://github.com/javicordero/capturador/releases/download/v1.0.5/Capturador-1.0.5-x86_64.tar.gz) |
+| Linux x86_64 | [AppImage](https://github.com/javicordero/capturador/releases/download/v1.0.5/Capturador-1.0.5-x86_64.AppImage) |
 
-[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.4/SHA256SUMS) · [Notas de la versión](https://github.com/javicordero/capturador/releases/tag/v1.0.4)
+[SHA256SUMS](https://github.com/javicordero/capturador/releases/download/v1.0.5/SHA256SUMS) · [Notas de la versión](https://github.com/javicordero/capturador/releases/tag/v1.0.5)
 
 ## Instalar con IA
 
@@ -84,7 +85,7 @@ Para compilar desde el código fuente en Linux, copia este bloque en un agente c
 
 ```text
 Instala Capturador para mi usuario de Linux desde el repositorio público
-https://github.com/javicordero/capturador (v1.0.4).
+https://github.com/javicordero/capturador (v1.0.5).
 Comprueba los requisitos de docs/linux-validacion.md, incluido el
 portal Screenshot en Wayland y las cabeceras de GStreamer 1.0 (docs/scroll-manual.md). Usa una copia limpia y no uses sudo.
 Desde la raíz, detente si falla algún paso:
@@ -101,7 +102,7 @@ Dime cómo abrirlo o qué falta.
 
 ### Windows x64
 
-[Descarga v1.0.4 (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.4/Capturador-1.0.4-x64-setup.exe) y verifica la [suma SHA-256 y las notas de instalación](https://github.com/javicordero/capturador/releases/tag/v1.0.4) antes de ejecutar el instalador sin firmar. Se instala para tu usuario sin permisos de administrador. Abre Capturador desde Inicio. Se prueba en Windows 11; Windows 10 sigue sin validar.
+[Descarga v1.0.5 (.exe)](https://github.com/javicordero/capturador/releases/download/v1.0.5/Capturador-1.0.5-x64-setup.exe) y verifica la [suma SHA-256 y las notas de instalación](https://github.com/javicordero/capturador/releases/tag/v1.0.5) antes de ejecutar el instalador sin firmar. Se instala para tu usuario sin permisos de administrador. Abre Capturador desde Inicio. Se prueba en Windows 11; Windows 10 sigue sin validar.
 
 <details>
 <summary>Compilar la última versión para Windows</summary>
@@ -121,21 +122,26 @@ cargo build --release --locked
 
 Las compilaciones Linux apuntan a Ubuntu 22.04 o posterior y sistemas compatibles. Consulta [validación y requisitos de Linux](docs/linux-validacion.md).
 
-Descarga los [artefactos Linux de v1.0.4](https://github.com/javicordero/capturador/releases/tag/v1.0.4) (compilados en Ubuntu 22.04, glibc 2.35 o posterior):
+Descarga los [artefactos Linux de v1.0.5](https://github.com/javicordero/capturador/releases/tag/v1.0.5) (compilados en Ubuntu 22.04, glibc 2.35 o posterior):
 
 ```bash
 # Tarball por usuario, sin root:
-tar -xzf Capturador-1.0.4-x86_64.tar.gz
-PREFIX="$HOME/.local" bash Capturador-1.0.4-x86_64/install.sh
+tar -xzf Capturador-1.0.5-x86_64.tar.gz
+PREFIX="$HOME/.local" bash Capturador-1.0.5-x86_64/install.sh
 ~/.local/bin/capturador
 
 # O paquete Debian/Ubuntu:
-sudo apt install ./capturador_1.0.4-1_amd64.deb
+sudo apt install ./capturador_1.0.5-1_amd64.deb
+capturador
+
+# O el paquete para Fedora / openSUSE (sin firmar):
+sudo dnf install ./capturador-1.0.5-1.x86_64.rpm
+sudo zypper install --allow-unsigned-rpm ./capturador-1.0.5-1.x86_64.rpm
 capturador
 
 # O el AppImage (sin instalar; no usa el actualizador integrado):
-chmod +x Capturador-1.0.4-x86_64.AppImage
-./Capturador-1.0.4-x86_64.AppImage
+chmod +x Capturador-1.0.5-x86_64.AppImage
+./Capturador-1.0.5-x86_64.AppImage
 ```
 
 Para compilar desde el código necesitas Git, Bash, [rustup](https://rustup.rs/), herramientas de compilación de C/C++, controladores Vulkan, [cabeceras de GStreamer](docs/scroll-manual.md) y las [dependencias del escritorio](docs/linux-validacion.md). Desde una copia nueva:
@@ -201,7 +207,7 @@ Si Windows retiene `Impr Pant` para Recortes, Capturador puede tomar la tecla co
 
 ## Privacidad y documentación
 
-Las compilaciones con canal firmado pueden consultar GitHub y descargar versiones en segundo plano. En **Ajustes → General** puedes desactivar las comprobaciones o instalar al salir. Instala [v1.0.4](https://github.com/javicordero/capturador/releases/tag/v1.0.4) manualmente. Las compilaciones locales normales no buscan actualizaciones. El AppImage de Linux no usa el actualizador integrado: descarga el AppImage nuevo y sustituye el archivo; los ajustes y el historial en `~/.local/share/Capturador` se conservan.
+Las compilaciones con canal firmado pueden consultar GitHub y descargar versiones en segundo plano. En **Ajustes → General** puedes desactivar las comprobaciones o instalar al salir. Instala [v1.0.5](https://github.com/javicordero/capturador/releases/tag/v1.0.5) manualmente. Las compilaciones locales normales no buscan actualizaciones. El AppImage de Linux no usa el actualizador integrado: descarga el AppImage nuevo y sustituye el archivo; los ajustes y el historial en `~/.local/share/Capturador` se conservan.
 
 Capturador funciona sin conexión, sin cuentas ni telemetría. El historial y las preferencias se guardan en tu equipo. Los PNG temporales del portapapeles no se eliminan automáticamente.
 
