@@ -53,7 +53,7 @@ pub fn action_button<S: 'static>(
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let mut button = el()
-        .key(key)
+        .key(key.into())
         .role("button")
         .label(label)
         .help(label)
@@ -69,7 +69,7 @@ pub fn action_button<S: 'static>(
         button = button
             .cursor(Cursor::Pointer)
             .hover_fill(p.surface_hover)
-            .on_press_tx(move |s: &mut S, tx: &mut Tx| on_press(s, tx));
+            .on_press(move |s: &mut S, tx: &mut Tx| on_press(s, tx));
     }
     let ink = if active {
         p.accent

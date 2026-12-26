@@ -12,11 +12,11 @@ use super::view::resolve_theme_for;
 use crate::preferences::{HotkeyConflict, Hotkeys, Preferences, find_conflicts};
 use std::sync::Arc;
 
-/// Carácter que escribe `vk` con Ctrl+Alt en la distribución activa.
-///
-/// Es la comprobación de AltGr (= Ctrl+Alt): si devuelve un carácter
-/// imprimible, registrar ese atajo impediría escribirlo. Solo lee la
-/// distribución; no registra nada ni simula pulsaciones.
+// Carácter que escribe `vk` con Ctrl+Alt en la distribución activa.
+//
+// Es la comprobación de AltGr (= Ctrl+Alt): si devuelve un carácter
+// imprimible, registrar ese atajo impediría escribirlo. Solo lee la
+// distribución; no registra nada ni simula pulsaciones.
 
 /// Apartados del panel.
 ///

@@ -53,7 +53,7 @@ pub fn run() {
         let migrate_startup = !demo.open_settings;
         let mut panel = App::new(spec())
             .keep_running()
-            .configured_options(panel_window_options(start_hidden).windows(panel_windows_options()))
+            .window_options(panel_window_options(start_hidden).windows(|_| panel_windows_options()))
             .on_focus(auto_hide_on_blur)
             .on_window_geometry(panel_geometry);
         let main = panel.handle();
@@ -82,7 +82,7 @@ pub fn run() {
                 hud,
             ))
             .windowless()
-            .configured_options(hud_window_options().windows(hud_windows_options()));
+            .window_options(hud_window_options().windows(|_| hud_windows_options()));
             let handle = app.handle();
             Some((app, handle))
         } else {
@@ -107,7 +107,7 @@ pub fn run() {
         })
         .windowless()
         .on_close(|g, tx| g.request_close(tx))
-        .configured_options(gallery::window_options().windows(gallery::windows_options()))
+        .window_options(gallery::window_options().windows(|_| gallery::windows_options()))
         .on_window_geometry(|s, geometry, _| s.set_thumbnail_scale(geometry.scale_factor as f32));
         let gallery_handle = gallery.handle();
         let gallery = gallery.init(move || {
@@ -131,7 +131,7 @@ pub fn run() {
         } else {
             let app = App::new(toast::spec())
                 .windowless()
-                .configured_options(toast::window_options().windows(toast::windows_options()))
+                .window_options(toast::window_options().windows(|_| toast::windows_options()))
                 .on_window_geometry(|s, geometry, _| s.on_geometry(geometry.scale_factor as f32));
             (
                 notices::ToastHost::Window(app.handle()),
@@ -350,11 +350,12 @@ pub fn run() {
         );
         windows.push(
             WindowSpec::from_app("settings", settings_app)
-                .configured_options(
-                    WindowOptions {
-                        visible: false,
-                        min_size: Some((640.0, 480.0)),
-                        ..WindowOptions::default()
+                .options(
+                    {
+                        let mut options = WindowOptions::default();
+                        options.visible = false;
+                        options.min_size = Some((640.0, 480.0));
+                        options
                     }
                     // Only the screenshot demo opens this window: it must not
                     // take the foreground from whatever the user is doing.
@@ -362,7 +363,7 @@ pub fn run() {
                     // REV-01: excluded from our own captures like the panel,
                     // so `WDA_EXCLUDEFROMCAPTURE` is really applied; the
                     // screenshot demo is the only exception.
-                    .windows(settings_windows_options(demo.open_settings)),
+                    .windows(|_| settings_windows_options(demo.open_settings)),
                 )
                 .on_created(move |window| {
                     startup_mark("capturador.created.settings");

@@ -70,20 +70,18 @@ pub(super) fn hud_should_show(in_session: bool, capturing: bool) -> bool {
 
 /// Opciones del overlay de sesión en Wayland: arriba a la derecha, encima de
 /// las demás ventanas e interactivo para poder pulsar «Finalizar sesión».
-pub(super) fn hud_overlay_spec() -> rune::ConfiguredOverlay<Hud> {
-    rune::OverlaySpec {
-        edge: ScreenEdge::Top,
-        margin: HUD_EDGE_MARGIN_PT,
-        align: Align::End,
-        inset: crate::toast::RIGHT_MARGIN_PT,
-        interactive: true,
-        ..rune::OverlaySpec::new("capturador-sesion", HUD_SIZE, hud)
-    }
-    .options(rune::OverlayOptions {
-        display: rune::DisplayTarget::Primary,
-        exclude_from_capture: true,
-        ..rune::OverlayOptions::default()
-    })
+pub(super) fn hud_overlay_spec() -> rune::OverlaySpec<Hud> {
+    rune::OverlaySpec::new("capturador-sesion", HUD_SIZE, hud)
+        .edge(ScreenEdge::Top)
+        .margin(HUD_EDGE_MARGIN_PT)
+        .align(Align::End)
+        .inset(crate::toast::RIGHT_MARGIN_PT)
+        .interactive(true)
+        .options(rune::OverlayOptions {
+            display: rune::DisplayTarget::Primary,
+            exclude_from_capture: true,
+            ..rune::OverlayOptions::default()
+        })
 }
 
 /// Crea la tarjeta de sesión como overlay de Rune en Wayland, donde una
@@ -440,7 +438,7 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
                         .hover_fill(palette.accent_hover)
                         .focusable(true)
                         .press_on_return()
-                        .on_press_tx(|s: &mut Hud, _| s.finish())
+                        .on_press(|s: &mut Hud| s.finish())
                         .child(icon(&crate::icons::STOP, 11.0).color(palette.on_accent))
                         .child(
                             text(finish)
@@ -497,22 +495,19 @@ mod tests {
     #[test]
     fn hud_overlay_is_top_right_in_the_same_column_as_capture_toasts() {
         let configured = hud_overlay_spec();
-        assert_eq!(configured.spec.edge, ScreenEdge::Top);
-        assert_eq!(configured.spec.margin, HUD_EDGE_MARGIN_PT);
-        assert_eq!(configured.spec.align, Align::End);
-        assert_eq!(configured.spec.inset, crate::toast::RIGHT_MARGIN_PT);
-        assert_eq!(configured.spec.size, HUD_SIZE);
-        assert!(
-            configured.spec.interactive,
-            "el botón de fin debe ser clicable"
-        );
+        assert_eq!(configured.edge, ScreenEdge::Top);
+        assert_eq!(configured.margin, HUD_EDGE_MARGIN_PT);
+        assert_eq!(configured.align, Align::End);
+        assert_eq!(configured.inset, crate::toast::RIGHT_MARGIN_PT);
+        assert_eq!(configured.size, HUD_SIZE);
+        assert!(configured.interactive, "el botón de fin debe ser clicable");
         assert_eq!(configured.options.display, rune::DisplayTarget::Primary);
         assert!(configured.options.exclude_from_capture);
         // El aviso de capturas comparte el mismo margen derecho (`RIGHT_MARGIN_PT`)
         // y alineación `End`, pero anclado al borde inferior; los dos ejes
         // horizontales coinciden.
-        assert_eq!(configured.spec.align, Align::End);
-        assert_eq!(configured.spec.inset, crate::toast::RIGHT_MARGIN_PT);
+        assert_eq!(configured.align, Align::End);
+        assert_eq!(configured.inset, crate::toast::RIGHT_MARGIN_PT);
         assert_eq!(crate::toast::BOTTOM_MARGIN_PT, HUD_EDGE_MARGIN_PT);
     }
 

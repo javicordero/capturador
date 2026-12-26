@@ -278,7 +278,7 @@ fn render_header(s: &Gallery, look: Look, selected: usize) -> El {
                 .fill(alpha(p.surface, 0))
                 .hover_fill(p.surface_hover)
                 .focusable(true)
-                .on_press_tx(|_s: &mut Gallery, tx| tx.close_window())
+                .on_press(|_s: &mut Gallery, tx: &mut Tx| tx.close_window())
                 .child(icon(&icons::CLOSE, m.px(14.0)).color(p.text_secondary)),
         )
 }
@@ -442,7 +442,7 @@ fn icon_button(
         .disabled(!enabled)
         .focusable(enabled);
     if enabled {
-        button = button.hover_fill(p.surface_hover).on_press_tx(action);
+        button = button.hover_fill(p.surface_hover).on_press(action);
     }
     button.child(icon(glyph, m.px(15.0)).color(if enabled {
         p.text_secondary
@@ -550,7 +550,7 @@ fn render_card(s: &Gallery, index: usize, look: Look, cols: usize, now: SystemTi
             if selected { p.accent } else { p.border },
         )
         .focusable(true)
-        .on_press_tx(move |s: &mut Gallery, tx| {
+        .on_press(move |s: &mut Gallery, tx: &mut Tx| {
             let mods = tx.mods();
             s.press_card(id, mods, tx);
         })
@@ -651,7 +651,7 @@ fn render_check(id: u64, selected: bool, look: Look, lang: Language, texts: &Car
             look.hairline,
             if selected { p.accent } else { p.border_strong },
         )
-        .on_press_tx(move |s: &mut Gallery, _tx| s.toggle_item(id))
+        .on_press(move |s: &mut Gallery| s.toggle_item(id))
         .child(if selected {
             icon(&icons::CHECK, m.px(11.0)).color(p.on_accent)
         } else {
@@ -714,7 +714,7 @@ fn on_card_key(s: &mut Gallery, id: u64, event: &KeyEvent, tx: &mut Tx, cols: us
     let cols = cols.max(1);
     let target = match &event.key {
         Key::Left => index.checked_sub(1),
-        Key::Right => (index + 1 <= last).then_some(index + 1),
+        Key::Right => (index < last).then_some(index + 1),
         Key::Up => index.checked_sub(cols),
         Key::Down => {
             let next = index + cols;

@@ -60,7 +60,7 @@ pub(super) fn thumbnail(
         )
         .hover_brightness(1.08)
         .focusable(true)
-        .on_press_tx(move |s: &mut State, tx| {
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
             let mods = tx.mods();
             if mods.ctrl || mods.cmd || mods.shift {
                 s.toggle_panel_selection(id);

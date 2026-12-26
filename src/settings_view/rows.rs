@@ -106,7 +106,7 @@ pub(super) fn row_element(
                 // Igual que en la barra lateral: píldora de relleno, sin anillo.
                 .focus_fill(palette.focus_fill)
                 .no_focus_ring()
-                .on_press_tx(move |s: &mut Settings, _tx: &mut Tx| {
+                .on_press(move |s: &mut Settings, _tx: &mut Tx| {
                     if let Some(action) = &press {
                         apply(s, action);
                     }

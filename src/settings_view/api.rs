@@ -196,12 +196,12 @@ pub fn apply(s: &mut Settings, action: &RowAction) {
     }
 }
 
-/// Scrim y superficie del selector de carpeta propio, si está abierto.
-///
-/// Se monta sobre la vista completa (hermano del contenido), con la superficie
-/// centrada y `modal_tx`: atrapa el foco, Esc cancela y un clic fuera cierra
-/// sin cambiar el destino. Todo el estado sale de [`FolderPicker`]; la vista no
-/// guarda rutas ni inventa destinos.
+// Scrim y superficie del selector de carpeta propio, si está abierto.
+//
+// Se monta sobre la vista completa (hermano del contenido), con la superficie
+// centrada y `modal_tx`: atrapa el foco, Esc cancela y un clic fuera cierra
+// sin cambiar el destino. Todo el estado sale de [`FolderPicker`]; la vista no
+// guarda rutas ni inventa destinos.
 
 #[cfg(test)]
 mod tests {

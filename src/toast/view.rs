@@ -105,7 +105,7 @@ fn toolbar(s: &ToastStack, p: &crate::panel_theme::Palette, target: Option<u64>)
                 .radius(5.0)
                 .hover_fill(p.surface_hover)
                 .center()
-                .on_press_tx(move |s: &mut ToastStack, _| s.toggle_selection(id))
+                .on_press(move |s: &mut ToastStack| s.toggle_selection(id))
                 .child(mark),
         );
     } else {
@@ -161,7 +161,7 @@ fn toolbar(s: &ToastStack, p: &crate::panel_theme::Palette, target: Option<u64>)
             .radius(5.0)
             .hover_fill(p.surface_hover)
             .center()
-            .on_press_tx(move |s: &mut ToastStack, _| s.act(command, target))
+            .on_press(move |s: &mut ToastStack| s.act(command, target))
             .child(icon(shown_glyph, 16.0).color(ink));
         if confirming {
             button = button.fill(crate::panel_theme::alpha(p.success, 48));
@@ -239,7 +239,7 @@ fn capture_card_view(
                 // Doble pulsación: Rune la resuelve con el intervalo del sistema y la
                 // misma tarjeta (4 pt), sin inventar un umbral propio. Antes de avisar
                 // se materializa el PNG si la ruta original ya no existe.
-                .on_double_press_tx(move |s: &mut ToastStack, _tx: &mut Tx| {
+                .on_double_press(move |s: &mut ToastStack, _tx: &mut Tx| {
                     s.act(Command::Open, Some(id));
                 })
                 // Arrastre como archivo real (solo si el PNG existe): la sesión del

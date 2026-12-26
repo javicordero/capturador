@@ -13,17 +13,15 @@ impl ToastStack {
         app: &mut rune::App<T>,
         stack: Self,
     ) -> rune::OverlayHandle<Self> {
-        let spec = rune::OverlaySpec {
-            edge: rune::ScreenEdge::Bottom,
-            margin: BOTTOM_MARGIN_PT,
-            align: rune::Align::End,
-            inset: RIGHT_MARGIN_PT,
-            interactive: true,
-            ..rune::OverlaySpec::new("capturador-aviso", MIN_WINDOW_SIZE_PT, view)
-        }
-        .options(rune::OverlayOptions::default())
-        .setup(Self::connect_waker)
-        .poll(poll);
+        let spec = rune::OverlaySpec::new("capturador-aviso", MIN_WINDOW_SIZE_PT, view)
+            .edge(rune::ScreenEdge::Bottom)
+            .margin(BOTTOM_MARGIN_PT)
+            .align(rune::Align::End)
+            .inset(RIGHT_MARGIN_PT)
+            .interactive(true)
+            .options(rune::OverlayOptions::default())
+            .setup(Self::connect_waker)
+            .poll(poll);
         let overlay = app.overlay(spec, stack);
         let handle = overlay.clone();
         overlay.update(move |s, _| s.overlay = Some(handle));
@@ -367,15 +365,14 @@ fn target_display(window: &WindowHandle) -> Option<rune::Display> {
 /// panel sigue opaco por WIN-01; el aviso tiene otra decisión porque su razón de
 /// ser es enseñar capturas sueltas, no una superficie sólida.
 pub fn window_options() -> WindowOptions {
-    WindowOptions {
-        borderless: true,
-        transparent: true,
-        always_on_top: true,
-        resizable: false,
-        visible: false,
-        min_size: Some(MIN_WINDOW_SIZE_PT),
-        ..WindowOptions::default()
-    }
+    let mut options = WindowOptions::default();
+    options.borderless = true;
+    options.transparent = true;
+    options.always_on_top = true;
+    options.resizable = false;
+    options.visible = false;
+    options.min_size = Some(MIN_WINDOW_SIZE_PT);
+    options
 }
 
 /// Opciones Win32: sin activación (no roba foco al pulsar), fuera de Alt+Tab y

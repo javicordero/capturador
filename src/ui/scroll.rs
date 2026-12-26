@@ -434,7 +434,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .radius(9.)
             .fill(theme.surface_active)
             .hover_fill(theme.surface_hover)
-            .on_press_tx(f)
+            .on_press(f)
             .child(label(title))
     };
     let mut root = col()
@@ -853,7 +853,7 @@ fn keyboard_view(_: &Sender<Command>, _: &mut Cx<Sender<Command>>) -> El {
     el()
 }
 
-fn keyboard_spec(display: DisplayTarget) -> rune::ConfiguredOverlay<Sender<Command>> {
+fn keyboard_spec(display: DisplayTarget) -> OverlaySpec<Sender<Command>> {
     OverlaySpec::new("capturador-escape", (1., 1.), keyboard_view)
         .options(OverlayOptions {
             display,
@@ -865,19 +865,17 @@ fn keyboard_spec(display: DisplayTarget) -> rune::ConfiguredOverlay<Sender<Comma
         .on_key(overlay_key)
 }
 
-fn selector_spec(display: DisplayTarget) -> rune::ConfiguredOverlay<OverlayState> {
-    OverlaySpec {
-        interactive: true,
-        ..OverlaySpec::new("capturador-scroll", (1., 1.), overlay_view)
-    }
-    .options(OverlayOptions {
-        placement: Some(OverlayPlacement::FullScreen),
-        display,
-        keys: KeyPolicy::None,
-        input: OverlayInput::All,
-        ..OverlayOptions::default()
-    })
-    .on_availability(overlay_unavailable)
+fn selector_spec(display: DisplayTarget) -> OverlaySpec<OverlayState> {
+    OverlaySpec::new("capturador-scroll", (1., 1.), overlay_view)
+        .interactive(true)
+        .options(OverlayOptions {
+            placement: Some(OverlayPlacement::FullScreen),
+            display,
+            keys: KeyPolicy::None,
+            input: OverlayInput::All,
+            ..OverlayOptions::default()
+        })
+        .on_availability(overlay_unavailable)
 }
 
 fn overlay_session(

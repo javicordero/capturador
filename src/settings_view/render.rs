@@ -131,7 +131,7 @@ pub(super) fn nav_item(
         // tinte de acento de `active_nav_fill` (y el icono en acento).
         .focus_fill(palette.focus_fill)
         .no_focus_ring()
-        .on_press_tx(move |s: &mut Settings, tx: &mut Tx| {
+        .on_press(move |s: &mut Settings, tx: &mut Tx| {
             navigate(s, section, tx);
         })
         .on_key(
@@ -246,7 +246,7 @@ pub(super) fn content(model: &Model, state: &SettingsViewState, look: &Look) -> 
                 .px(metrics.px(10.))
                 .focus_fill(palette.accent.alpha(0.15))
                 .child(text(label).font(TYPE_ROW).color(palette.text))
-                .on_press_tx(move |_: &mut Settings, _| {
+                .on_press(move |_: &mut Settings, _: &mut Tx| {
                     if enabled {
                         rune_updater::request(action);
                     }
@@ -391,9 +391,9 @@ pub(super) fn card_element(
     container
 }
 
-/// Índice de la fila interactiva (enfocable) más cercana a `from` en la
-/// dirección `delta`, saltando las informativas (estáticas o deshabilitadas).
-/// `None` si no hay ninguna en esa dirección.
+// Índice de la fila interactiva (enfocable) más cercana a `from` en la
+// dirección `delta`, saltando las informativas (estáticas o deshabilitadas).
+// `None` si no hay ninguna en esa dirección.
 
 #[cfg(test)]
 mod tests {
@@ -539,7 +539,7 @@ mod tests {
 
     #[test]
     fn switches_announce_checked_and_disabled_buttons_keep_role_and_label() {
-        use rune::accesskit::{Role, Toggled};
+        use rune::rune_a11y::{Role, Toggled};
 
         // Interruptor activo: rol switch, estado checked y enfocable.
         let mut runtime = Runtime::new(

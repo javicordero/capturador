@@ -53,15 +53,14 @@ pub const PANEL_THUMB_CACHE_LIMIT: usize = 8;
 /// bandeja o el atajo. Así el inicio automático (`--background`) no muestra
 /// ninguna ventana.
 pub fn panel_window_options(start_hidden: bool) -> WindowOptions {
-    WindowOptions {
-        borderless: true,
-        transparent: false,
-        always_on_top: true,
-        resizable: false,
-        visible: !start_hidden,
-        min_size: Some(PANEL_MIN_SIZE),
-        ..WindowOptions::default()
-    }
+    let mut options = WindowOptions::default();
+    options.borderless = true;
+    options.transparent = false;
+    options.always_on_top = true;
+    options.resizable = false;
+    options.visible = !start_hidden;
+    options.min_size = Some(PANEL_MIN_SIZE);
+    options
 }
 
 /// Opciones Win32 del panel: ventana de herramienta fuera de la barra de
@@ -78,15 +77,14 @@ pub fn panel_windows_options() -> WindowsWindowOptions {
 /// Portable options of the session indicator (WIN-01): the same opaque
 /// treatment as the panel, fixed at [`HUD_SIZE`] and hidden at birth.
 pub fn hud_window_options() -> WindowOptions {
-    WindowOptions {
-        borderless: true,
-        transparent: false,
-        always_on_top: true,
-        resizable: false,
-        visible: false,
-        min_size: Some(HUD_SIZE),
-        ..WindowOptions::default()
-    }
+    let mut options = WindowOptions::default();
+    options.borderless = true;
+    options.transparent = false;
+    options.always_on_top = true;
+    options.resizable = false;
+    options.visible = false;
+    options.min_size = Some(HUD_SIZE);
+    options
 }
 
 /// Opciones Win32 del HUD: indicador pasivo (sin activación, fuera de la barra

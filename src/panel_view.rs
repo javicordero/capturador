@@ -158,7 +158,7 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         if idle {
             button
                 .hover_fill(palette.accent.alpha(0.22))
-                .on_press_tx(|s: &mut State, _| s.open_gallery())
+                .on_press(|s: &mut State| s.open_gallery())
         } else {
             button
         }
@@ -188,12 +188,12 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
         )
         .child(el().grow(1.0));
     let header = rune_updater::pill!(
-        on_press_tx,
+        on_press,
         header,
         lang == crate::preferences::Language::Es,
         palette.accent,
         idle && !s.batch.in_session() && count == 0,
-        |s: &mut State, _| {
+        |s: &mut State| {
             if !s.busy && !s.batch.in_session() && s.batch.count() == 0 && rune_updater::restart() {
                 s.quit();
             }

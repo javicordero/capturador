@@ -45,7 +45,7 @@ pub(super) fn icon_button(
     if enabled {
         button = button
             .hover_fill(palette.surface_hover)
-            .on_press_tx(move |s: &mut State, tx| action(s, tx));
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| action(s, tx));
     }
     let ink = if !enabled {
         palette.text_tertiary
@@ -97,7 +97,7 @@ pub(super) fn primary_button(
         .disabled(!enabled)
         .focusable(enabled);
     if enabled {
-        button = button.on_press_tx(move |s: &mut State, tx| action(s, tx));
+        button = button.on_press(move |s: &mut State, tx: &mut rune::Tx| action(s, tx));
     }
     button
         .child(icon(glyph, metrics.px(15.0)).color(if enabled {
@@ -141,7 +141,7 @@ pub(super) fn chip(
         })
         .hover_fill(palette.surface_hover)
         .focusable(true)
-        .on_press_tx(move |s: &mut State, tx| action(s, tx))
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| action(s, tx))
         .child(icon(glyph, metrics.px(13.0)).color(if active {
             palette.accent
         } else {

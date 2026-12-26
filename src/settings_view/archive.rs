@@ -275,11 +275,11 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
 // API pública: modelo, resolución y despacho
 // ---------------------------------------------------------------------------
 
-/// Vistas y modelo declarativo de la ventana de Ajustes.
-///
-/// Es un espacio de nombres: no guarda estado. El estado vive en
-/// [`Settings`] (preferencias y avisos) y en [`SettingsViewState`] (apartado,
-/// búsqueda y foco).
+// Vistas y modelo declarativo de la ventana de Ajustes.
+//
+// Es un espacio de nombres: no guarda estado. El estado vive en
+// [`Settings`] (preferencias y avisos) y en [`SettingsViewState`] (apartado,
+// búsqueda y foco).
 
 #[cfg(test)]
 mod tests {

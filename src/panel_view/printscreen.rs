@@ -146,7 +146,7 @@ pub(super) fn printscreen_band(
     if notice.fix_enabled {
         // Ruta de confirmación existente en `ui.rs`: diálogo, respaldo y
         // re-registro. Este módulo no escribe el registro.
-        fix = fix.on_press_tx(|s: &mut State, _| s.use_capturador_for_printscreen());
+        fix = fix.on_press(|s: &mut State| s.use_capturador_for_printscreen());
     }
     fix = fix.child(
         text(fix_label)
@@ -196,7 +196,7 @@ pub(super) fn printscreen_band(
                 .radius(metrics.px(6.0))
                 .hover_fill(palette.surface_hover)
                 .focusable(true)
-                .on_press_tx(|s: &mut State, _| s.open_settings())
+                .on_press(|s: &mut State| s.open_settings())
                 .child(
                     text(why_label)
                         .font(label(10.0, 500.0))

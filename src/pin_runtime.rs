@@ -71,7 +71,7 @@ use std::{
 };
 
 use rune::{
-    AppHandle, Availability, ConfiguredWindowOptions, DisplayTarget, ExclusiveZone, KeyPolicy,
+    AppHandle, Availability, DisplayTarget, ExclusiveZone, KeyPolicy,
     OverlayCreated, OverlayInput, OverlayOptions, OverlaySpec, Tx, WaylandLayer, WindowHandle,
     WindowOptions, WindowSpec, WindowsWindowOptions,
 };
@@ -236,15 +236,14 @@ fn primary_display_info() -> Option<((f32, f32), f32)> {
 /// tarjeta; la transparencia se pide al crear la ventana y no en caliente porque
 /// `Tx::set_window_transparent` recrea la ventana en Windows.
 pub fn pinned_window_options() -> WindowOptions {
-    WindowOptions {
-        borderless: true,
-        always_on_top: true,
-        resizable: true,
-        visible: true,
-        transparent: true,
-        min_size: Some(MIN_SIZE),
-        ..WindowOptions::default()
-    }
+    let mut options = WindowOptions::default();
+    options.borderless = true;
+    options.always_on_top = true;
+    options.resizable = true;
+    options.visible = true;
+    options.transparent = true;
+    options.min_size = Some(MIN_SIZE);
+    options
 }
 
 /// Opciones Win32 de toda ventana fijada.
@@ -263,8 +262,8 @@ pub fn pinned_windows_options() -> WindowsWindowOptions {
 ///
 /// `exclude_from_capture(true)` y `tool_window(true)` viven en
 /// [`WindowsWindowOptions`]; el resto son opciones portables.
-pub fn pinned_options() -> ConfiguredWindowOptions {
-    pinned_window_options().windows(pinned_windows_options())
+pub fn pinned_options() -> WindowOptions {
+    pinned_window_options().windows(|_| pinned_windows_options())
 }
 
 /// Factoría pura: `WindowSpec` de una captura fijada con su propio estado `Pin`.
@@ -292,7 +291,7 @@ fn pinned_window_with(
     let slot = window.clone();
     WindowSpec::new(key_for(id), pin_spec())
         .state(Pin::with_window(content, window))
-        .configured_options(pinned_options())
+        .options(pinned_options())
         .on_created(move |handle| {
             // El cliente exacto de [`PIN_SIZE`], sin el marco teórico que Rune suma a las
             // ventanas borderless (SIZE-01). El tamaño pedido por `pin::spec()` no cambia.

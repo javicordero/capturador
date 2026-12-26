@@ -36,15 +36,14 @@ const WINDOW_COLUMNS: usize = 3;
 /// el cliente exacto a [`WINDOW_SIZE`] y recorta su silueta a la curva de la
 /// tarjeta (`platform::round_window`).
 pub fn window_options() -> WindowOptions {
-    WindowOptions {
-        borderless: true,
-        transparent: false,
-        always_on_top: true,
-        resizable: false,
-        visible: false,
-        min_size: Some(WINDOW_MIN_SIZE),
-        ..WindowOptions::default()
-    }
+    let mut options = WindowOptions::default();
+    options.borderless = true;
+    options.transparent = false;
+    options.always_on_top = true;
+    options.resizable = false;
+    options.visible = false;
+    options.min_size = Some(WINDOW_MIN_SIZE);
+    options
 }
 
 /// Opciones Win32: ventana de herramienta fuera de la barra de tareas y de
