@@ -3,7 +3,7 @@
 //! # Contrato de la ventana fijada
 //!
 //! * La raíz y la imagen son arrastrables con el ratón: actualizan la posición lógica
-//!   del overlay (`OverlayPlacement::Rect`) mediante `PinWindow::move_to`, sin depender
+//!   de la tarjeta mediante `PinWindow::move_to`, sin depender
 //!   del gestor de ventanas. Los botones de la barra conservan su pulsación y no arrastran.
 //! * La barra superior reutiliza los iconos, la paleta y los textos de la interfaz de
 //!   captura: guardar, copiar, copiar ruta, fijar (activo), mostrar en carpeta, abrir,
@@ -768,7 +768,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// Posición y tamaño lógicos de una ventana fijada dentro de su pantalla.
 ///
-/// En Wayland layer-shell las coordenadas de [`OverlayPlacement::Rect`] son
+/// En Wayland las coordenadas de la tarjeta dentro de la superficie son
 /// puntos lógicos desde la esquina superior izquierda de la salida; en el
 /// resto de plataformas Rune hace la conversión a píxeles físicos.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -812,7 +812,38 @@ struct PinWindowSlot {
     /// Ventana nativa clásica (compatibilidad y pruebas de `WindowSpec`).
     window: Option<WindowHandle>,
     geometry: Option<PinGeometry>,
+    fixed_surface: bool,
+    /// Tamaño lógico de la salida para acotar `(x, y)` dentro del monitor.
+    display_size: Option<(f32, f32)>,
     overlay: Option<std::sync::Weak<Mutex<Option<OverlayHandle<Pin>>>>>,
+}
+
+fn clamp_origin(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    display_size: Option<(f32, f32)>,
+) -> (f32, f32) {
+    let Some((display_w, display_h)) = display_size else {
+        return (x, y);
+    };
+    if !display_w.is_finite() || !display_h.is_finite() || display_w <= 0.0 || display_h <= 0.0 {
+        return (x, y);
+    }
+    let width = if width.is_finite() && width > 0.0 {
+        width
+    } else {
+        0.0
+    };
+    let height = if height.is_finite() && height > 0.0 {
+        height
+    } else {
+        0.0
+    };
+    let max_x = (display_w - width).max(0.0);
+    let max_y = (display_h - height).max(0.0);
+    (x.clamp(0.0, max_x), y.clamp(0.0, max_y))
 }
 
 impl PinWindow {
@@ -826,21 +857,40 @@ impl PinWindow {
         lock(&self.slot).window = Some(handle);
     }
 
-    /// Enlaza el handle de overlay (débil) y la geometría lógica inicial.
+    /// Enlaza el handle de overlay (débil), la geometría lógica inicial y el
+    /// tamaño lógico de la salida para acotar los arrastres.
     pub(crate) fn attach_overlay(
         &self,
         overlay: std::sync::Weak<Mutex<Option<OverlayHandle<Pin>>>>,
         geometry: PinGeometry,
+        display_size: (f32, f32),
+        fixed_surface: bool,
     ) {
         let mut state = lock(&self.slot);
+        let origin = clamp_origin(
+            geometry.x,
+            geometry.y,
+            geometry.width,
+            geometry.height,
+            Some(display_size),
+        );
+        let geometry = PinGeometry {
+            x: origin.0,
+            y: origin.1,
+            ..geometry
+        };
+        state.fixed_surface = fixed_surface;
         state.overlay = Some(overlay);
         state.geometry = Some(geometry);
+        state.display_size = Some(display_size);
     }
 
     /// Estado con geometría lógica conocida y sin handle, útil en pruebas headless.
     pub fn with_geometry(geometry: PinGeometry) -> Self {
         let window = Self::default();
-        lock(&window.slot).geometry = Some(geometry);
+        let mut state = lock(&window.slot);
+        state.geometry = Some(geometry);
+        drop(state);
         window
     }
 
@@ -862,35 +912,55 @@ impl PinWindow {
         state.window.is_some() || state.geometry.is_some()
     }
 
-    /// Mueve la ventana a la posición lógica `(x, y)`.
-    ///
-    /// En overlay actualiza la geometría y pide `set_placement`; sin handle
-    /// (headless o antes de crear la ventana) solo conserva la geometría. Un
-    /// valor no finito se rechaza sin tocar nada.
+    /// Mueve la ventana a la posición lógica `(x, y)` redondeada y acotada a la
+    /// pantalla. Un valor no finito o una ventana sin geometría se rechazan sin
+    /// tocar nada.
     pub fn move_to(&self, x: f32, y: f32) -> bool {
+        self.move_to_applied(x, y).is_some()
+    }
+
+    /// Igual que [`Self::move_to`], pero devuelve el desplazamiento real
+    /// `(dx, dy)` aplicado tras redondear al entero lógico más cercano y acotar
+    /// a `display_size`. Solo invoca `set_placement` si el origen cambió.
+    fn move_to_applied(&self, x: f32, y: f32) -> Option<(f32, f32)> {
         if !x.is_finite() || !y.is_finite() {
-            return false;
+            return None;
         }
-        let (geometry, overlay) = {
+        let (applied, dispatch) = {
             let mut state = lock(&self.slot);
-            let Some(geometry) = &mut state.geometry else {
-                return false;
+            let current_geometry = state.geometry?;
+            let prev = (current_geometry.x, current_geometry.y);
+            let (x, y) = clamp_origin(
+                x.round(),
+                y.round(),
+                current_geometry.width,
+                current_geometry.height,
+                state.display_size,
+            );
+            let next_geometry = PinGeometry {
+                x,
+                y,
+                ..current_geometry
             };
-            geometry.x = x;
-            geometry.y = y;
-            let geometry = *geometry;
-            (
-                geometry,
-                state.overlay.as_ref().and_then(std::sync::Weak::upgrade),
-            )
+            state.geometry = Some(next_geometry);
+            let applied = (x - prev.0, y - prev.1);
+            let dispatch = if !state.fixed_surface && (x, y) != prev {
+                state
+                    .overlay
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+                    .map(|slot| (slot, next_geometry))
+            } else {
+                None
+            };
+            (applied, dispatch)
         };
-        if let Some(slot) = overlay {
-            let handle = lock(&slot).clone();
-            if let Some(handle) = handle {
-                handle.set_placement(Some(geometry.placement()));
-            }
+        if let Some((slot, geometry)) = dispatch
+            && let Some(handle) = lock(&slot).clone()
+        {
+            handle.set_placement(Some(geometry.placement()));
         }
-        true
+        Some(applied)
     }
 
     /// Mueve la ventana `step_points` puntos lógicos en `direction`.
@@ -1049,17 +1119,11 @@ impl Pin {
     }
 }
 
-/// Calcula la posición lógica nueva del pin durante un arrastre.
-///
-/// En hosts con ventana real que notifican `window_moved` (Windows/X11/macOS),
-/// `travel` es el desplazamiento total del puntero en puntos y se suma al
-/// origen inicial. En Wayland layer-shell no hay posición global del puntero:
-/// el puntero local se mide contra la superficie, así que se aplica su delta
-/// local al origen actual.
+/// Tanto el origen como el puntero inicial quedan congelados al pulsar.
+/// En una superficie fija, window_point permanece en el mismo sistema de coordenadas.
 pub fn drag_position(
     window_backed: bool,
     start: (f32, f32),
-    current: (f32, f32),
     start_pointer: (f32, f32),
     current_pointer: (f32, f32),
     travel: (f32, f32),
@@ -1068,8 +1132,8 @@ pub fn drag_position(
         (start.0 + travel.0, start.1 + travel.1)
     } else {
         (
-            current.0 + (current_pointer.0 - start_pointer.0),
-            current.1 + (current_pointer.1 - start_pointer.1),
+            start.0 + (current_pointer.0 - start_pointer.0),
+            start.1 + (current_pointer.1 - start_pointer.1),
         )
     }
 }
@@ -1091,12 +1155,10 @@ fn drag_handler(s: &mut Pin, d: &mut Drag, _: &mut Tx) {
             }
             let data = d.data_rect();
             let start = (data[2], data[3]);
-            let current = s.window.position().unwrap_or(start);
             let pointer = d.window_point();
             let next = drag_position(
                 d.screen_point().is_some(),
                 start,
-                current,
                 (data[0], data[1]),
                 (pointer[0], pointer[1]),
                 (d.dx, d.dy),
@@ -1334,6 +1396,15 @@ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
             )
         };
         panel = panel.child(viewport);
+    }
+    let state = lock(&s.window.slot);
+    if state.fixed_surface
+        && let Some(card) = state.geometry
+    {
+        return el()
+            .w_full()
+            .h_full()
+            .child(panel.absolute(card.x, card.y).hit());
     }
     panel
 }
@@ -2051,43 +2122,71 @@ mod tests {
 
     #[test]
     fn drag_position_covers_window_backed_and_wayland_layer_hosts() {
-        // Host con ventana real: el viaje total del puntero es independiente
-        // del movimiento de la ventana.
+        let start = (100.0, 100.0);
+        let down = (10.0, 10.0);
         assert_eq!(
-            drag_position(
-                true,
-                (100.0, 100.0),
-                (130.0, 110.0),
-                (10.0, 10.0),
-                (10.0, 10.0),
-                (30.0, 10.0),
-            ),
-            (130.0, 110.0)
-        );
-        // Wayland layer-shell: el puntero local se mide contra la superficie;
-        // tras moverla, el punto local vuelve al de pulsación.
-        assert_eq!(
-            drag_position(
-                false,
-                (100.0, 100.0),
-                (100.0, 100.0),
-                (10.0, 10.0),
-                (40.0, 20.0),
-                (0.0, 0.0),
-            ),
+            drag_position(true, start, down, down, (30.0, 10.0)),
             (130.0, 110.0)
         );
         assert_eq!(
-            drag_position(
-                false,
-                (100.0, 100.0),
-                (130.0, 110.0),
-                (10.0, 10.0),
-                (10.0, 10.0),
-                (0.0, 0.0),
-            ),
+            drag_position(false, start, down, (40.0, 20.0), (0.0, 0.0)),
             (130.0, 110.0)
         );
+        assert_eq!(drag_position(false, start, down, down, (0.0, 0.0)), start);
+    }
+
+    #[test]
+    fn wayland_drag_tracks_the_grab_point_across_frames_reversals_and_edges() {
+        let display = (1280.0, 900.0);
+        let layout = pin_card_layout(Some((640, 400)), 1.0);
+        let geometry = PinGeometry {
+            x: 100.0,
+            y: 100.0,
+            width: layout.width,
+            height: layout.height,
+        };
+        let window = PinWindow::default();
+        window.attach_overlay(std::sync::Weak::new(), geometry, display, true);
+        let mut runtime = rune::Runtime::new(
+            sample_pin(window.clone()),
+            spec().view,
+            display,
+            rune::Env::new(true, 1.0),
+        );
+        runtime.frame(0.0);
+        let (x, y) = runtime.find("pin-image").unwrap();
+        runtime.pointer_move(x, y);
+        runtime.pointer_down(x, y);
+        let max = (display.0 - layout.width, display.1 - layout.height);
+        for (dx, dy, expected) in [
+            (10.0, 5.0, (110.0, 105.0)),
+            (20.0, 10.0, (120.0, 110.0)),
+            (-10.0, -5.0, (90.0, 95.0)),
+            (2000.0, 2000.0, max),
+            (1900.0, 1900.0, max),
+            (-2000.0, -2000.0, (0.0, 0.0)),
+            (0.0, 0.0, (100.0, 100.0)),
+        ] {
+            runtime.pointer_move(x + dx, y + dy);
+            runtime.frame(0.0);
+            assert_eq!(window.position(), Some(expected));
+            assert_eq!(
+                runtime.hit_regions(),
+                &[[
+                    expected.0,
+                    expected.1,
+                    expected.0 + layout.width,
+                    expected.1 + layout.height
+                ]]
+            );
+        }
+        runtime.pointer_up(x, y);
+        runtime.pointer_move(x + 50.0, y);
+        runtime.frame(0.0);
+        assert_eq!(window.position(), Some((100.0, 100.0)));
+        assert!(window.move_to(-5000.0, -5000.0));
+        assert_eq!(window.move_to_applied(-20.0, -10.0), Some((0.0, 0.0)));
+        assert_eq!(window.position(), Some((0.0, 0.0)));
     }
 
     #[test]

@@ -123,7 +123,7 @@ pub(super) fn choice_popup(
         .motion(motion::SNAP)
         .anchored_fit(anchor, Side::Bottom, Align::End, metrics.px(4.0))
         .on_escape(|s: &mut Settings, _tx: &mut Tx| s.close_choice())
-        .key_layer(move |s: &mut Settings, event: &KeyEvent, _tx: &mut Tx| {
+        .key_layer(move |s: &mut Settings, event: &KeyEvent, tx: &mut Tx| {
             match &event.key {
                 Key::Down => {
                     s.move_choice(1, len);
@@ -147,12 +147,16 @@ pub(super) fn choice_popup(
                     s.close_choice();
                     true
                 }
-                // Tab (y Shift+Tab) cierra la elección y sigue tabulando: el
-                // popup no puede quedar abierto sobre otra fila enfocada
-                // mientras Enter sigue actuando sobre él (FULL-21 H1).
+                // Tab (y Shift+Tab) cierra la elección, fuerza el commit para
+                // desmontar el popup y reenvía la tecla para que avance el foco
+                // (FULL-21 H1).
                 Key::Tab => {
+                    if s.open_choice().is_none() {
+                        return false;
+                    }
                     s.close_choice();
-                    false
+                    tx.send_key(event.clone());
+                    true
                 }
                 // ←/→ no cambian el valor en silencio.
                 _ => false,

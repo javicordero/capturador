@@ -14,8 +14,7 @@
 //! * En Wayland usa `zwlr_layer_shell_v1` en la capa [`WaylandLayer::Overlay`]
 //!   (por encima de ventanas normales e incluso a pantalla completa) y
 //!   `ExclusiveZone::Ignore`, con posición lógica en
-//!   [`rune::OverlayPlacement::Rect`] que se actualiza al arrastrar o con las
-//!   flechas.
+//!   una superficie fija transparente. Solo la tarjeta recibe clics.
 //! * En Windows/X11 usa la ventana topmost de overlay de Rune, también fuera del
 //!   orden normal y con exclusión de captura.
 //! * Conserva la superficie transparente del overlay y el teclado bajo demanda
@@ -71,9 +70,9 @@ use std::{
 };
 
 use rune::{
-    AppHandle, Availability, DisplayTarget, ExclusiveZone, KeyPolicy,
-    OverlayCreated, OverlayInput, OverlayOptions, OverlaySpec, Tx, WaylandLayer, WindowHandle,
-    WindowOptions, WindowSpec, WindowsWindowOptions,
+    AppHandle, Availability, DisplayTarget, ExclusiveZone, KeyPolicy, OverlayCreated, OverlayInput,
+    OverlayOptions, OverlaySpec, Tx, WaylandLayer, WindowHandle, WindowOptions, WindowSpec,
+    WindowsWindowOptions,
 };
 
 use crate::pin::{
@@ -153,18 +152,23 @@ pub const OVERLAY_NAME: &str = "capturador-fijada";
 ///   orden normal de ventanas.
 /// * `ExclusiveZone::Ignore` permite moverla a cualquier punto de la pantalla,
 ///   incluida la zona de paneles o la barra de tareas.
-/// * `placement` fija la posición lógica inicial y luego `El::on_drag` /
-///   las flechas actualizan `OverlayPlacement::Rect`.
+/// * En Wayland la tarjeta se mueve dentro de una superficie fija. En los
+///   demás hosts el arrastre y las flechas mueven el rectángulo nativo.
 /// * `KeyPolicy::OnDemand` permite Escape y flechas tras pulsar, sin robar el
 ///   foco al abrir.
 /// * `exclude_from_capture` evita que la fijada salga en las capturas propias.
-pub fn pinned_overlay_options(geometry: PinGeometry) -> OverlayOptions {
+pub fn pinned_overlay_options(geometry: PinGeometry, fixed_surface: bool) -> OverlayOptions {
+    let (placement, input) = if fixed_surface {
+        (rune::OverlayPlacement::FullScreen, OverlayInput::Regions)
+    } else {
+        (geometry.placement(), OverlayInput::All)
+    };
     OverlayOptions {
-        placement: Some(geometry.placement()),
+        placement: Some(placement),
         display: DisplayTarget::Primary,
         exclude_from_capture: true,
         keys: KeyPolicy::OnDemand,
-        input: OverlayInput::All,
+        input,
         ..OverlayOptions::default()
     }
 }
@@ -452,7 +456,21 @@ impl<H: 'static> PinHost<H> {
             let geometry = initial_pin_geometry(display_size, card_size, id);
             let overlay_slot: PinOverlaySlot = Arc::new(Mutex::new(None));
             let window = PinWindow::default();
-            window.attach_overlay(Arc::downgrade(&overlay_slot), geometry);
+            // Cambiar el tamaño al pulsar dejaría movimientos en tránsito con
+            // coordenadas del rectángulo anterior hasta el configure de Wayland.
+            let fixed_surface = crate::platform::wayland_session();
+            let options = pinned_overlay_options(geometry, fixed_surface);
+            let surface_size = if fixed_surface {
+                display_size
+            } else {
+                card_size
+            };
+            window.attach_overlay(
+                Arc::downgrade(&overlay_slot),
+                geometry,
+                display_size,
+                fixed_surface,
+            );
 
             let action_events = Arc::clone(&events);
             let action_registry = Arc::clone(&registry);
@@ -474,8 +492,8 @@ impl<H: 'static> PinHost<H> {
                     .with_language(language)
                     .with_action(on_action);
                 let mut announced = false;
-                let spec = OverlaySpec::new(OVERLAY_NAME, card_size, pin_view)
-                    .options(pinned_overlay_options(geometry))
+                let spec = OverlaySpec::new(OVERLAY_NAME, surface_size, pin_view)
+                    .options(options)
                     .wayland_layer(WaylandLayer::Overlay)
                     .exclusive_zone(ExclusiveZone::Ignore)
                     .on_key(pin_handle_key)
@@ -542,6 +560,16 @@ mod tests {
     }
 
     #[test]
+    fn fixed_surface_only_intercepts_the_card() {
+        let geometry = initial_pin_geometry((1920.0, 1080.0), PIN_SIZE, 1);
+        let options = pinned_overlay_options(geometry, true);
+        assert_eq!(options.placement, Some(rune::OverlayPlacement::FullScreen));
+        assert_eq!(options.input, OverlayInput::Regions);
+        assert_eq!(options.keys, KeyPolicy::OnDemand);
+        assert!(options.exclude_from_capture);
+    }
+
+    #[test]
     fn pinned_overlay_options_request_real_always_on_top_and_capture_exclusion() {
         let geometry = PinGeometry {
             x: 10.0,
@@ -549,7 +577,7 @@ mod tests {
             width: PIN_SIZE.0,
             height: PIN_SIZE.1,
         };
-        let options = pinned_overlay_options(geometry);
+        let options = pinned_overlay_options(geometry, false);
         assert_eq!(
             options.placement,
             Some(rune::OverlayPlacement::Rect {

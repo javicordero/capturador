@@ -307,7 +307,7 @@ impl<S: 'static> Form<S> {
                         Key::Escape => c.close(),
                         Key::Tab => {
                             c.close();
-                            return false;
+                            tx.send_key(e.clone());
                         }
                         _ => return false,
                     }
