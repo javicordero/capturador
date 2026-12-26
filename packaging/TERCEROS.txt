@@ -1,11 +1,11 @@
-Capturador 1.0.5 — avisos de terceros
+Capturador 1.0.6 — avisos de terceros
 
 Este archivo acompaña al ejecutable instalado. Los textos completos de las
 licencias incluidas están en la carpeta licenses\ del directorio de instalación.
 
 Dependencias de ejecución principales
 -------------------------------------
-Rune 0.0.1 (preliminar), revisión de git a32440d3cf787e90bb9eafcf6618ea1b67eadfac
+Rune 0.0.1 (preliminar), revisión de git fe9b5cfd5409a32d66958d3ecad4645197ae2c75
   Licencia: MIT. Copyright (c) 2026 Anomaly.
   Texto: licenses\rune-LICENSE.txt
 
