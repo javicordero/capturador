@@ -154,7 +154,11 @@ pub fn run() {
         let shared_preferences = Arc::new(Mutex::new(loaded.clone()));
         let shared_for_state = shared_preferences.clone();
         let live_hotkeys = Arc::new(Mutex::new(LiveHotkeys::default()));
-        let settings_app = App::new(settings::spec()).windowless();
+        let settings_app = App::new(settings::spec())
+            .titlebar(rune_settings::integrated_titlebar(
+                rune_settings::TITLEBAR_HEIGHT,
+            ))
+            .windowless();
         let settings_handle = settings_app.handle();
         let settings_action = settings_callback(
             settings_handle.clone(),

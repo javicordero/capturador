@@ -45,7 +45,7 @@ mod window;
 pub use demo::{hud_spec, spec};
 pub use run::run;
 pub use session::{Hud, hud};
-pub use window::{PANEL_SIZE, PANEL_SIZE_EXPANDED};
+pub use window::{PANEL_SIZE, PANEL_SIZE_EXPANDED, panel_window_options};
 
 use capture_flow::CaptureRun;
 #[cfg(test)]
@@ -60,7 +60,7 @@ use shortcuts::*;
 use window::{
     GALLERY_WINDOW_RADIUS, HUD_SIZE, HUD_WINDOW_RADIUS, PANEL_EDGE_INSET, PANEL_EDGE_MARGIN,
     PANEL_MIN_SIZE, PANEL_THUMB_CACHE_LIMIT, PANEL_WINDOW_RADIUS, hud_window_options,
-    hud_windows_options, panel_window_options, panel_windows_options, settings_windows_options,
+    hud_windows_options, panel_windows_options, settings_windows_options,
 };
 
 #[cfg(test)]

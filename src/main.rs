@@ -162,8 +162,14 @@ fn main() {
     }
     if let Ok(shot) = std::env::var("CAPTURADOR_SHOT") {
         match shot.as_str() {
-            "panel" => rune::run(ui::spec()),
-            "settings" => rune::run(settings::spec()),
+            "panel" => rune::App::new(ui::spec())
+                .window_options(ui::panel_window_options(false))
+                .run(),
+            "settings" => rune::App::new(settings::spec())
+                .titlebar(rune_settings::integrated_titlebar(
+                    rune_settings::TITLEBAR_HEIGHT,
+                ))
+                .run(),
             "hud" => rune::run(ui::hud_spec()),
             "gallery" => rune::run(gallery::spec()),
             "pin" => rune::run(pin::spec()),

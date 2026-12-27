@@ -150,13 +150,32 @@ pub fn view(s: &Settings, cx: &mut Cx<Settings>) -> El {
         .with_open_choice(s.open_choice());
 
     cx.foreground(look.palette.text);
+    cx.caption_color(look.palette.text);
     cx.press_cursor(Cursor::Pointer);
     // El foco de teclado se muestra con relleno (`El::focus_fill`), no con
     // contorno: no se fija un anillo por defecto. Cada control enfocable llama
     // a `El::no_focus_ring` para no heredar el anillo del sistema.
     cx.tab_into_view();
 
-    SettingsView::render(s, &state, &look)
+    let chrome = cx.chrome_insets();
+    let title = state.text_of("settings.window.title", "Ajustes").label;
+    let bar_look = rune_settings::Look {
+        family: rune::Family::Sans,
+        background: look.palette.window_opaque,
+        surface: look.palette.card_fill,
+        text: look.palette.text,
+        muted: look.palette.text_secondary,
+        accent: look.palette.accent,
+        border: look.palette.border,
+    };
+    rune_settings::wrap_titlebar::<Settings>(
+        bar_look,
+        chrome,
+        rune_settings::show_controls(chrome, cx.is_full_screen()).then(|| cx.is_maximized()),
+        &title,
+        include_bytes!("assets/tray-32.png"),
+        SettingsView::render(s, &state, &look),
+    )
 }
 
 #[cfg(test)]
