@@ -21,6 +21,11 @@ evidencia de cada flujo. Conserva los resultados por versión.
 | HP Pavilion 15 | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 | Segundo equipo físico | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 
+**1.0.7 · 2026-12-27.** La prueba automatizada de métricas en WSL (Python
+3.10.22) verificó el SHA-256 de un binario de 2.097.162 bytes. Las pruebas
+de instalación y de captura de los paquetes de la candidata están pendientes
+en ambos equipos físicos.
+
 1. Instala el paquete en un perfil limpio y abre el panel desde el lanzador.
 2. Captura una región reconocible y comprueba sus píxeles. Cancela otra selección y verifica que el lote no cambia.
 3. Añade una segunda captura, guarda el lote y vuelve a abrir ambos archivos. Comprueba contenido y orden.
