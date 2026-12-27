@@ -21,10 +21,22 @@ evidencia de cada flujo. Conserva los resultados por versión.
 | HP Pavilion 15 | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 | Segundo equipo físico | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 
-**1.0.7 · 2026-12-27.** La prueba automatizada de métricas en WSL (Python
-3.10.22) verificó el SHA-256 de un binario de 2.097.162 bytes. Las pruebas
-de instalación y de captura de los paquetes de la candidata están pendientes
-en ambos equipos físicos.
+### Candidata 1.0.7 · 27 de diciembre de 2026
+
+[Compilación de `98f19c2`](https://github.com/javicordero/capturador/actions/runs/52085493819).
+
+| Equipo y sesión | Instalación y arranque | Captura y cancelación | Lote y guardado | Pegado externo |
+|---|---|---|---|---|
+| ASUS · Windows 11 Pro, compilación 26300, sesión de consola | Pasa, instalador x64 | Pasa, Esc conserva el portapapeles | Pasa, dos PNG de 200 × 160 y 220 × 140, reabiertos en orden | Pasa, editor RichTextBox independiente |
+| HP Pavilion 15 · Arch Linux, kernel 7.3.8-arch1-1, X11 virtual (Xvfb con Lavapipe) | Pasa, tarball instalado en un perfil temporal y lanzado desde su entrada de escritorio | Pasa, dos regiones y Esc conserva el portapapeles | Pasa, selector GTK, dos PNG de 200 × 160 y 220 × 140 verificados píxel a píxel | Pasa, Ctrl+V en una aplicación GTK independiente y comparación de píxeles |
+| HP Pavilion 15 · Arch Linux, sesión física KDE Wayland bloqueada | Instalación del tarball verificada. Arranque del panel pendiente | Pendiente. El diagnóstico detectó ScreenCast y GStreamer. | Pendiente | Pendiente |
+
+Se autorizó publicar con la evidencia de X11 virtual en el equipo Arch. La
+validación interactiva en KDE Wayland queda pendiente. La regresión de
+métricas en WSL (Python 3.10.22) verificó el SHA-256 de un binario de
+2.097.162 bytes.
+
+#### Pasos de validación
 
 1. Instala el paquete en un perfil limpio y abre el panel desde el lanzador.
 2. Captura una región reconocible y comprueba sus píxeles. Cancela otra selección y verifica que el lote no cambia.
