@@ -375,7 +375,7 @@ impl PreviewSlot {
             self.abandon(generation);
             return false;
         };
-        let wakers = {
+        let (applied, wakers) = {
             let mut cache = lock(&cache);
             let mut state = lock(&self.state);
             if state.generation != generation || state.leases == 0 {
@@ -385,22 +385,33 @@ impl PreviewSlot {
                 }
                 return false;
             }
-            state.in_flight = None;
-            state.rgba = Some(pixels);
             let wakers = std::mem::take(&mut state.wakers);
-            drop(state);
-            let canonical = cache.insert(self.path.clone(), Arc::clone(self));
-            if !Arc::ptr_eq(&canonical, self) {
-                // Otra ventana registró la misma ruta mientras decodificábamos:
-                // no retengas una segunda copia, manda la canónica.
-                self.evict();
+            let replaced = cache
+                .entries
+                .get(&self.path)
+                .is_some_and(|existing| !Arc::ptr_eq(existing, self));
+            if cache.max == 0 || replaced {
+                // Presupuesto 0 o ruta ya ocupada por otra entrada canónica:
+                // descarta sin publicar píxeles ni dejar una ventana observable
+                // entre `in_flight = None` y el desalojo.
+                state.in_flight = None;
+                state.rgba = None;
+                if replaced {
+                    cache.touch(&self.path);
+                }
+                (false, wakers)
+            } else {
+                state.in_flight = None;
+                state.rgba = Some(pixels);
+                drop(state);
+                cache.insert(self.path.clone(), Arc::clone(self));
+                (true, wakers)
             }
-            wakers
         };
         for waker in wakers {
             waker.wake();
         }
-        true
+        applied
     }
 
     /// La decodificación falló o no pudo empezar: retira la petición si sigue
