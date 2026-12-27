@@ -456,8 +456,11 @@ def cmd_record_metrics(args: argparse.Namespace) -> int:
     if dist_path and dist_path.is_dir():
         for f in sorted(dist_path.iterdir()):
             if f.is_file():
+                digest = hashlib.sha256()
                 with f.open("rb") as handle:
-                    dist_hashes[f.name] = hashlib.file_digest(handle, "sha256").hexdigest()
+                    for chunk in iter(lambda: handle.read(1024**2), b""):
+                        digest.update(chunk)
+                dist_hashes[f.name] = digest.hexdigest()
 
     payload = {
         "job": args.job,

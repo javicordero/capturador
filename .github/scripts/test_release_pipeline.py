@@ -1,8 +1,12 @@
 """Unit tests for .github/scripts/release_pipeline.py (stdlib only)."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -11,6 +15,27 @@ SPEC = importlib.util.spec_from_file_location("release_pipeline", SCRIPT_PATH)
 assert SPEC and SPEC.loader
 rp = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(rp)
+
+
+class ReleaseMetricsTests(unittest.TestCase):
+    def test_records_sha256_for_artifact_larger_than_one_chunk(self):
+        data = bytes(range(256)) * 8192 + b"last block"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "test.bin").write_bytes(data)
+            output = subprocess.check_output(
+                [
+                    sys.executable, str(SCRIPT_PATH), "record-metrics",
+                    "--job", "build", "--os", "ubuntu-22.04",
+                    "--profile", "release", "--shared-key", "release-v2",
+                    "--cache-state", "exact", "--dist-dir", tmp,
+                ],
+                text=True,
+                cwd=tmp,
+            )
+        self.assertEqual(
+            json.loads(output)["dist_sha256"],
+            {"test.bin": hashlib.sha256(data).hexdigest()},
+        )
 
 
 BASE_LOCK = """version = 4
