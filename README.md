@@ -13,6 +13,11 @@
   <a href="https://x.com/javicordero_dev"><img alt="X: @javicordero_dev" src="https://img.shields.io/badge/-@javicordero__dev-73353B?style=flat-square&amp;labelColor=1E222C&amp;logo=x&amp;logoColor=FF6868"></a>
 </p>
 
+<p align="center">
+  <strong>Enjoying Capturador?</strong><br>
+  <a href="https://ko-fi.com/javicordero"><img alt="Support development on Ko-fi" src="https://img.shields.io/badge/Support%20development%20on%20Ko--fi-73353B?style=flat&amp;logo=ko-fi&amp;logoColor=white" height="26"></a>
+</p>
+
 <p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
 <p align="center">
