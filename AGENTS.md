@@ -42,6 +42,21 @@ Registra cada candidata en la [matriz local](docs/linux-validacion.md#validació
 - La documentación pública (README, notas de release y todo lo que se publique
   en GitHub) se escribe en inglés.
 
+## Actualizador (`rune-updater`)
+
+- `rune_updater::pill!` debe montarse dentro de un contenedor horizontal (`row()`)
+  de la barra superior, cabecera, titlebar o tab-strip (antes de `window_controls`
+  o de los controles de ventana), nunca en el `col()` raíz donde pueda pisar
+  `integrated_titlebar` o empujar el chrome.
+- Si ese contenedor está envuelto en `rune::memo(...)`, incluir
+  `rune_updater::ready()` y cualquier condición de habilitado/inactividad en la
+  clave del memo para que la píldora aparezca automáticamente al terminar la
+  descarga.
+- Comprobación automática en `vendor/rune-updater/src/lib.rs`: espera inicial
+  de 3 s, backoff corto ante fallos (`[5 * 60, 15 * 60, 60 * 60]` s) que se
+  reinicia a 6 h al tener éxito, y `Action::Check` inmediato al activar
+  `Action::Automatic(true)` si `ready().is_none()`.
+
 ## Lanzamiento
 
 Solo antes de etiquetar o publicar, verifica la candidata con `../mypc-platform/check-release.sh capturador`. Detén el lanzamiento si falla. No edites las copias a mano.

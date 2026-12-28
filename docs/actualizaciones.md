@@ -43,12 +43,30 @@ temporal incluso si la verificación falla. La prueba firma un mensaje de uso
 ## Comportamiento
 
 En builds gestionados se consulta `https://github.com/javicordero/capturador/releases/latest/download/`
-tras 10 s y cada seis horas mientras no haya actualización lista. GitHub recibe
+tras 3 s y cada seis horas mientras no haya actualización lista. Si una
+comprobación falla, reintenta con backoff corto (5 min, 15 min y 60 min) y
+reinicia la espera a 6 h en cuanto una comprobación tiene éxito. GitHub recibe
 una petición de descarga; no se envían capturas, preferencias ni historial.
-Desactivar la descarga automática en General evita las comprobaciones periódicas.
-El modo manual comprueba y prepara el binario en segundo plano. Los fallos no
-bloquean la captura. El reinicio valida la primera ventana y vuelve al binario
-previo si no aparece en 20 s. La instalación al salir no relanza ni hace esa prueba.
+Desactivar la descarga automática en General evita las comprobaciones periódicas;
+volver a activarla lanza una comprobación inmediata si todavía no hay ninguna
+actualización lista (`ready().is_none()`). El modo manual comprueba y prepara el
+binario en segundo plano. Los fallos no bloquean la captura. El reinicio valida
+la primera ventana y vuelve al binario previo si no aparece en 20 s. La
+instalación al salir no relanza ni hace esa prueba.
+
+### Regla de colocación de `rune_updater::pill!`
+
+- Montar `rune_updater::pill!` dentro de un contenedor horizontal (`row()`) de
+  la barra superior, cabecera, titlebar o tab-strip (antes de `window_controls`
+  o los controles de ventana). Nunca montarlo en el `col()` raíz donde pueda
+  pisar `integrated_titlebar` o empujar el chrome.
+- Si ese contenedor está envuelto en `rune::memo(...)`, incluir
+  `rune_updater::ready()` y cualquier condición de habilitado/inactividad en la
+  clave del memo para que aparezca automáticamente al terminar la descarga.
+- En Capturador se monta en la fila `panel-header` de `src/panel_view.rs`
+  (antes de los controles de sesión, historial, ajustes y cierre), sin
+  `rune::memo(...)`, y `src/ui/run.rs` refresca tanto `panel` como `settings`
+  cuando `rune_updater` notifica cambios.
 
 El directorio `.capturador-updates` junto al ejecutable contiene la descarga,
 los bloqueos y la configuración del canal. Al desinstalar manualmente en Linux,
