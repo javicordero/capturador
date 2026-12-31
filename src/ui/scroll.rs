@@ -839,6 +839,7 @@ fn session(handle: &AppHandle<State>, frames: &mut Frames) -> Result<Option<Regi
             width: result.width,
             height: result.height,
             rgba: result.rgba,
+            hdr: None,
         }))
     };
     let result = run();
@@ -946,6 +947,7 @@ fn overlay_session(
                 width: crop.width as u32,
                 height: crop.height as u32,
                 rgba: still.rgba,
+                hdr: None,
             }));
         }
         let mut stitch = first

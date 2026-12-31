@@ -120,6 +120,11 @@ pub(super) fn merge_known(root: &mut JsonObject, preferences: &Preferences) {
         Json::Bool(preferences.auto_hide_panel),
     );
     obj_set(root, "capture_sound", Json::Bool(preferences.capture_sound));
+    obj_set(
+        root,
+        "keep_hdr_original",
+        Json::Bool(preferences.keep_hdr_original),
+    );
 
     obj_set(
         root,
@@ -401,6 +406,7 @@ fn extract_known_with_defaults(
         defaults.capture_sound,
         "capture_sound",
     )?;
+    let keep_hdr_original = read_bool(root, "keep_hdr_original", false, "keep_hdr_original")?;
 
     let printscreen_previous =
         read_optional_u32(root, "printscreen_previous", "printscreen_previous")?;
@@ -470,6 +476,7 @@ fn extract_known_with_defaults(
         history_retention,
         auto_hide_panel,
         capture_sound,
+        keep_hdr_original,
         printscreen_previous,
         printscreen_was_present,
         printscreen_backup_active,
@@ -706,6 +713,22 @@ mod tests {
     }
 
     #[test]
+    fn hdr_original_defaults_off_for_old_files_and_roundtrips() {
+        let old = deserialize(r#"{"version":1,"language":"en"}"#).unwrap();
+        assert!(!old.keep_hdr_original);
+        let preferences = Preferences {
+            keep_hdr_original: true,
+            ..Preferences::default()
+        };
+        assert_eq!(deserialize(&serialize(&preferences)).unwrap(), preferences);
+        assert!(
+            !preferences
+                .reset_user_defaults_preserving_printscreen()
+                .keep_hdr_original
+        );
+    }
+
+    #[test]
     fn capture_sound_defaults_on_for_old_files_and_false_roundtrips() {
         // Un JSON anterior a la clave carga con el sonido activado.
         assert!(
@@ -755,6 +778,7 @@ mod tests {
             },
             auto_hide_panel: true,
             capture_sound: false,
+            keep_hdr_original: true,
             printscreen_previous: Some(1),
             printscreen_was_present: true,
             printscreen_backup_active: true,

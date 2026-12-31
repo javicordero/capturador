@@ -36,15 +36,6 @@ fn nearest_half(value: f32) -> u16 {
     }
 }
 
-fn decode_srgb(byte: u8) -> f32 {
-    let value = f32::from(byte) / 255.0;
-    if value <= 0.040_45 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 #[test]
 fn every_sdr_level_survives_every_common_white_level() {
     // 80, 200, 240 y 480 nits: el ajuste «Brillo del contenido SDR».
@@ -177,6 +168,18 @@ fn rotated_monitors_read_back_in_desktop_order() {
             }
         }
     }
+}
+
+#[test]
+fn halves_round_to_the_nearest_value() {
+    for bits in (0..0x7c00u16).step_by(7) {
+        assert_eq!(f32_to_half(half_to_f32(bits)), bits);
+    }
+    for value in [0.0001, 0.003, 0.2, 0.9999, 2.7, 12.0] {
+        assert_eq!(f32_to_half(value), nearest_half(value), "{value}");
+    }
+    assert_eq!(f32_to_half(-1.0), 0);
+    assert_eq!(f32_to_half(1e9), 0x7bff, "sin infinitos");
 }
 
 #[test]
@@ -342,6 +345,8 @@ fn a_real_hdr_monitor_is_captured_with_the_colors_on_screen() {
     }
     pump(200);
 
+    // Todo cabe en SDR: aunque se pida, no hay original que guardar.
+    super::super::super::keep_hdr_original(true);
     let area = RectI::new(left, top, left + 256 * CELL, top + 3 * CELL);
     assert!(HdrFrames::acquire(area).cover(area), "lectura HDR completa");
     let started = Instant::now();
@@ -352,11 +357,40 @@ fn a_real_hdr_monitor_is_captured_with_the_colors_on_screen() {
         height: area.height() as u32,
     });
     println!("franja: {:?}", started.elapsed());
+    // Ahora la primera celda brilla a 4 × blanco.
+    let buffer: ID3D11Texture2D = unsafe { chain.GetBuffer(0) }.unwrap();
+    let mut view: Option<ID3D11RenderTargetView> = None;
+    unsafe { device.CreateRenderTargetView(&buffer, None, Some(&mut view)) }.unwrap();
+    let bright = 4.0 * display.white;
+    unsafe {
+        context.ClearView(&view.unwrap(), &[bright, bright, 0.0, 1.0], None);
+        chain.Present(1, DXGI_PRESENT(0)).ok().unwrap();
+    }
+    pump(200);
+    let glowing = super::super::modes::capture_screen_rect(super::super::modes::ScreenRect {
+        left,
+        top,
+        width: 64,
+        height: 3 * CELL as u32,
+    })
+    .unwrap();
+    super::super::super::keep_hdr_original(false);
     unsafe {
         DestroyWindow(hdr);
         DestroyWindow(sdr);
     }
     let region = region.unwrap();
+    assert!(region.hdr.is_none(), "SDR puro no deja original");
+    let original = glowing.hdr.expect("original HDR");
+    assert_eq!((original.width, original.height), (64, 3 * CELL as u32));
+    let [r, g, b, a] = original.pixels[0].map(half_to_f32);
+    println!("original: {r} {g} {b} (pedido {bright})");
+    assert!((r - bright).abs() < 0.02 && (g - bright).abs() < 0.02 && b.abs() < 0.02 && a == 1.0);
+    assert_eq!(
+        &glowing.rgba[..4],
+        &[255, 255, 0, 255],
+        "el PNG conserva el tono"
+    );
     let mut worst = [0i32; 2];
     for (strip, y) in [CELL / 2, 2 * CELL + CELL / 2].into_iter().enumerate() {
         for level in 0..256 {

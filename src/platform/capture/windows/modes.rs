@@ -301,16 +301,19 @@ pub(crate) fn capture_screen_rect(rect: ScreenRect) -> Result<super::super::Regi
 
     let origin = super::super::PointI::new(rect.left, rect.top);
     let monitors = super::super::monitor_rects();
-    let dib = super::super::capture_virtual_desktop(origin, rect.width, rect.height, &monitors)?;
+    let (dib, hdr) =
+        super::super::capture_virtual_desktop(origin, rect.width, rect.height, &monitors)?;
 
     // `capture_virtual_desktop` returns exactly `rect.width × rect.height`;
     // crop the full frame through the parent's tested BGRX→opaque-RGBA path.
     let output_rect = super::super::RectI::new(0, 0, width_i32, height_i32);
     let rgba = super::super::crop_dib_bgra_to_rgba(&dib, output_rect)?;
+    let hdr = hdr.original(output_rect, origin, &rgba);
     Ok(super::super::Region {
         width: rect.width,
         height: rect.height,
         rgba,
+        hdr,
     })
 }
 

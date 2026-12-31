@@ -26,6 +26,8 @@ pub enum SettingsAction {
     /// Sonido al completar una captura. Solo se persiste; `sound.rs` lo
     /// reproduce una vez por captura (con debounce) si está activado.
     SetCaptureSound(bool),
+    /// Guardar junto al PNG el original HDR de las próximas capturas.
+    SetKeepHdrOriginal(bool),
     /// Asignar un atajo. `value` es texto opaco (canónico si lo capturó el panel).
     SetHotkey {
         /// Atajo afectado.
@@ -278,6 +280,7 @@ impl Settings {
             SettingsAction::SetLanguage(language) => self.prefs.language = *language,
             SettingsAction::SetAutoHidePanel(on) => self.prefs.auto_hide_panel = *on,
             SettingsAction::SetCaptureSound(on) => self.prefs.capture_sound = *on,
+            SettingsAction::SetKeepHdrOriginal(on) => self.prefs.keep_hdr_original = *on,
             SettingsAction::SetHotkey { field, value } => {
                 field.set(&mut self.prefs.hotkeys, value.clone());
             }

@@ -212,6 +212,7 @@ impl X11 {
             width: rect.width_u32(),
             height: rect.height_u32(),
             rgba,
+            hdr: None,
         })
     }
 
@@ -594,6 +595,7 @@ pub fn select_region() -> Result<Option<Region>, String> {
         width: selected.width_u32(),
         height: selected.height_u32(),
         rgba,
+        hdr: None,
     }))
 }
 
@@ -661,6 +663,7 @@ pub fn scroll_capture() -> Result<Option<Region>, String> {
     let first = Region {
         width: rect.width_u32(),
         height: rect.height_u32(),
+        hdr: None,
         rgba: x11_image_to_rgba(
             &original,
             root.width_u32(),
@@ -747,6 +750,7 @@ fn auto_scroll_edge(
         width: image.width,
         height: image.height,
         rgba: image.rgba,
+        hdr: None,
     }))
 }
 /// Marca de diagnóstico: no-op en X11 (la sonda QPC es de Windows).

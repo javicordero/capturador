@@ -75,6 +75,7 @@
 //! | `history_retention.keep_latest` | entero | `0` | Conservar siempre las N más recientes; `0` = no forzar. |
 //! | `auto_hide_panel` | bool              | `false`                        | Ocultar el panel automáticamente; solo se persiste. |
 //! | `capture_sound`   | bool              | `true`                         | Sonido al completar una captura; solo se persiste (lo reproduce `sound.rs`). |
+//! | `keep_hdr_original` | bool            | `false`                        | Guardar junto al PNG el original HDR (`.jxr`); solo Windows. |
 //! | `printscreen_previous` | entero o `null` | `null`                 | DWORD previo de `HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled`; **solo se persiste** (este motor no lee ni escribe el registro). |
 //! | `printscreen_was_present` | bool           | `false`                        | `true` si el valor existía antes del cambio; `false` = no existía, así que revertir equivaldría a borrarlo. |
 //! | `printscreen_backup_active` | bool         | `false`                        | `true` solo mientras hay un cambio pendiente de revertir. Un trío inactivo con `printscreen_previous` se conserva pero **no** se reactiva al cargar. |
@@ -84,6 +85,7 @@
 //! | `printscreen_last_change` | `"applied"` / `"reverted"` o `null` | `null` | Última acción registrada sobre Impr Pant, para que Ajustes muestre qué se cambió. |
 //!
 //! Los campos nuevos (`history_retention`, `auto_hide_panel`, `capture_sound`,
+//! `keep_hdr_original`,
 //! `printscreen_previous`, `printscreen_was_present`, `printscreen_backup_active`,
 //! `printscreen_written_value`, `printscreen_origin`, `printscreen_changed_at`,
 //! `printscreen_last_change`) son una evolución

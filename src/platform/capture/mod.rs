@@ -180,6 +180,7 @@
 //!     ├── auto_scroll.rs extensión de Región: desplaza y cose la ventana real
 //!     ├── gdi.rs         propietarios RAII (ScreenDC, Dib, PaintBuffer, GdiObject)
 //!     ├── hdr.rs         monitores HDR: lectura en coma flotante y paso a SDR
+//!     ├── jxr.rs         original HDR en JPEG XR mediante WIC
 //!     ├── live.rs        captura con scroll en vivo (hooks, HUD, stitching)
 //!     ├── overlay.rs     overlay de región, pintado, WndProc y bucle modal
 //!     ├── picker.rs      selector de ventana
@@ -193,7 +194,7 @@ use std::iter::once;
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 mod geometry;
@@ -251,6 +252,59 @@ pub struct Region {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// HDR original of the same pixels. Only on Windows, when
+    /// [`keep_hdr_original`] is on and something does not fit in SDR.
+    pub hdr: Option<HdrImage>,
+}
+
+/// Top-down linear scRGB pixels as half floats, `1.0` = 80 nits, opaque.
+///
+/// `pixels.len() == width * height` of the [`Region`] that owns it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct HdrImage {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<[u16; 4]>,
+}
+
+impl std::fmt::Debug for HdrImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HdrImage({}x{})", self.width, self.height)
+    }
+}
+
+/// Whether captures keep their HDR original. It costs 8 bytes per pixel of the
+/// HDR monitors while the capture lasts, so it is off unless the user asks.
+static KEEP_HDR_ORIGINAL: AtomicBool = AtomicBool::new(false);
+
+/// Applies the user's setting to the next captures.
+pub fn keep_hdr_original(keep: bool) {
+    KEEP_HDR_ORIGINAL.store(keep, Ordering::Relaxed);
+}
+
+/// Path of the HDR original that goes with a capture's PNG.
+pub fn hdr_original_path(png: &Path) -> PathBuf {
+    png.with_extension("jxr")
+}
+
+/// Writes the HDR original next to `png` as lossless JPEG XR.
+///
+/// The final name only appears once the file is complete, so a save that runs
+/// meanwhile never copies half an image.
+pub fn write_hdr_original(image: &HdrImage, png: &Path) -> Result<PathBuf, String> {
+    let path = hdr_original_path(png);
+    let partial = png.with_extension("jxr.part");
+    #[cfg(windows)]
+    let encoded = windows::jxr::encode(image, &partial);
+    #[cfg(not(windows))]
+    let encoded: Result<(), String> = Err(format!("{image:?}: JPEG XR solo existe en Windows"));
+    encoded
+        .and_then(|()| std::fs::rename(&partial, &path).map_err(|error| error.to_string()))
+        .map_err(|error| {
+            let _ = std::fs::remove_file(&partial);
+            format!("{}: {error}", path.display())
+        })?;
+    Ok(path)
 }
 
 /// Capture source. No existing contracts or variants are changed by this file.
@@ -488,14 +542,15 @@ fn monitor_rects() -> Vec<RectI> {
 ///
 /// `origin` is the virtual-screen origin (may be negative). `monitors` are
 /// physical screen rects; pixels inside the virtual rect covered by no monitor
-/// are forced opaque black. Returns `Err` on any hard capture failure.
+/// are forced opaque black. Returns `Err` on any hard capture failure. The HDR
+/// frames come back empty unless the user keeps HDR originals.
 #[cfg(windows)]
 fn capture_virtual_desktop(
     origin: PointI,
     width: u32,
     height: u32,
     monitors: &[RectI],
-) -> Result<Dib, String> {
+) -> Result<(Dib, windows::hdr::HdrFrames), String> {
     let width_i32 = i32::try_from(width).map_err(|_| "capture: width > i32::MAX".to_string())?;
     let height_i32 = i32::try_from(height).map_err(|_| "capture: height > i32::MAX".to_string())?;
     let needed = (width as usize)
@@ -513,7 +568,7 @@ fn capture_virtual_desktop(
     );
     // Empty without HDR monitors. Read first: when they cover the whole area
     // the GDI copy below would be overwritten, so it is skipped.
-    let hdr = windows::hdr::HdrFrames::acquire(area);
+    let mut hdr = windows::hdr::HdrFrames::acquire(area);
 
     if !hdr.cover(area) {
         // SAFETY: `original.dc` has a `width×height` BGRX DIB; `screen.dc` is a
@@ -552,7 +607,10 @@ fn capture_virtual_desktop(
         mask_monitor_holes(pixels, width, height, origin, monitors);
     }
 
-    Ok(original)
+    if !KEEP_HDR_ORIGINAL.load(Ordering::Relaxed) {
+        hdr = windows::hdr::HdrFrames::default();
+    }
+    Ok((original, hdr))
 }
 
 // ---------------------------------------------------------------------------
@@ -574,6 +632,7 @@ fn region_from_outcome(outcome: Outcome, dib: &Dib) -> Result<Option<Region>, St
                 width: rect.width_u32(),
                 height: rect.height_u32(),
                 rgba,
+                hdr: None,
             }))
         }
         Outcome::Cancelled | Outcome::Pending => Ok(None),

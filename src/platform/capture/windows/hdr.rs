@@ -39,7 +39,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::core::Interface;
 
-use super::super::{PointI, RectI};
+use super::super::{HdrImage, PointI, RectI};
 
 /// Espera máxima por fotograma. Una duplicación nueva entrega el escritorio
 /// actual enseguida; agotarla significa que ese monitor se queda con GDI.
@@ -48,6 +48,8 @@ const FRAME_TIMEOUT_MS: u32 = 250;
 const FRAME_ATTEMPTS: usize = 3;
 /// Bytes de un píxel `R16G16B16A16_FLOAT`.
 const PIXEL: isize = 8;
+/// `1.0` en medio flotante: alfa opaco.
+const HALF_ONE: u16 = 0x3c00;
 /// Margen sobre el blanco SDR antes de contar un píxel como luz HDR.
 const OVER_WHITE: f32 = 1.02;
 /// Entre estas proporciones de luces HDR se pasa de recortar a comprimir.
@@ -69,6 +71,26 @@ fn half_to_f32(bits: u16) -> f32 {
         31 if mantissa != 0.0 => 0.0, // NaN: negro, nunca basura
         31 => sign * f32::INFINITY,
         _ => sign * (1.0 + mantissa / 1024.0) * 2f32.powi(exponent - 15),
+    }
+}
+
+/// Medio flotante más próximo, sin signo: solo codifica luz.
+fn f32_to_half(value: f32) -> u16 {
+    if value < 2f32.powi(-14) {
+        // Subnormales: pasos de 2^-24.
+        return (value.max(0.0) * 2f32.powi(24)).round() as u16;
+    }
+    // El redondeo de la mantisa puede subir el exponente, que es lo correcto.
+    let bits = value.min(65504.0).to_bits() + (1 << 12);
+    ((bits >> 13) - ((127 - 15) << 10)) as u16
+}
+
+fn decode_srgb(byte: u8) -> f32 {
+    let value = f32::from(byte) / 255.0;
+    if value <= 0.040_45 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
     }
 }
 
@@ -394,6 +416,24 @@ impl Frame {
         (over as f32 / total.max(1) as f32, peak)
     }
 
+    /// ¿Hay en `part` (coordenadas de pantalla) brillos o colores fuera de SDR?
+    fn exceeds_sdr(&self, part: RectI) -> bool {
+        let pixels = self.pixels();
+        let (over, under) = (self.white * OVER_WHITE, self.white * (1.0 - OVER_WHITE));
+        let outside: Vec<bool> = (0..=u16::MAX)
+            .map(|bits| !(under..=over).contains(&half_to_f32(bits)))
+            .collect();
+        (part.top..part.bottom).any(|y| {
+            (part.left..part.right).any(|x| {
+                // SAFETY: `part` es la intersección con la zona del fotograma.
+                let [r, g, b, _] = unsafe {
+                    pixels.get((x - self.rect.left) as usize, (y - self.rect.top) as usize)
+                };
+                outside[usize::from(r)] || outside[usize::from(g)] || outside[usize::from(b)]
+            })
+        })
+    }
+
     /// Escribe la zona en un búfer BGRX de `width` píxeles por fila cuya
     /// esquina superior izquierda es `origin`.
     fn write(&self, target: &mut [u8], width: usize, origin: PointI) {
@@ -428,6 +468,7 @@ impl Frame {
 }
 
 /// Fotogramas de los monitores HDR que tocan un rectángulo de pantalla.
+#[derive(Default)]
 pub(crate) struct HdrFrames(Vec<Frame>);
 
 impl HdrFrames {
@@ -456,6 +497,63 @@ impl HdrFrames {
                 PointI::new(area.left, area.top),
             );
         }
+    }
+
+    /// Original HDR del recorte `rect`, relativo a `origin`, cuyos píxeles SDR
+    /// son `rgba`. `None` si todo lo capturado cabe en SDR: el PNG ya lo tiene.
+    ///
+    /// Lo que cae fuera de un monitor HDR se rellena desde el PNG al nivel de
+    /// blanco del primero, para que ambas zonas casen al verlas juntas.
+    pub(crate) fn original(&self, rect: RectI, origin: PointI, rgba: &[u8]) -> Option<HdrImage> {
+        let area = RectI::new(
+            origin.x + rect.left,
+            origin.y + rect.top,
+            origin.x + rect.right,
+            origin.y + rect.bottom,
+        );
+        let parts: Vec<(&Frame, RectI)> = self
+            .0
+            .iter()
+            .filter_map(|frame| Some((frame, intersection(area, frame.rect)?)))
+            .collect();
+        if !parts.iter().any(|(frame, part)| frame.exceeds_sdr(*part)) {
+            return None;
+        }
+        let white = parts.first()?.0.white;
+        let levels: Vec<u16> = (0..=255)
+            .map(|byte| f32_to_half(decode_srgb(byte) * white))
+            .collect();
+        let mut pixels: Vec<[u16; 4]> = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[r, g, b, _]| {
+                let [r, g, b] = [r, g, b].map(|channel| levels[usize::from(channel)]);
+                [r, g, b, HALF_ONE]
+            })
+            .collect();
+        let width = area.width() as usize;
+        for (frame, part) in parts {
+            let source = frame.pixels();
+            for y in part.top..part.bottom {
+                let row = (y - area.top) as usize * width;
+                for x in part.left..part.right {
+                    // SAFETY: `part` es la intersección con la zona del fotograma.
+                    let [r, g, b, _] = unsafe {
+                        source.get(
+                            (x - frame.rect.left) as usize,
+                            (y - frame.rect.top) as usize,
+                        )
+                    };
+                    pixels[row + (x - area.left) as usize] = [r, g, b, HALF_ONE];
+                }
+            }
+        }
+        Some(HdrImage {
+            width: area.width() as u32,
+            height: area.height() as u32,
+            pixels,
+        })
     }
 }
 

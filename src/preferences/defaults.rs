@@ -31,7 +31,7 @@ pub const DEFAULT_HOTKEY_SAVE_BATCH: &str = "Ctrl+Mayús+S";
 /// (`start_on_login`, `autosave_template`, `autosave_folder`): se reconocen
 /// para no señalarlas como ajenas al recuperar un archivo corrupto y se
 /// eliminan al guardar (ver [`RETIRED_ROOT_KEYS`] y `merge_known`).
-pub(super) const KNOWN_ROOT_KEYS: [&str; 17] = [
+pub(super) const KNOWN_ROOT_KEYS: [&str; 18] = [
     "version",
     "language",
     "theme",
@@ -42,6 +42,7 @@ pub(super) const KNOWN_ROOT_KEYS: [&str; 17] = [
     "history_retention",
     "auto_hide_panel",
     "capture_sound",
+    "keep_hdr_original",
     "printscreen_previous",
     "printscreen_was_present",
     "printscreen_backup_active",

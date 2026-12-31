@@ -79,6 +79,16 @@ falla. Suena una vez por captura completada (con un debounce de 400 ms para las
 ráfagas), también durante una sesión. Se guarda como `capture_sound` y se puede
 apagar aquí.
 
+### Guardar original HDR (Windows)
+El PNG se guarda, copia y pega siempre en SDR, con los colores que se ven en la
+pantalla. Con este interruptor, **apagado por defecto**, una captura de un
+monitor HDR con brillos o colores que no caben en SDR añade además un JPEG XR
+sin pérdida (`.jxr`) con el mismo nombre. Si todo cabe en SDR no se crea. Al
+guardar la captura se copian los dos archivos; el portapapeles y el arrastre
+llevan solo el PNG. Mientras dura la captura retiene 8 bytes por píxel de los
+monitores HDR (unos 66 MB en 4K). La captura con scroll y las imágenes
+combinadas solo existen en SDR. Se guarda como `keep_hdr_original`.
+
 ### Estado de los atajos
 Es información que aporta la app tras llamar a `RegisterHotKey`: el panel no
 registra atajos por su cuenta. Si el registro falla (por ejemplo, porque otra

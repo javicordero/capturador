@@ -487,6 +487,7 @@ mod tests {
             },
             auto_hide_panel: true,
             capture_sound: false,
+            keep_hdr_original: true,
             printscreen_previous: Some(1),
             printscreen_was_present: true,
             printscreen_backup_active: true,

@@ -498,6 +498,11 @@ pub const LABELS: &[Label] = &[
         en: "Could not copy; the batch is still available: {error}",
     },
     Label {
+        key: "message.hdr_original_failed",
+        es: "La captura está guardada, pero no su original HDR: {error}",
+        en: "The capture is saved, but not its HDR original: {error}",
+    },
+    Label {
         key: "message.history_adopted",
         es: "{adopted} copias recuperadas al lote.",
         en: "{adopted} copies restored to the batch.",

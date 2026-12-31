@@ -1415,8 +1415,8 @@ fn select_region_impl() -> Result<Option<Region>, String> {
         d.set_geometry(monitors.len(), origin, width, height);
         d.mark("t_metrics");
     }
-    let original_dib = match capture_virtual_desktop(origin, width, height, &monitors) {
-        Ok(dib) => dib,
+    let (original_dib, hdr) = match capture_virtual_desktop(origin, width, height, &monitors) {
+        Ok(snapshot) => snapshot,
         Err(error) => {
             if let Some(d) = diag.as_mut() {
                 d.set_reason("snapshot-error");
@@ -1428,7 +1428,7 @@ fn select_region_impl() -> Result<Option<Region>, String> {
         d.mark("t_snapshot");
     }
 
-    run_overlay(origin, width, height, original_dib, diag)
+    run_overlay(origin, width, height, original_dib, hdr, diag)
 }
 
 /// Tears down an overlay that never reached the modal loop.
@@ -1474,6 +1474,7 @@ fn run_overlay(
     width: u32,
     height: u32,
     original_dib: Dib,
+    hdr: super::hdr::HdrFrames,
     mut diag: Option<Diag>,
 ) -> Result<Option<Region>, String> {
     let width_i32 = i32::try_from(width).map_err(|_| "overlay: width > i32::MAX".to_string())?;
@@ -1777,7 +1778,10 @@ fn run_overlay(
     // frames). `region_from_outcome` only reads the original DIB.
     drop(dimmed_dib);
 
-    let result = region_from_outcome(outcome, &original_dib);
+    let mut result = region_from_outcome(outcome, &original_dib);
+    if let (Outcome::Selected(rect), Ok(Some(region))) = (outcome, &mut result) {
+        region.hdr = hdr.original(rect, origin, &region.rgba);
+    }
     if let Some(d) = diag.as_mut() {
         d.mark("t_crop");
     }

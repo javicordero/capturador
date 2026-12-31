@@ -13,7 +13,7 @@ pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
 
     let (language_items, language_current) = language_choice(prefs.language);
     let (theme_items, theme_current) = theme_choice(prefs.theme, state.lang);
-    let app = vec![
+    let mut app = vec![
         base_row(
             state,
             "idioma",
@@ -90,6 +90,22 @@ pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
         "Se conservan las capturas y el historial.",
         "Your captures and history are kept.",
     ));
+    // Solo el backend de Windows lee monitores HDR.
+    if cfg!(windows) {
+        app.push(
+            catalog_row(
+                state,
+                "original-hdr",
+                "settings.general.keep_hdr_original",
+                IconRef::Camera,
+            )
+            .toggle(
+                prefs.keep_hdr_original,
+                SettingsAction::SetKeepHdrOriginal(true),
+                SettingsAction::SetKeepHdrOriginal(false),
+            ),
+        );
+    }
     vec![
         card("app", state, "Aplicación", "Application", app),
         defaults,

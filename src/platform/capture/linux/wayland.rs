@@ -142,6 +142,7 @@ fn read_png(path: PathBuf) -> Result<Region, String> {
         width,
         height,
         rgba,
+        hdr: None,
     })
 }
 

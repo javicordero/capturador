@@ -463,6 +463,10 @@ mod tests {
             if HOST_ONLY.contains(&class) {
                 continue;
             }
+            // Solo Windows lee monitores HDR.
+            if !cfg!(windows) && matches!(class, ActionClass::SetKeepHdrOriginal) {
+                continue;
+            }
             // La tarjeta de Impr Pant no existe en hosts sin el servicio
             // Win32 (Linux), así que su acción tampoco puede tener fila.
             if !crate::platform::capabilities().printscreen_setup
@@ -493,6 +497,7 @@ mod tests {
                     "inicio-sesion",
                     "auto-ocultar",
                     "sonido",
+                    "original-hdr",
                     "restablecer",
                 ],
             ),
@@ -531,8 +536,9 @@ mod tests {
                 .iter()
                 .copied()
                 .filter(|id| {
-                    crate::platform::capabilities().printscreen_setup
-                        || !id.starts_with("printscreen-")
+                    (crate::platform::capabilities().printscreen_setup
+                        || !id.starts_with("printscreen-"))
+                        && (cfg!(windows) || *id != "original-hdr")
                 })
                 .collect();
             for lang in Lang::ALL {

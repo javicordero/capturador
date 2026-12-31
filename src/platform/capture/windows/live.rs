@@ -1014,6 +1014,7 @@ fn run_session(
         width: image.width,
         height: image.height,
         rgba: image.rgba,
+        hdr: None,
     }))
 }
 

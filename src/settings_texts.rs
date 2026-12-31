@@ -257,6 +257,15 @@ pub const TEXTS: &[SettingText] = &[
         detail_en: "Summarises which shortcuts the desktop accepted (Windows or the Wayland portal) and which did not become active or clash with another app. The panel only shows that state; registering and reverting is the app's job.",
     },
     SettingText {
+        key: "settings.general.keep_hdr_original",
+        label_es: "Guardar original HDR",
+        label_en: "Keep HDR original",
+        hint_es: "Añade un .jxr al PNG si la captura tiene brillo HDR.",
+        hint_en: "Adds a .jxr to the PNG if the capture has HDR light.",
+        detail_es: "El PNG se guarda, copia y pega siempre en SDR, con los colores de la pantalla. Con esta opción, una captura de un monitor HDR que tenga brillos o colores que no caben en SDR añade además un JPEG XR sin pérdida con el mismo nombre. Al guardar la captura se copian los dos. Usa más memoria y disco. La captura con scroll y las imágenes combinadas solo existen en SDR. Apagado por defecto.",
+        detail_en: "The PNG is always saved, copied and pasted in SDR, with the colors on screen. With this option, a capture of an HDR monitor with light or color that does not fit in SDR also adds a lossless JPEG XR with the same name. Saving the capture copies both. It uses more memory and disk. Scrolling captures and combined images are SDR only. Off by default.",
+    },
+    SettingText {
         key: "settings.general.language",
         label_es: "Idioma",
         label_en: "Language",
@@ -1020,6 +1029,7 @@ mod tests {
         "settings.general.autohide",
         "settings.general.capture_sound",
         "settings.general.hotkeys_state",
+        "settings.general.keep_hdr_original",
         "settings.general.language",
         "settings.general.reset",
         "settings.general.reset_confirm",

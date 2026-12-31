@@ -401,6 +401,7 @@ pub(super) fn apply_settings_action(prefs: &mut Preferences, action: &settings::
         Action::SetLanguage(language) => prefs.language = *language,
         Action::SetAutoHidePanel(on) => prefs.auto_hide_panel = *on,
         Action::SetCaptureSound(on) => prefs.capture_sound = *on,
+        Action::SetKeepHdrOriginal(on) => prefs.keep_hdr_original = *on,
         Action::SetHistoryRetention(retention) => prefs.history_retention = *retention,
         Action::SetHotkey { field, value } => match field {
             settings::HotkeyField::Capture => prefs.hotkeys.capture = value.clone(),

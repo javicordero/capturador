@@ -433,6 +433,22 @@ pub(crate) fn collision_name(name: &OsStr, attempt: u32) -> OsString {
     candidate
 }
 
+/// Copies the HDR original of a capture that was just saved. Never overwrites;
+/// a failed copy leaves no partial file.
+fn copy_hdr_original(source: &Path, target: &Path) -> io::Result<()> {
+    let mut input = fs::File::open(source)?;
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)?;
+    let result = io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
+    drop(output);
+    if result.is_err() {
+        let _ = fs::remove_file(target);
+    }
+    result
+}
+
 /// Copy `source` next to `target` without ever overwriting an existing entry.
 ///
 /// Only a `.png` extension is *added* (case-insensitively) when the chosen name
@@ -441,14 +457,20 @@ pub(crate) fn collision_name(name: &OsStr, attempt: u32) -> OsString {
 /// copy is written as `name (1).png`, `name (2).png`, ... The copy is flushed
 /// and `sync_all`-ed before the destination path is returned, so a returned
 /// path never names a file whose bytes are still only in the OS cache.
+///
+/// A capture with an HDR original (`.jxr` next to `source`) is saved as a pair
+/// under the same name.
 pub fn save_one(source: &Path, target: &Path) -> Result<PathBuf, String> {
     let target = add_png_extension(target)?;
     let name = target.file_name().ok_or("Nombre de archivo inválido")?;
     let mut input =
         BufReader::new(fs::File::open(source).map_err(|e| format!("{}: {e}", source.display()))?);
+    let hdr = Some(crate::platform::capture::hdr_original_path(source)).filter(|p| p.is_file());
     for n in 0..10_000 {
         let path = target.with_file_name(collision_name(name, n));
-        if is_occupied(&path) {
+        let hdr_path = crate::platform::capture::hdr_original_path(&path);
+        // The pair keeps one name, so both must be free.
+        if is_occupied(&path) || (hdr.is_some() && is_occupied(&hdr_path)) {
             continue;
         }
         let mut output = match OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -472,6 +494,15 @@ pub fn save_one(source: &Path, target: &Path) -> Result<PathBuf, String> {
                     .map(|e| format!(" (no se pudo borrar el archivo parcial: {e})"))
                     .unwrap_or_default()
             ));
+        }
+        if let Some(hdr) = &hdr {
+            copy_hdr_original(hdr, &hdr_path).map_err(|e| {
+                format!(
+                    "{}: {e} (el PNG sí se guardó en {})",
+                    hdr_path.display(),
+                    path.display()
+                )
+            })?;
         }
         return Ok(path);
     }
@@ -591,6 +622,32 @@ mod tests {
         ));
         fs::create_dir_all(&root).unwrap();
         root
+    }
+
+    #[test]
+    fn saving_keeps_the_hdr_original_paired_with_its_png() {
+        let root = scratch("hdr-pair");
+        let source = root.join("Captura-0001.png");
+        fs::write(&source, b"png").unwrap();
+        let destination = root.join("destino");
+        fs::create_dir(&destination).unwrap();
+
+        // Sin original solo se copia el PNG.
+        let saved = save_one(&source, &destination.join("a")).unwrap();
+        assert!(!saved.with_extension("jxr").exists());
+
+        // Con original se copian los dos con el mismo nombre.
+        fs::write(source.with_extension("jxr"), b"hdr").unwrap();
+        let saved = save_one(&source, &destination.join("b.png")).unwrap();
+        assert_eq!(fs::read(saved.with_extension("jxr")).unwrap(), b"hdr");
+
+        // Un `.jxr` ajeno con ese nombre no se pisa: la pareja toma otro.
+        fs::write(destination.join("c.jxr"), b"ajeno").unwrap();
+        let saved = save_one(&source, &destination.join("c.png")).unwrap();
+        assert_eq!(saved, destination.join("c (1).png"));
+        assert_eq!(fs::read(destination.join("c (1).jxr")).unwrap(), b"hdr");
+        assert_eq!(fs::read(destination.join("c.jxr")).unwrap(), b"ajeno");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

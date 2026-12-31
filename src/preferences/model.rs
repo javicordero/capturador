@@ -324,6 +324,10 @@ pub struct Preferences {
     /// suena igual; `false` lo silencia. Solo se persiste: reproducirlo es de
     /// `sound.rs`/`ui.rs`.
     pub capture_sound: bool,
+    /// Guarda junto al PNG el original HDR (`.jxr`) de lo que no cabe en SDR.
+    ///
+    /// Defecto `false`. Solo tiene efecto en Windows con un monitor HDR.
+    pub keep_hdr_original: bool,
     /// DWORD previo de HKCU\Control Panel\Keyboard\PrintScreenKeyForSnippingEnabled.
     ///
     /// Defecto `None`. Solo se persiste: este motor no lee ni escribe el
@@ -357,6 +361,7 @@ impl Default for Preferences {
             history_retention: HistoryRetention::default(),
             auto_hide_panel: false,
             capture_sound: true,
+            keep_hdr_original: false,
             printscreen_previous: None,
             printscreen_was_present: false,
             printscreen_backup_active: false,
@@ -608,6 +613,7 @@ mod tests {
             },
             auto_hide_panel: true,
             capture_sound: false,
+            keep_hdr_original: true,
             printscreen_previous: Some(1),
             printscreen_was_present: true,
             printscreen_backup_active: true,

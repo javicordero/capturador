@@ -22,6 +22,8 @@ pub enum ActionClass {
     SetAutoHidePanel,
     /// Sonido al capturar.
     SetCaptureSound,
+    /// Guardar el original HDR.
+    SetKeepHdrOriginal,
     /// Atajo.
     SetHotkey,
     /// Restablecer valores.
@@ -55,12 +57,13 @@ pub enum ActionClass {
 
 impl ActionClass {
     /// Todas las clases, una por variante existente de [`SettingsAction`].
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::SetTheme,
         Self::SetLanguage,
         Self::SetStartup,
         Self::SetAutoHidePanel,
         Self::SetCaptureSound,
+        Self::SetKeepHdrOriginal,
         Self::SetHotkey,
         Self::ResetDefaults,
         Self::RefreshHistory,
@@ -86,6 +89,7 @@ impl ActionClass {
             Self::SetStartup => "SetStartup",
             Self::SetAutoHidePanel => "SetAutoHidePanel",
             Self::SetCaptureSound => "SetCaptureSound",
+            Self::SetKeepHdrOriginal => "SetKeepHdrOriginal",
             Self::SetHotkey => "SetHotkey",
             Self::ResetDefaults => "ResetDefaults",
             Self::RefreshHistory => "RefreshHistory",
@@ -113,6 +117,7 @@ pub fn action_class(action: &SettingsAction) -> ActionClass {
         SettingsAction::SetStartup(_) => ActionClass::SetStartup,
         SettingsAction::SetAutoHidePanel(_) => ActionClass::SetAutoHidePanel,
         SettingsAction::SetCaptureSound(_) => ActionClass::SetCaptureSound,
+        SettingsAction::SetKeepHdrOriginal(_) => ActionClass::SetKeepHdrOriginal,
         SettingsAction::SetHotkey { .. } => ActionClass::SetHotkey,
         SettingsAction::ResetDefaults => ActionClass::ResetDefaults,
         SettingsAction::RefreshHistory => ActionClass::RefreshHistory,

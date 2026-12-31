@@ -268,6 +268,7 @@ impl State {
             }
         }
         .into();
+        crate::platform::capture::keep_hdr_original(self.preferences.keep_hdr_original);
         let store = self.store.clone();
         let restore_after_capture = visibility.clone();
         let restore_on_panic = visibility.clone();
@@ -275,6 +276,7 @@ impl State {
             .name("capturador-capture".into())
             .spawn(move || {
                 let _worker = CaptureWorker(liveness);
+                let mut hdr_original = None;
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     // `hide_windows` ya ocultó todas las ventanas propias y
                     // confirmó una sola composición antes de llegar aquí: la
@@ -303,16 +305,19 @@ impl State {
                     });
                     result.and_then(|selected| {
                         selected
-                            .map(|region| {
+                            .map(|mut region| {
+                                let hdr = region.hdr.take();
                                 let mut store = store.lock().map_err(|e| e.to_string())?;
                                 if store.is_none() {
                                     *store = Some(Store::new()?);
                                 }
-                                store.as_mut().unwrap().record(
+                                let item = store.as_mut().unwrap().record(
                                     region.width,
                                     region.height,
                                     region.rgba,
-                                )
+                                )?;
+                                hdr_original = hdr.map(|image| (image, item.path.clone()));
+                                Ok(item)
                             })
                             .transpose()
                     })
@@ -389,6 +394,19 @@ impl State {
                                 .into();
                         s.sync_hud_visibility();
                     }),
+                }
+                // El aviso y el portapapeles no esperan al original HDR: el PNG
+                // ya está completo y el `.jxr` aparece al terminar.
+                if let Some((image, png)) = hdr_original
+                    && let Err(error) = crate::platform::capture::write_hdr_original(&image, &png)
+                {
+                    handle.update(move |s, _| {
+                        s.message = crate::i18n::trf(
+                            s.preferences.language,
+                            "message.hdr_original_failed",
+                            &[("error", &error)],
+                        );
+                    });
                 }
             });
         if let Err(e) = worker {

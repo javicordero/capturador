@@ -130,6 +130,7 @@ fn assert_capture_contract() {
         width: 0,
         height: 0,
         rgba: Vec::new(),
+        hdr: None,
     };
     for mode in [
         super::capture::CaptureMode::Region,
