@@ -21,6 +21,18 @@ evidencia de cada flujo. Conserva los resultados por versión.
 | HP Pavilion 15 | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 | Segundo equipo físico | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 
+### Candidata 1.1.0 · 31 de diciembre de 2026
+
+Cambia la captura de monitores HDR en Windows y añade el original HDR opcional.
+En Linux solo cambia el tipo compartido `Region`, que allí nunca lleva HDR.
+
+| Equipo y sesión | Resultado |
+|---|---|
+| Windows 11 Pro, compilación 26300, monitor 4K con HDR a 240 nits | Pasa: los 256 grises con error 0 en una ventana HDR y en otra GDI; región con arrastre real; PNG y `.jxr` escritos y guardados en pareja. Pendiente: instalador, vídeo o juego HDR reales y monitor girado. |
+| Linux, equipos físicos | Pendiente. Solo la suite de CI. |
+
+Publicación autorizada por el autor con esta evidencia.
+
 ### Candidata 1.0.7 · 27 de diciembre de 2026
 
 [Compilación de `98f19c2`](https://github.com/javicordero/capturador/actions/runs/52085493819).
