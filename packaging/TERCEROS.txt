@@ -26,7 +26,7 @@ miniz_oxide 0.8.9 / 0.9.1 (usado por png/fdeflate)
   Textos: licenses\miniz_oxide-LICENSE-MIT.md, licenses\miniz_oxide-LICENSE-ZLIB.md,
   licenses\miniz_oxide-LICENSE-APACHE.md
 
-windows-sys 0.61.2
+windows-sys 0.61.2 y windows 0.62.2
   Licencia: MIT OR Apache-2.0.
   Textos: licenses\windows-sys-license-mit.txt,
   licenses\windows-sys-license-apache-2.0.txt

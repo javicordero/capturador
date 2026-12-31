@@ -364,7 +364,7 @@ están en `licenses\` y se instalan con la app. `TERCEROS.txt` resume:
 - Rune 0.0.1 (revisión `a32440d…`): MIT, Copyright (c) 2026 Anomaly.
 - image 0.25.10, png 0.18.1, fdeflate 0.3.7, miniz_oxide 0.8.9/0.9.1:
   MIT/Apache-2.0 (miniz_oxide también Zlib).
-- windows-sys 0.61.2: MIT/Apache-2.0.
+- windows-sys 0.61.2 y windows 0.62.2 (mismos textos): MIT/Apache-2.0.
 - Inno Setup 6 es la herramienta de build, no una dependencia de ejecución.
 
 Pendiente antes de una distribución pública:
