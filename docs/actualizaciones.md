@@ -47,7 +47,9 @@ tras 3 s y cada seis horas mientras no haya actualización lista. Si una
 comprobación falla, reintenta con backoff corto (5 min, 15 min y 60 min) y
 reinicia la espera a 6 h en cuanto una comprobación tiene éxito. GitHub recibe
 una petición de descarga; no se envían capturas, preferencias ni historial.
-Desactivar la descarga automática en General evita las comprobaciones periódicas;
+En **Ajustes → General → Actualizaciones** se ve el estado junto a **Buscar
+actualizaciones**, y **Descarga automática** e **Instalar al salir** son
+interruptores. Desactivar la descarga automática evita las comprobaciones periódicas;
 volver a activarla lanza una comprobación inmediata si todavía no hay ninguna
 actualización lista (`ready().is_none()`). El modo manual comprueba y prepara el
 binario en segundo plano. Los fallos no bloquean la captura. El reinicio valida

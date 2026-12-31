@@ -102,7 +102,8 @@ Devuelve tema del sistema, español, atajos de fábrica y el sonido al capturar
 activado. No borra capturas, archivos, historial ni ajustes de Windows, y
 conserva el respaldo de Impr Pant (no lo restaura ni lo toma por su cuenta).
 Exige una segunda pulsación (o Enter) para confirmar; Esc o cambiar de
-apartado lo cancela. La confirmación se arma solo en
+apartado lo cancela. El botón solo toma el color de peligro mientras espera
+esa segunda pulsación. La confirmación se arma solo en
 memoria: no se guarda nada hasta la segunda pulsación.
 
 ## Atajos de teclado

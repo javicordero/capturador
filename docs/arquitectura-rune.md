@@ -116,3 +116,28 @@ proceso antes y durante la ráfaga, libera el bloqueo y comprueba los 32
 resultados. Una ejecución local: 5 → 37 con el código de 9f5c23b y la misma
 sonda añadida, 5 → 7 con 616fc5d. Es una prueba de concurrencia forzada:
 no mide latencia, CPU en reposo ni el número habitual de ventanas abiertas.
+
+## Botones de texto
+
+Los colores salen de `Palette::look()` y los tonos de `vendor/rune-settings`
+(`Look::toned`, `small` y `button`). Quien ya gestiona el foco y la pulsación,
+como las filas de Ajustes, pinta con `Look::tone`.
+
+| Tono | Uso en Capturador |
+|---|---|
+| `Primary` | La acción de la superficie: Capturar, Terminar, Cerrar en Ajustes |
+| `Soft` | Cualquier otra acción, o la salida cuando es el único botón |
+| `Quiet` | Cancelar y «Por qué», delante de la acción |
+| `Destroy` | La pulsación que confirma algo irreversible |
+
+- Un `Primary` como mucho por superficie, al final de su fila.
+- `Destroy` responde a una pregunta, nunca la abre: «Restablecer» y «Descartar
+  respaldo» son `Soft` hasta que piden confirmar.
+- El relleno de `Destroy` es ámbar (`Palette::danger_solid`) porque el acento
+  ya es rojo.
+- Lo que está activado o no es un interruptor.
+- Los botones de icono del panel, la galería, los avisos y las capturas fijadas
+  no usan tonos.
+
+`every_button_tone_keeps_its_label_legible` (`src/panel_theme.rs`) comprueba
+4,5:1 en reposo, bajo el puntero y pulsado, en ambos temas.
