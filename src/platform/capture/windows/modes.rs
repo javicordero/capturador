@@ -35,8 +35,8 @@
 //! thread ends up in any other awareness, instead of silently capturing
 //! DPI-virtualised (smaller/blurrier) geometry; the request cannot retrofit an
 //! already-DPI-aware process, so that case fails closed. No logical-DIP or
-//! percentage scaling, resampling, HDR conversion, colour-management, cursor
-//! sprite, or resolution reduction is performed. `i32` signed source origins
+//! percentage scaling, resampling, colour-management, cursor sprite, or
+//! resolution reduction is performed. `i32` signed source origins
 //! (including negative monitor coordinates) and positive `u32` output extents
 //! are preserved. Window/monitor sizes are not inferred from DPI; they come
 //! from Win32 physical-pixel rectangles.
@@ -49,9 +49,8 @@
 //! immediately before capture. The parent snapshot limit (currently 128 MiB
 //! per DIB) is checked for the selected output rectangle; huge dimensions fail
 //! closed rather than truncate. Actual BitBlt/DWM availability, allocation,
-//! driver, secure-desktop, and hardware limits still apply. SDR screen content
-//! already composed by DWM is what BitBlt can read. Output processing is not
-//! HDR-preserving. Cancellation creates no partial output. Errors are returned
+//! driver, secure-desktop, and hardware limits still apply. Output is SDR: HDR
+//! monitors are read and converted by [`hdr`](super::hdr). Cancellation creates no partial output. Errors are returned
 //! as `Err(String)`, not converted to cancellation.
 //!
 //! `Ok(None)` means user cancellation (`Escape`, or region-selection

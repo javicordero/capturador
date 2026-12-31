@@ -61,7 +61,10 @@
 //! be unavailable; already-composited DWM screen content is all BitBlt provides.
 //! No monitor list -> holes can't be identified. Holes are selectable black.
 //! Snapshot once; no live update. Pixel-exact `BI_RGB` SDR; no antialias,
-//! colour management, HDR, scaling; X forced opaque on output; no cursor sprite.
+//! colour management, scaling; X forced opaque on output; no cursor sprite.
+//! Output is always SDR: HDR monitors are read in floating point and mapped to
+//! sRGB at their SDR white level (`windows/hdr.rs`), others stay `BitBlt`.
+//! Scrolling captures still read the window through GDI, HDR or not.
 //! Output has no source-position metadata; original snapshot pixels returned.
 //! `i32::MAX` GDI; checked `usize` + `u32`; `Err`, not truncation; huge screens
 //! can fail allocation. No `i16`, `GET_X/LPARAM`; `GetCursorPos` `i32`.
@@ -176,6 +179,7 @@
 //!     ├── mod.rs         reexport interno del backend Win32
 //!     ├── auto_scroll.rs extensión de Región: desplaza y cose la ventana real
 //!     ├── gdi.rs         propietarios RAII (ScreenDC, Dib, PaintBuffer, GdiObject)
+//!     ├── hdr.rs         monitores HDR: lectura en coma flotante y paso a SDR
 //!     ├── live.rs        captura con scroll en vivo (hooks, HUD, stitching)
 //!     ├── overlay.rs     overlay de región, pintado, WndProc y bucle modal
 //!     ├── picker.rs      selector de ventana
@@ -501,40 +505,50 @@ fn capture_virtual_desktop(
 
     let screen = ScreenDC::new()?;
     let original = Dib::new_blank(screen.dc(), width, height)?;
+    let area = RectI::new(
+        origin.x,
+        origin.y,
+        origin.x.saturating_add(width_i32),
+        origin.y.saturating_add(height_i32),
+    );
+    // Empty without HDR monitors. Read first: when they cover the whole area
+    // the GDI copy below would be overwritten, so it is skipped.
+    let hdr = windows::hdr::HdrFrames::acquire(area);
 
-    // SAFETY: `original.dc` has a `width×height` BGRX DIB; `screen.dc` is a
-    // display DC; source coordinates may be negative; `BitBlt` return checked;
-    // `GdiFlush`; no other thread shares this DC.
-    let ok = unsafe {
-        BitBlt(
-            original.dc(),
-            0,
-            0,
-            width_i32,
-            height_i32,
-            screen.dc(),
-            origin.x,
-            origin.y,
-            SRCCOPY,
-        )
-    };
-    unsafe { GdiFlush() };
-    if ok == 0 {
-        return Err(os_error("BitBlt snapshot failed"));
+    if !hdr.cover(area) {
+        // SAFETY: `original.dc` has a `width×height` BGRX DIB; `screen.dc` is a
+        // display DC; source coordinates may be negative; `BitBlt` return
+        // checked; `GdiFlush`; no other thread shares this DC.
+        let ok = unsafe {
+            BitBlt(
+                original.dc(),
+                0,
+                0,
+                width_i32,
+                height_i32,
+                screen.dc(),
+                origin.x,
+                origin.y,
+                SRCCOPY,
+            )
+        };
+        unsafe { GdiFlush() };
+        if ok == 0 {
+            return Err(os_error("BitBlt snapshot failed"));
+        }
     }
     if original.bits().is_null() {
         return Err("capture: DIB bits null".to_string());
     }
 
+    // SAFETY: `original` exclusively owns `width*height*4` readable + writable
+    // bytes (`needed`, already checked); `GdiFlush` called or GDI never drew;
+    // the DIB is not selected into any other DC and GDI does not retain it.
+    let pixels = unsafe { std::slice::from_raw_parts_mut(original.bits().cast::<u8>(), needed) };
+    hdr.write(pixels, area);
     // Black only real monitor holes, in place. If coverage proves complete we
     // skip the per-pixel scan; if monitors are unknown we leave BitBlt output.
     if virtual_screen_has_holes(origin, width, height, monitors) {
-        // `needed` is the already-checked `w*h*4` for this DIB.
-        // SAFETY: `original` exclusively owns `width*height*4` readable +
-        // writable bytes; `GdiFlush` called; no full-frame copy is made. The
-        // snapshot is not selected into any other DC; GDI does not retain it.
-        let pixels =
-            unsafe { std::slice::from_raw_parts_mut(original.bits().cast::<u8>(), needed) };
         mask_monitor_holes(pixels, width, height, origin, monitors);
     }
 

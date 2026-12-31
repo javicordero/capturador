@@ -5,6 +5,7 @@
 
 pub(crate) mod auto_scroll;
 pub(crate) mod gdi;
+pub(crate) mod hdr;
 pub(crate) mod live;
 pub(crate) mod modes;
 pub(crate) mod overlay;
