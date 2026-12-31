@@ -48,7 +48,7 @@
 - **Drag a capture anywhere**: drag one capture or the whole batch into a folder, an editor or another app as PNG.
 - **Save, copy and open**: save, copy, copy the path, open in the viewer or show the file in its folder, for one capture or the whole batch.
 - **Start at login in the background**: when started at sign-in, Capturador stays in the system tray and opens the panel only when you ask for it.
-- **HDR monitors on Windows**: captures keep the colors you see on screen and are saved as regular PNG files. You can also keep a lossless HDR original (`.jxr`) next to each PNG. Scrolling captures of windows that render in HDR can still look too bright.
+- **HDR support on Windows**: every capture mode, scrolling included, keeps the colors you see on an HDR monitor and saves a regular PNG that looks right anywhere. For region, window, monitor and desktop captures you can also keep a lossless HDR original (`.jxr`) when something is brighter or more colorful than SDR allows: turn it on in **Settings → General**.
 - **Local history**: go back to earlier captures and choose how long and how much space to keep. Everything stays on your computer.
 
 ## My PC, My Software

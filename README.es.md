@@ -48,7 +48,7 @@
 - **Arrastra la captura donde quieras**: lleva una captura o todo el lote a una carpeta, un editor u otra app como PNG.
 - **Guardar, copiar y abrir**: guarda, copia, copia la ruta, abre en el visor o muestra el archivo en su carpeta, con una captura o todo el lote.
 - **Inicio en segundo plano**: al iniciar sesión, Capturador queda en la bandeja del sistema y abre el panel solo cuando lo pides.
-- **Monitores HDR en Windows**: las capturas conservan los colores que ves en pantalla y se guardan como PNG normales. También puedes guardar junto a cada PNG el original HDR sin pérdida (`.jxr`). La captura con scroll de ventanas en HDR aún puede verse demasiado clara.
+- **Compatible con HDR en Windows**: todos los modos de captura, también el scroll, conservan los colores que ves en un monitor HDR y guardan un PNG normal que se ve bien en cualquier sitio. En las capturas de región, ventana, monitor y escritorio puedes guardar además el original HDR sin pérdida (`.jxr`) cuando algo brilla o tiene más color de lo que cabe en SDR: actívalo en **Ajustes → General**.
 - **Historial local**: recupera capturas anteriores y elige cuánto tiempo y espacio guardar. Todo se queda en tu equipo.
 
 ## My PC, My Software
