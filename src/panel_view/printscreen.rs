@@ -10,6 +10,7 @@ use crate::{
     ui::State,
 };
 use rune::{El, el, icon, row, text};
+use rune_settings::Tone;
 
 use super::{
     texts::{KEY_FIX, KEY_FIX_HELP, KEY_POLICY, KEY_WHY, tr_or},
@@ -118,45 +119,57 @@ pub(super) fn printscreen_band(
         notice.notice.clone()
     };
 
-    let mut fix = el()
-        .key("panel-printscreen-fix")
-        .role("button")
-        .label(fix_label)
+    // El acento del panel es de Capturar: aquí el arreglo va en `Soft` y el
+    // enlace a Ajustes, que no cambia nada, en `Quiet` y delante.
+    let button = |key: &'static str, title: &'static str, tone: Tone| {
+        let colors = palette.look().tone(tone);
+        el().key(key)
+            .role("button")
+            .label(title)
+            .h(metrics.px(24.0))
+            .px(metrics.px(8.0))
+            .center()
+            .radius(metrics.px(6.0))
+            .fill(colors.fill)
+            .press_on_return()
+            .child(
+                text(title)
+                    .font(label(11.0, colors.weight))
+                    // La banda ya está teñida: la tinta apagada de `Quiet` no
+                    // llegaría a 4,5:1 encima.
+                    .color(palette.text),
+            )
+    };
+    let soft = palette.look().tone(Tone::Soft);
+    let mut fix = button("panel-printscreen-fix", fix_label, Tone::Soft)
         .help(if notice.blocked {
             policy_hint
         } else {
             fix_help
-        })
-        .h(metrics.px(24.0))
-        .px(metrics.px(8.0))
-        .center()
-        .radius(metrics.px(10.0))
-        .fill(if notice.fix_enabled {
-            palette.accent
-        } else {
-            palette.surface_active
-        })
-        .hover_fill(if notice.fix_enabled {
-            palette.accent_hover
-        } else {
-            palette.surface_active
         })
         .disabled(!notice.fix_enabled)
         .focusable(notice.fix_enabled);
     if notice.fix_enabled {
         // Ruta de confirmación existente en `ui.rs`: diálogo, respaldo y
         // re-registro. Este módulo no escribe el registro.
-        fix = fix.on_press(|s: &mut State| s.use_capturador_for_printscreen());
+        fix = fix
+            .hover_fill(soft.hover)
+            .press_fill(soft.press)
+            .on_press(|s: &mut State| s.use_capturador_for_printscreen());
+    } else {
+        fix = fix.opacity(0.45);
     }
-    fix = fix.child(
-        text(fix_label)
-            .font(label(10.0, 600.0))
-            .color(if notice.fix_enabled {
-                palette.on_accent
-            } else {
-                palette.text_tertiary
-            }),
-    );
+    let quiet = palette.look().tone(Tone::Quiet);
+    let why = button("panel-printscreen-why", why_label, Tone::Quiet)
+        .help(tr_or(
+            lang,
+            KEY_WHY,
+            "Abre Ajustes para ver por qué Impr Pant abre Recortes.",
+        ))
+        .hover_fill(quiet.hover)
+        .press_fill(quiet.press)
+        .focusable(true)
+        .on_press(|s: &mut State| s.open_settings());
 
     row()
         .key("panel-printscreen-notice")
@@ -180,27 +193,6 @@ pub(super) fn printscreen_band(
                 .grow(1.0)
                 .truncate(),
         )
+        .child(why)
         .child(fix)
-        .child(
-            el().key("panel-printscreen-why")
-                .role("button")
-                .label(why_label)
-                .help(tr_or(
-                    lang,
-                    KEY_WHY,
-                    "Abre Ajustes para ver por qué Impr Pant abre Recortes.",
-                ))
-                .h(metrics.px(24.0))
-                .px(metrics.px(5.0))
-                .center()
-                .radius(metrics.px(6.0))
-                .hover_fill(palette.surface_hover)
-                .focusable(true)
-                .on_press(|s: &mut State| s.open_settings())
-                .child(
-                    text(why_label)
-                        .font(label(10.0, 500.0))
-                        .color(palette.text_secondary),
-                ),
-        )
 }

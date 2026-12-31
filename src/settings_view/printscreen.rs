@@ -9,6 +9,7 @@ use crate::settings::{
     SettingsAction,
 };
 use crate::settings_texts;
+use rune_settings::Tone;
 use std::borrow::Cow;
 
 pub(super) fn printscreen_status_text(state: &SettingsViewState, status: &RuntimeStatus) -> String {
@@ -263,7 +264,7 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card 
                 label,
                 SettingsAction::UseCapturadorForPrintScreen,
                 true,
-                false,
+                Tone::Soft,
             ),
         );
     }
@@ -290,7 +291,7 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card 
                 IconRef::Spinner,
                 "Restaurar ajuste",
             )
-            .button(label, SettingsAction::RevertPrintScreen, true, false),
+            .button(label, SettingsAction::RevertPrintScreen, true, Tone::Soft),
         );
     }
 
@@ -311,7 +312,7 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card 
                 )),
                 SettingsAction::RetakePrintScreen,
                 true,
-                false,
+                Tone::Soft,
             ),
         );
     }
@@ -338,7 +339,16 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card 
                 IconRef::Trash,
                 "Descartar respaldo",
             )
-            .button(label, SettingsAction::DiscardPrintScreenBackup, true, true),
+            .button(
+                label,
+                SettingsAction::DiscardPrintScreenBackup,
+                true,
+                if confirm == Some(PrintScreenConfirm::Discard) {
+                    Tone::Destroy
+                } else {
+                    Tone::Soft
+                },
+            ),
         );
     }
 
@@ -359,7 +369,7 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card 
                 )),
                 SettingsAction::UseAlternateCaptureShortcut,
                 true,
-                false,
+                Tone::Soft,
             ),
         );
     }
@@ -381,7 +391,7 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card 
                 )),
                 SettingsAction::RetryPrintScreen,
                 true,
-                false,
+                Tone::Soft,
             ),
         );
     }
@@ -407,7 +417,7 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card 
                 )),
                 SettingsAction::CheckPrintScreenDelivery,
                 true,
-                false,
+                Tone::Soft,
             ),
         );
     }
@@ -422,7 +432,15 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card 
                 IconRef::Hide,
                 "Cancelar",
             )
-            .cancel(cancel),
+            .cancel(
+                cancel,
+                // Junto a un botón que destruye, salir tiene que verse.
+                if confirm == Some(PrintScreenConfirm::Discard) {
+                    Tone::Soft
+                } else {
+                    Tone::Quiet
+                },
+            ),
         );
     }
 

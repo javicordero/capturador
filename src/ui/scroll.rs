@@ -14,6 +14,7 @@ use rune::{
     OverlayInput, OverlayOptions, OverlayPlacement, OverlaySpec, Pixels, SharedWindowSpec, Tx, col,
     el, row, text,
 };
+use rune_settings::Tone;
 use std::{
     sync::mpsc::{self, Sender, TryRecvError},
     time::{Duration, Instant},
@@ -419,24 +420,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let theme = crate::panel_theme::palette(s.is_dark(cx.system_dark()));
     let accent = theme.accent;
     let ink = theme.text;
+    let look = theme.look();
     let label = |title: &str| text(title).color(ink).font(rune::TextStyle::new(14., 550.));
-    let button = |key: &'static str, title: &'static str, f: fn(&mut State, &mut Tx)| {
-        row()
-            .key(key)
-            .label(title)
-            .role("button")
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(2., 2., accent)
-            .h(36.)
-            .px(14.)
-            .center()
-            .radius(9.)
-            .fill(theme.surface_active)
-            .hover_fill(theme.surface_hover)
-            .on_press(f)
-            .child(label(title))
-    };
     let mut root = col()
         .w_full()
         .h_full()
@@ -444,11 +429,18 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .px(18.)
         .py(14.)
         .gap(10.);
-    let mut buttons = row()
-        .gap(10.)
-        .child(button("cancel", tr("Cancelar", "Cancel"), |s, _| {
-            command(s, Command::Cancel)
-        }));
+    // Mientras se elige el recorte Cancelar es el único botón, así que se ve
+    // como tal; junto a Terminar pasa a segundo plano.
+    let leave = if c.preview.is_some() {
+        Tone::Soft
+    } else {
+        Tone::Quiet
+    };
+    let mut buttons = row().gap(8.).child(
+        look.toned(tr("Cancelar", "Cancel"), leave)
+            .key("cancel")
+            .on_press(|s: &mut State| command(s, Command::Cancel)),
+    );
     let crop = c.crop;
     if let Some(pixels) = &c.preview {
         let (w, h) = cx.window_size();
@@ -493,9 +485,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                     "Keep this control outside the selection.",
                 )
             }));
-        buttons = buttons.child(button("finish", tr("Terminar", "Finish"), |s, _| {
-            command(s, Command::Finish)
-        }));
+        buttons = buttons.child(
+            look.button(tr("Terminar", "Finish"), true)
+                .key("finish")
+                .on_press(|s: &mut State| command(s, Command::Finish)),
+        );
     }
     root.child(
         row()

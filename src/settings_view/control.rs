@@ -15,6 +15,7 @@ use rune::{
     el, icon, row, spacer, text,
     tok::{motion, type_},
 };
+use rune_settings::Tone;
 
 // ---------------------------------------------------------------------------
 // Presupuesto de ancho del extremo de la fila
@@ -124,59 +125,40 @@ pub(super) fn control_element(
         Control::Button {
             label,
             enabled,
-            danger,
+            tone,
         } => {
-            let text_color = if !*enabled {
-                palette.text_tertiary
-            } else if *danger {
-                palette.danger
-            } else {
-                palette.text
-            };
-            rune_settings::button_face(palette.card_fill, palette.text, false)
-                .min_w(metrics.px(60.))
-                .h(metrics.px(28.))
+            // El foco y la pulsación son de la fila entera: aquí solo se pinta
+            // el tono, con las medidas de `rune_settings::Look::small`.
+            let colors = palette
+                .look()
+                .tone(if *enabled { *tone } else { Tone::Soft });
+            let mut face = row()
+                .center()
+                .h(metrics.px(26.))
                 .px(metrics.px(10.))
-                .motion(motion::SNAP)
-                .child(
-                    focus_tint(
-                        text(label.clone()).font(TYPE_VALUE).color(text_color),
-                        key,
-                        palette,
-                    )
-                    .max_lines(1)
-                    .truncate(),
-                )
-        }
-        Control::Toggle(on) => {
-            let knob = el()
-                .size(metrics.px(14.0), metrics.px(14.0))
-                .radius(metrics.px(7.0))
-                .fill(if *on {
-                    palette.on_accent
-                } else {
-                    palette.text_secondary
-                })
+                .radius(metrics.px(6.))
+                .fill(colors.fill)
                 .motion(motion::SNAP);
-            let track = row()
-                .size(metrics.px(30.0), metrics.px(18.0))
-                .radius(metrics.px(9.0))
-                .padding(metrics.px(2.0))
-                .fill(if *on {
-                    palette.accent
+            if *enabled {
+                face = face.hover_fill(colors.hover).press_fill(colors.press);
+            }
+            let title = text(label.clone())
+                .font(rune::TextStyle::new(TYPE_VALUE.size, colors.weight))
+                .color(if *enabled {
+                    colors.ink
                 } else {
-                    panel_theme::mix(palette.surface, palette.text_tertiary, 0.35)
-                })
-                .motion(motion::SNAP);
-            // El knob se pinta después del relleno (a la derecha) solo cuando el
-            // interruptor está activo; el layout decide la posición, no un px fijo.
-            let (first, last) = if knob_is_last(*on) {
-                (spacer(), knob)
+                    palette.text_tertiary
+                });
+            // Un relleno sólido tapa la píldora de foco y conserva su tinta; los
+            // demás dejan verla y toman la del foco, como el resto de la fila.
+            let title = if matches!(tone, Tone::Primary | Tone::Destroy) && *enabled {
+                title
             } else {
-                (knob, spacer())
+                focus_tint(title, key, palette)
             };
-            track.child(first).child(last)
+            face.child(title.max_lines(1).truncate())
         }
+        Control::Toggle(on) => toggle_track(*on, look),
         Control::Hotkey { value, capturing } => {
             if *capturing {
                 let label = settings_texts::label("settings.hotkeys.capturing", lang);
@@ -204,6 +186,39 @@ pub(super) fn control_element(
             }
         }
     }
+}
+
+/// Pista y pomo de un interruptor. El foco y la pulsación son de la fila.
+pub(super) fn toggle_track(on: bool, look: &Look) -> El {
+    let palette = look.palette;
+    let metrics = look.metrics;
+    let knob = el()
+        .size(metrics.px(14.0), metrics.px(14.0))
+        .radius(metrics.px(7.0))
+        .fill(if on {
+            palette.on_accent
+        } else {
+            palette.text_secondary
+        })
+        .motion(motion::SNAP);
+    let track = row()
+        .size(metrics.px(30.0), metrics.px(18.0))
+        .radius(metrics.px(9.0))
+        .padding(metrics.px(2.0))
+        .fill(if on {
+            palette.accent
+        } else {
+            panel_theme::mix(palette.surface, palette.text_tertiary, 0.35)
+        })
+        .motion(motion::SNAP);
+    // El knob se pinta después del relleno (a la derecha) solo cuando el
+    // interruptor está activo; el layout decide la posición, no un px fijo.
+    let (first, last) = if knob_is_last(on) {
+        (spacer(), knob)
+    } else {
+        (knob, spacer())
+    };
+    track.child(first).child(last)
 }
 
 pub(super) fn chip(content: El, look: &Look) -> El {
@@ -286,7 +301,7 @@ mod tests {
         let button = Control::Button {
             label: Cow::Borrowed("Aplicar"),
             enabled: true,
-            danger: false,
+            tone: Tone::Soft,
         };
         let value_width = right_budget(&Control::Static, &look);
         let control_width = right_budget(&button, &look);

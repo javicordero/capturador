@@ -132,8 +132,11 @@ pub struct Palette {
     pub accent_hover: Color,
     /// Texto/icono sobre el acento.
     pub on_accent: Color,
-    /// Peligro (borrar, descartar).
+    /// Peligro (borrar, descartar), para texto e iconos.
     pub danger: Color,
+    /// Relleno del botón que confirma algo irreversible: admite tinta blanca.
+    /// Es ámbar, como `danger`, para no confundirse con el acento rojo.
+    pub danger_solid: Color,
     /// Éxito (guardado, copiado).
     pub success: Color,
     /// Sombra proyectada por la tarjeta.
@@ -151,6 +154,24 @@ pub struct Palette {
     pub focus_text: Color,
     /// Velo que oscurece el fondo tras un diálogo modal.
     pub scrim: Color,
+}
+
+impl Palette {
+    /// Los colores con los que pintan los componentes compartidos de
+    /// `rune-settings`, incluidos los tonos de los botones de texto.
+    pub fn look(&self) -> rune_settings::Look {
+        rune_settings::Look {
+            family: rune::Family::Sans,
+            background: self.window_opaque,
+            surface: self.card_fill,
+            text: self.text,
+            muted: self.text_secondary,
+            border: self.border,
+            accent: self.accent,
+            on_accent: self.on_accent,
+            danger: self.danger_solid,
+        }
+    }
 }
 
 /// Compone `src` (posiblemente translúcido) sobre `dst` y devuelve el
@@ -199,6 +220,7 @@ fn dark_palette() -> Palette {
         accent_hover: rgb8(255, 132, 128),
         on_accent: rgb8(36, 12, 16),
         danger: rgb8(255, 177, 82),
+        danger_solid: rgb8(180, 92, 0),
         success: rgb8(86, 202, 126),
         shadow: rgba8(0, 0, 0, 130),
         focus: rgba8(255, 132, 128, 210),
@@ -235,6 +257,7 @@ fn light_palette() -> Palette {
         accent_hover: rgb8(164, 20, 41),
         on_accent: rgb8(255, 255, 255),
         danger: rgb8(147, 69, 0),
+        danger_solid: rgb8(147, 69, 0),
         success: rgb8(21, 122, 62),
         shadow: rgba8(20, 22, 28, 40),
         focus: rgba8(190, 32, 53, 235),
@@ -405,6 +428,86 @@ mod tests {
             assert!(
                 hover >= 4.5,
                 "accent_hover/on_accent dark={dark}: {hover:.3}"
+            );
+        }
+    }
+
+    /// `src` sobre `dst` como lo mezcla la ventana: Rune compone por defecto en
+    /// sRGB codificado, donde un velo claro aclara menos que en lineal.
+    fn painted(src: Color, dst: Color) -> Color {
+        let encode = |c: f32| {
+            if c <= 0.003_130_8 {
+                12.92 * c
+            } else {
+                1.055 * c.powf(1.0 / 2.4) - 0.055
+            }
+        };
+        let decode = |c: f32| {
+            if c <= 0.040_45 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let channel = |s: f32, d: f32| decode(encode(s) * src.a + encode(d) * (1.0 - src.a));
+        Color {
+            r: channel(src.r, dst.r),
+            g: channel(src.g, dst.g),
+            b: channel(src.b, dst.b),
+            a: 1.0,
+        }
+    }
+
+    /// Cada tono de botón se lee en reposo, bajo el puntero y pulsado, sobre
+    /// todos los fondos donde se usa. Los rellenos sólidos se distinguen además
+    /// del fondo y entre sí: confirmar un borrado no parece la acción principal.
+    #[test]
+    fn every_button_tone_keeps_its_label_legible() {
+        use rune_settings::Tone;
+        for dark in [true, false] {
+            let p = palette(dark);
+            let band = mix(p.surface, p.accent, 0.10);
+            for tone in [Tone::Primary, Tone::Soft, Tone::Quiet, Tone::Destroy] {
+                let colors = p.look().tone(tone);
+                for (where_, bg) in [
+                    ("window_opaque", p.window_opaque),
+                    ("card_fill", p.card_fill),
+                    ("focus_fill", p.focus_fill),
+                    ("aviso", band),
+                ] {
+                    // Sobre un fondo teñido (la fila con foco y el aviso del
+                    // panel) `Quiet` se pinta con la tinta normal.
+                    let tinted = matches!(where_, "focus_fill" | "aviso");
+                    let ink = if tinted && tone == Tone::Quiet {
+                        p.text
+                    } else {
+                        colors.ink
+                    };
+                    for (state, fill) in [
+                        ("reposo", colors.fill),
+                        ("puntero", colors.hover),
+                        ("pulsado", colors.press),
+                    ] {
+                        let ratio = contrast(ink, painted(fill, bg));
+                        assert!(
+                            ratio >= 4.5,
+                            "{tone:?} {state} sobre {where_} dark={dark}: {ratio:.3}"
+                        );
+                    }
+                    // Sobre un fondo teñido basta con que se lea la etiqueta.
+                    if !tinted && matches!(tone, Tone::Primary | Tone::Destroy) {
+                        let ratio = contrast(colors.fill, bg);
+                        assert!(
+                            ratio >= 3.0,
+                            "relleno {tone:?} sobre {where_} dark={dark}: {ratio:.3}"
+                        );
+                    }
+                }
+            }
+            let hue = |c: Color| c.g / c.r;
+            assert!(
+                hue(p.danger_solid) > hue(p.accent),
+                "el peligro debe tirar a ámbar, no al rojo del acento dark={dark}"
             );
         }
     }

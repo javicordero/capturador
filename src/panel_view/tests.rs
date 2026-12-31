@@ -817,10 +817,16 @@ fn notice_band_sits_between_header_and_actions_without_overlapping_controls() {
     }
     // El texto no invade el botón: la fila cede espacio al truncado.
     let text = rect("panel-printscreen-status");
+    let why = rect("panel-printscreen-why");
     let fix = rect("panel-printscreen-fix");
     assert!(
-        text[0] + text[2] <= fix[0] + 0.5,
-        "el estado invade el botón: text={text:?} fix={fix:?}"
+        text[0] + text[2] <= why[0] + 0.5,
+        "el estado invade el botón: text={text:?} why={why:?}"
+    );
+    // Salir hacia Ajustes va delante y la acción al final, como en los pies.
+    assert!(
+        why[0] + why[2] <= fix[0] + 0.5,
+        "los botones se solapan o cambian de orden: why={why:?} fix={fix:?}"
     );
     assert!(text[2] > 150.0, "sin sitio para el estado: {text:?}");
     // Con el alto de `panel_height` el panel entero cabe: nada se recorta.

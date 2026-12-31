@@ -482,6 +482,11 @@ impl Settings {
         resolve_theme_for(self.prefs.theme, system_dark).dark()
     }
 
+    /// Si «Restablecer valores» espera la segunda pulsación que lo ejecuta.
+    pub fn reset_armed(&self) -> bool {
+        self.reset_armed
+    }
+
     /// Confirmación de Impr Pant armada, si la hay.
     ///
     /// Ajustes la pide antes de tomar, restaurar o descartar el respaldo.

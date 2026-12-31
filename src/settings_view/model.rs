@@ -7,6 +7,7 @@ use super::actions::{ActionClass, action_class};
 use crate::icons;
 use crate::settings::{HotkeyField, NoticeKind, Section, SettingsAction};
 use crate::settings_texts::{self, Lang};
+use rune_settings::Tone;
 use std::borrow::Cow;
 
 // ---------------------------------------------------------------------------
@@ -110,8 +111,9 @@ pub enum Control {
         label: Cow<'static, str>,
         /// Si se puede pulsar.
         enabled: bool,
-        /// Estilo de acción destructiva.
-        danger: bool,
+        /// Cuánto pesa la acción: `Soft` por defecto, `Destroy` solo en la
+        /// última pulsación de algo irreversible y `Quiet` para salir.
+        tone: Tone,
     },
     /// Valor de solo lectura.
     Static,
@@ -212,13 +214,13 @@ impl Row {
         label: Cow<'static, str>,
         action: SettingsAction,
         enabled: bool,
-        danger: bool,
+        tone: Tone,
     ) -> Self {
         self.enabled = enabled;
         self.control = Control::Button {
             label,
             enabled,
-            danger,
+            tone,
         };
         self.action = RowAction::Dispatch(action);
         self
@@ -240,11 +242,11 @@ impl Row {
     }
 
     /// Botón que desarma una confirmación pendiente sin cambiar nada.
-    pub(super) fn cancel(mut self, label: Cow<'static, str>) -> Self {
+    pub(super) fn cancel(mut self, label: Cow<'static, str>, tone: Tone) -> Self {
         self.control = Control::Button {
             label,
             enabled: true,
-            danger: false,
+            tone,
         };
         self.action = RowAction::CancelPrintScreen;
         self

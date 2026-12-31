@@ -2,11 +2,11 @@
 //!
 //! Movido desde `settings_view.rs` sin cambios de lógica.
 
-use super::control::notice_bar;
+use super::control::{notice_bar, toggle_track};
 use super::keys::{nav_key, pane_key};
 use super::look::{
-    CONTENT_PADDING, ROW_PADDING_X, SIDEBAR_WIDTH, TYPE_CARD, TYPE_DESC, TYPE_ROW, TYPE_TITLE,
-    active_nav_fill, card_fill, focus_icon_tint, focus_tint, sidebar_fill,
+    CONTENT_PADDING, ROW_GAP, ROW_HEIGHT, ROW_PADDING_X, SIDEBAR_WIDTH, TYPE_CARD, TYPE_DESC,
+    TYPE_ROW, TYPE_TITLE, active_nav_fill, card_fill, focus_icon_tint, focus_tint, sidebar_fill,
 };
 use super::rows::row_element;
 use super::texts::{section_icon, section_key};
@@ -18,6 +18,7 @@ use rune::{
     Color, Key, KeyEvent, ScrollSpec, Transition, Tx, col, icon, row, rule, text,
     tok::{self, motion},
 };
+use rune_settings::Tone;
 
 pub(super) fn sidebar(model: &Model, state: &SettingsViewState, look: &Look) -> El {
     let palette = look.palette;
@@ -224,84 +225,14 @@ pub(super) fn content(model: &Model, state: &SettingsViewState, look: &Look) -> 
     if model.section == Section::General
         && let Some(updates) = rune_updater::status()
     {
-        use rune_updater::{Action, Phase};
-        let es = state.lang == settings_texts::Lang::Es;
-        let tr = |es_text, en_text| if es { es_text } else { en_text };
-        let status = match updates.phase {
-            Phase::Idle => tr("Actualizaciones", "Updates"),
-            Phase::Checking => tr("Buscando…", "Checking…"),
-            Phase::Current => tr("Al día", "Up to date"),
-            Phase::Ready => tr("Lista en el panel", "Ready in the panel"),
-            Phase::Error => tr("Error al actualizar", "Update failed"),
-        };
-        let button = |key: &'static str, label: &'static str, action: Action| {
-            let enabled = updates.phase != Phase::Checking;
-            rune_settings::button_face(palette.card_fill, palette.text, false)
-                .key(key)
-                .role("button")
-                .label(label)
-                .focusable(enabled)
-                .disabled(!enabled)
-                .h(metrics.px(32.))
-                .px(metrics.px(10.))
-                .focus_fill(palette.accent.alpha(0.15))
-                .child(text(label).font(TYPE_ROW).color(palette.text))
-                .on_press(move |_: &mut Settings, _: &mut Tx| {
-                    if enabled {
-                        rune_updater::request(action);
-                    }
-                })
-        };
-        let auto = if updates.automatic {
-            tr("Descarga automática: sí", "Auto-download: on")
-        } else {
-            tr("Descarga automática: no", "Auto-download: off")
-        };
-        let quit = if updates.on_quit {
-            tr("Instalar al salir: sí", "Install on quit: on")
-        } else {
-            tr("Instalar al salir: no", "Install on quit: off")
-        };
-        body = body.child(
-            col()
-                .w_full()
-                .gap(metrics.px(8.0))
-                .child(
-                    text(format!("{} · {}", status, env!("CARGO_PKG_VERSION")))
-                        .font(TYPE_CARD)
-                        .color(palette.text),
-                )
-                .child(button(
-                    "update-check",
-                    tr("Buscar actualizaciones", "Check for updates"),
-                    Action::Check,
-                ))
-                .child(button(
-                    "update-auto",
-                    auto,
-                    Action::Automatic(!updates.automatic),
-                ))
-                .child(button(
-                    "update-quit",
-                    quit,
-                    Action::OnQuit(!updates.on_quit),
-                )),
-        );
+        body = body.child(updates_card(updates, state.lang, look));
     }
     for row_spec in &model.footer {
         body = body.child(row_element(model, &flat, index, row_spec, state, look));
         index += 1;
     }
 
-    let colors = rune_settings::Look {
-        family: rune::Family::Sans,
-        background: palette.window_opaque,
-        surface: palette.card_fill,
-        text: palette.text,
-        muted: palette.text_secondary,
-        border: palette.border,
-        accent: palette.accent,
-    };
+    let colors = palette.look();
     let es = state.lang == settings_texts::Lang::Es;
     let close = colors
         .button(if es { "Cerrar" } else { "Close" }, true)
@@ -333,6 +264,104 @@ pub(super) fn content(model: &Model, state: &SettingsViewState, look: &Look) -> 
             .child(rune_settings::divider(palette.border))
             .child(bar),
     )
+}
+
+/// Tarjeta de actualizaciones: el estado con su comprobación manual y los dos
+/// ajustes como interruptores. No sale del modelo de filas porque sus acciones
+/// van al actualizador, no a [`crate::settings::SettingsAction`].
+pub(super) fn updates_card(
+    updates: rune_updater::Status,
+    lang: settings_texts::Lang,
+    look: &Look,
+) -> El {
+    use rune_updater::{Action, Phase};
+    let palette = look.palette;
+    let metrics = look.metrics;
+    let es = lang == settings_texts::Lang::Es;
+    let tr = |es_text, en_text| if es { es_text } else { en_text };
+    let status = match updates.phase {
+        Phase::Idle => tr("Sin comprobar", "Not checked"),
+        Phase::Checking => tr("Buscando…", "Checking…"),
+        Phase::Current => tr("Al día", "Up to date"),
+        Phase::Ready => tr("Lista en el panel", "Ready in the panel"),
+        Phase::Error => tr("Error al actualizar", "Update failed"),
+    };
+    let line = || {
+        rune_settings::field()
+            .min_h(metrics.px(ROW_HEIGHT))
+            .gap(metrics.px(ROW_GAP))
+            .px(metrics.px(ROW_PADDING_X))
+            .py(metrics.px(5.0))
+            .radius(metrics.px(7.0))
+    };
+    let name = |label: &'static str| {
+        text(label)
+            .font(TYPE_ROW)
+            .color(palette.text)
+            .grow(1.0)
+            .min_w(0.0)
+            .truncate()
+    };
+    let enabled = updates.phase != Phase::Checking;
+    let label = tr("Buscar actualizaciones", "Check for updates");
+    let mut check = palette
+        .look()
+        .small(label, Tone::Soft)
+        .key("update-check")
+        .disabled(!enabled)
+        .focusable(enabled);
+    if enabled {
+        check = check.on_press(|_: &mut Settings, _: &mut Tx| {
+            rune_updater::request(Action::Check);
+        });
+    } else {
+        check = check.opacity(0.45);
+    }
+    let switch = |key: &'static str, label: &'static str, on: bool, action: fn(bool) -> Action| {
+        line()
+            .key(key)
+            .role("switch")
+            .checked(on)
+            .label(label)
+            .focusable(true)
+            .press_on_return()
+            .focus_fill(palette.focus_fill)
+            .no_focus_ring()
+            .on_press(move |_: &mut Settings, _: &mut Tx| {
+                rune_updater::request(action(!on));
+            })
+            .child(name(label))
+            .child(toggle_track(on, look))
+    };
+    let hairline = || rule(look.hairline, panel_theme::alpha(palette.border, 110));
+    rune_settings::card(card_fill(palette), palette.border, look.hairline)
+        .radius(metrics.radius_lg())
+        .child(
+            row()
+                .w_full()
+                .px(metrics.px(14.0))
+                .py(metrics.px(7.0))
+                .child(
+                    text(tr("Actualizaciones", "Updates"))
+                        .font(TYPE_CARD)
+                        .color(palette.text_tertiary),
+                ),
+        )
+        .child(line().child(name(status).key("update-status")).child(check))
+        .child(hairline())
+        .child(switch(
+            "update-auto",
+            tr("Descarga automática", "Download automatically"),
+            updates.automatic,
+            Action::Automatic,
+        ))
+        .child(hairline())
+        .child(switch(
+            "update-quit",
+            tr("Instalar al salir", "Install on quit"),
+            updates.on_quit,
+            Action::OnQuit,
+        ))
 }
 
 pub(super) fn card_element(
@@ -434,6 +463,62 @@ mod tests {
             assert_eq!(hovered.fill, rest, "{key} cambia de fondo con el puntero");
             runtime.pointer_leave();
             runtime.frame(0.016);
+        }
+    }
+
+    /// Lo que está activado o no es un interruptor, nunca un botón cuyo texto
+    /// cambia; y mientras se comprueba no se puede volver a pedir.
+    #[test]
+    fn update_preferences_are_switches_and_the_check_waits_its_turn() {
+        use rune::rune_a11y::{Role, Toggled};
+        use rune_updater::{Phase, Status};
+        thread_local! {
+            static CASE: std::cell::Cell<(Phase, bool, Lang)> =
+                const { std::cell::Cell::new((Phase::Idle, true, Lang::Es)) };
+        }
+        // La vista es un puntero de función: el caso viaja aparte.
+        fn updates_view(s: &Settings, cx: &mut rune::Cx<Settings>) -> El {
+            let (phase, automatic, lang) = CASE.get();
+            let status = Status {
+                automatic,
+                on_quit: !automatic,
+                phase,
+            };
+            updates_card(
+                status,
+                lang,
+                &Look::for_theme(s.is_dark(cx.system_dark()), 1.0),
+            )
+        }
+        for lang in Lang::ALL {
+            for (phase, automatic) in [(Phase::Checking, true), (Phase::Current, false)] {
+                CASE.set((phase, automatic, lang));
+                let mut runtime = Runtime::new(
+                    Settings::default(),
+                    updates_view,
+                    (400.0, 200.0),
+                    Env::new(true, 1.0),
+                );
+                runtime.frame(0.0);
+                let mut states: Vec<_> = runtime
+                    .accessibility_tree()
+                    .nodes
+                    .iter()
+                    .filter(|(_, node)| node.role() == Role::Switch)
+                    .map(|(_, node)| node.toggled() == Some(Toggled::True))
+                    .collect();
+                states.sort_unstable();
+                assert_eq!(states, [false, true], "{lang:?} {phase:?}");
+                let elements = runtime.elements();
+                for key in ["update-auto", "update-quit"] {
+                    let switch = element(&elements, key);
+                    assert_eq!(switch.role, "switch", "{key} {lang:?}");
+                    assert!(switch.focusable, "{key} {lang:?}");
+                }
+                let check = element(&elements, "update-check");
+                assert_eq!(check.role, "button");
+                assert_eq!(check.focusable, phase != Phase::Checking);
+            }
         }
     }
 

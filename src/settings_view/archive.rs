@@ -8,6 +8,7 @@ use super::*;
 use crate::preferences::HistoryRetention;
 use crate::settings::{Settings, SettingsAction};
 use crate::settings_texts::Lang;
+use rune_settings::Tone;
 use std::borrow::Cow;
 
 /// Campo numérico opcional de [`HistoryRetention`] editado como lista.
@@ -187,7 +188,7 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             button_label(state, "Actualizar", "Refresh"),
             SettingsAction::RefreshHistory,
             !status.busy,
-            false,
+            Tone::Soft,
         ),
         base_row(
             state,
@@ -200,7 +201,7 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             button_label(state, "Abrir", "Open"),
             SettingsAction::OpenHistoryFolder,
             !status.busy,
-            false,
+            Tone::Soft,
         ),
     ];
     let copies_rows = vec![
@@ -217,7 +218,7 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             // Con selección se previsualiza ese borrado; sin ella, la
             // retención configurada. Solo hace falta que haya historial.
             !status.busy && (selected > 0 || status.history_entries > 0),
-            false,
+            Tone::Soft,
         ),
         base_row(
             state,
@@ -230,7 +231,7 @@ pub(super) fn archive_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
             button_label(state, "Borrar", "Delete"),
             SettingsAction::ConfirmHistoryCleanup,
             !status.busy && status.history_has_preview,
-            true,
+            Tone::Destroy,
         ),
     ];
 

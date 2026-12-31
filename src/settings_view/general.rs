@@ -6,6 +6,7 @@
 use super::texts::{base_row, button_label, card, catalog_row, language_choice, theme_choice};
 use super::*;
 use crate::settings::{Settings, SettingsAction};
+use rune_settings::Tone;
 
 pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card> {
     let prefs = s.preferences();
@@ -76,7 +77,12 @@ pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
         button_label(state, "Restablecer", "Reset"),
         SettingsAction::ResetDefaults,
         true,
-        true,
+        // La primera pulsación solo pregunta; la segunda es la que restablece.
+        if s.reset_armed() {
+            Tone::Destroy
+        } else {
+            Tone::Soft
+        },
     );
     let mut defaults = card(
         "defaults",
@@ -110,4 +116,34 @@ pub(super) fn general_cards(s: &Settings, state: &SettingsViewState) -> Vec<Card
         card("app", state, "Aplicación", "Application", app),
         defaults,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Section;
+
+    fn reset_tone(settings: &Settings) -> Tone {
+        let state = SettingsViewState::new(Section::General);
+        general_cards(settings, &state)
+            .iter()
+            .flat_map(|card| &card.rows)
+            .find(|row| row.id == "restablecer")
+            .map(|row| match &row.control {
+                Control::Button { tone, .. } => *tone,
+                other => panic!("restablecer no es un botón: {other:?}"),
+            })
+            .expect("falta la fila de restablecer")
+    }
+
+    /// El tono de peligro responde a una pregunta, nunca la abre.
+    #[test]
+    fn reset_only_looks_destructive_once_it_asks_to_confirm() {
+        let mut settings = Settings::default();
+        assert_eq!(reset_tone(&settings), Tone::Soft);
+        settings.dispatch(SettingsAction::ResetDefaults);
+        assert_eq!(reset_tone(&settings), Tone::Destroy);
+        settings.dispatch(SettingsAction::ResetDefaults);
+        assert_eq!(reset_tone(&settings), Tone::Soft);
+    }
 }

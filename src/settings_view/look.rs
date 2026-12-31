@@ -334,7 +334,17 @@ mod tests {
                 let Some(color) = child.text_color else {
                     continue;
                 };
-                let ratio = contrast(color, fill);
+                // Un botón de tono sólido lleva su propio relleno opaco, que tapa
+                // la píldora: su etiqueta se mide contra él.
+                let own = elements
+                    .iter()
+                    .filter(|parent| {
+                        parent.path.starts_with(&prefix)
+                            && child.path.starts_with(&format!("{}/", parent.path))
+                            && parent.fill.a >= 1.0
+                    })
+                    .max_by_key(|parent| parent.path.len());
+                let ratio = contrast(color, own.map_or(fill, |parent| parent.fill));
                 if child.text.is_some() {
                     assert!(
                         ratio >= 4.5,
