@@ -266,8 +266,10 @@ fn collect(
 ) -> Result<Option<Region>, String> {
     let hwnd = target as HWND;
     let mut surface = Surface::new(hwnd, client.width_u32(), client.height_u32())?;
-    let mut live =
-        Live::new(crop(client, initial), surface.sample_bgra()?).map_err(|e| e.to_string())?;
+    let footer = (initial.bottom - client.bottom + surface.footer() as i32).max(0) as usize;
+    let mut live = Live::new(crop(client, initial), surface.sample_bgra()?)
+        .map_err(|e| e.to_string())?
+        .with_footer(footer);
     if ready.send(()).is_err() {
         return Ok(None);
     }
@@ -538,5 +540,46 @@ mod tests {
         assert_eq!(tick(1600, None, 12), None);
         assert_eq!(tick(1700, up, 12), None);
         assert_eq!(tick(1900, up, 12), Some(30));
+    }
+
+    /// Ida y vuelta por la ruta de producción, con la selección hasta el borde.
+    ///
+    /// `cargo test hdr_window -- --ignored --nocapture`
+    #[test]
+    #[ignore = "necesita un monitor con HDR activo y muestra ventanas"]
+    fn hdr_window_region_grows_with_the_colors_on_screen() {
+        use crate::platform::capture::windows::hdr::window::tests::HdrPage;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_MOUSEWHEEL};
+        let page = HdrPage::open(true);
+        let (id, client) = (page.hwnd, page.client);
+        let selection = r(client.left, client.top + 50, client.right, client.bottom);
+        let progress = Progress {
+            height: AtomicI64::new(0),
+            position: AtomicI64::new(0),
+        };
+        let (tx, rx) = mpsc::channel();
+        let (ready, started) = mpsc::sync_channel(1);
+        let region = std::thread::scope(|scope| {
+            let worker = scope.spawn(|| collect(id, client, selection, rx, &progress, ready));
+            started.recv().unwrap();
+            for delta in [-120; 12].into_iter().chain([120; 4]) {
+                // SAFETY: ventana de prueba viva; solo se copian escalares.
+                unsafe {
+                    PostMessageW(id as HWND, WM_MOUSEWHEEL, (delta as u16 as usize) << 16, 0)
+                };
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            tx.send(Update::Finish(selection)).unwrap();
+            worker.join().unwrap()
+        })
+        .unwrap()
+        .unwrap();
+        let step = i64::from(HdrPage::STEP);
+        assert_eq!(progress.position.load(Ordering::Relaxed), 8 * step);
+        assert_eq!(
+            region.height as i32,
+            selection.height() + 12 * HdrPage::STEP
+        );
+        HdrPage::assert_rows(&region.rgba, region.width, 50);
     }
 }

@@ -699,7 +699,7 @@ fn auto_scroll_edge(
     drive: ScrollDrive,
     first: Region,
 ) -> Result<Option<Region>, String> {
-    let mut stitch = FrameStitcher::live();
+    let mut stitch = FrameStitcher::live(0);
 
     stitch
         .push(&Frame::new(first.width, first.height, first.rgba).map_err(|e| e.to_string())?)

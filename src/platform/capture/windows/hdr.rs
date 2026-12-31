@@ -438,8 +438,24 @@ impl Frame {
     /// esquina superior izquierda es `origin`.
     fn write(&self, target: &mut [u8], width: usize, origin: PointI) {
         let tables = Tables::new(self.white);
-        let (share, peak) = self.highlights(&tables);
-        let curve = Curve::new(share, peak);
+        let curve = self.curve(&tables);
+        self.write_with(&tables, curve, target, width, origin);
+    }
+
+    /// Curva adecuada para lo que muestra ahora la zona.
+    fn curve(&self, tables: &Tables) -> Curve {
+        let (share, peak) = self.highlights(tables);
+        Curve::new(share, peak)
+    }
+
+    fn write_with(
+        &self,
+        tables: &Tables,
+        curve: Curve,
+        target: &mut [u8],
+        width: usize,
+        origin: PointI,
+    ) {
         let pixels = self.pixels();
         let columns = self.rect.width() as usize;
         let rows = self.rect.height() as usize;
@@ -451,7 +467,6 @@ impl Frame {
         let chunk = rows.div_ceil(threads).max(1);
         std::thread::scope(|scope| {
             for (index, lines) in band.chunks_mut(chunk * stride).enumerate() {
-                let tables = &tables;
                 scope.spawn(move || {
                     for (offset, line) in lines.chunks_exact_mut(stride).enumerate() {
                         let y = index * chunk + offset;
@@ -696,10 +711,33 @@ fn read_output(
     );
     let native = rotation.native(local, bounds.width(), bounds.height());
 
+    map_zone(
+        &held.texture,
+        native,
+        rect,
+        rotation,
+        white,
+        device,
+        context,
+    )
+}
+
+/// Copia a memoria la zona `native` de `source`, que muestra `rect` en pantalla.
+fn map_zone(
+    source: &ID3D11Texture2D,
+    native: RectI,
+    rect: RectI,
+    rotation: Rotation,
+    white: f32,
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+) -> windows::core::Result<Frame> {
     let mut texture = D3D11_TEXTURE2D_DESC::default();
     // SAFETY: consulta de solo lectura sobre una textura viva.
-    unsafe { held.texture.GetDesc(&mut texture) };
+    unsafe { source.GetDesc(&mut texture) };
     if texture.Format != DXGI_FORMAT_R16G16B16A16_FLOAT
+        || native.left < 0
+        || native.top < 0
         || native.right as u32 > texture.Width
         || native.bottom as u32 > texture.Height
     {
@@ -725,7 +763,7 @@ fn read_output(
             0,
             0,
             0,
-            &held.texture,
+            source,
             0,
             Some(&D3D11_BOX {
                 left: native.left as u32,
@@ -752,6 +790,9 @@ fn read_output(
         step_y,
     })
 }
+
+pub(crate) mod window;
+pub(crate) use window::WindowFrames;
 
 #[cfg(test)]
 mod tests;

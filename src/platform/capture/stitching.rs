@@ -269,11 +269,12 @@ impl FrameStitcher {
         }
     }
 
-    /// El visor real solo integra desplazamientos que pueda verificar.
-    pub(crate) fn live() -> Self {
+    /// El visor real solo integra desplazamientos que pueda verificar. Las
+    /// últimas `footer` filas solo se conservan del último frame.
+    pub(crate) fn live(footer: u32) -> Self {
         Self {
             live: true,
-            ..Self::new(StitchConfig::default())
+            ..Self::new(StitchConfig::with_sticky(0, footer))
         }
     }
 
@@ -424,8 +425,8 @@ impl FrameStitcher {
         self.rgba
             .extend_from_slice(&pixels[start + overlap_bytes..]);
         if skip_top + skip_bottom > 0 {
-            self.config.sticky_top_rows = skip_top as u32;
-            self.config.sticky_bottom_rows = skip_bottom as u32;
+            self.config.sticky_top_rows += skip_top as u32;
+            self.config.sticky_bottom_rows += skip_bottom as u32;
             self.content_rows = content_rows;
             self.content_hashes
                 .truncate(self.content_hashes.len() - skip_bottom);
@@ -678,7 +679,7 @@ mod tests {
             }
             frame
         };
-        let mut stitcher = FrameStitcher::live();
+        let mut stitcher = FrameStitcher::live(0);
         stitcher.push(&viewport(0)).unwrap();
         assert_eq!(stitcher.push(&viewport(100)), Ok(PushOutcome::Unmatched));
         for offset in [5, 10] {
@@ -698,10 +699,32 @@ mod tests {
         assert_eq!(tags, expected);
     }
 
+    #[test]
+    fn live_footer_rows_are_kept_only_from_the_last_frame() {
+        // Las dos últimas filas de cada frame llegan alteradas.
+        let viewport = |first: u8| {
+            let mut rows = tags(first..first + 18);
+            rows.extend([200, 201]);
+            frame(&rows)
+        };
+        let mut stitcher = FrameStitcher::live(2);
+        stitcher.push(&viewport(0)).unwrap();
+        assert_eq!(stitcher.push(&viewport(0)), Ok(PushOutcome::Duplicate));
+        for first in [1, 6, 13] {
+            assert!(matches!(
+                stitcher.push(&viewport(first)),
+                Ok(PushOutcome::Appended { .. })
+            ));
+        }
+        let mut expected = tags(0..31);
+        expected.extend([200, 201]);
+        assert_rows(&stitcher.finish(), &expected);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn live_recovers_local_repaint_but_rejects_ambiguous_motion() {
-        let mut stitch = FrameStitcher::live();
+        let mut stitch = FrameStitcher::live(0);
         stitch.push(&frame(&tags(0..90))).unwrap();
         let mut moved = tags(20..110);
         moved[30..35].fill(200);
@@ -716,7 +739,7 @@ mod tests {
         stitch.push(&frame(&tags(40..130))).unwrap();
         assert_rows(&stitch.finish(), &tags(0..130));
 
-        let mut repeated = FrameStitcher::live();
+        let mut repeated = FrameStitcher::live(0);
         let pattern: Vec<_> = (0..90).map(|i| i % 3).collect();
         repeated.push(&frame(&pattern)).unwrap();
         let mut shifted = pattern;

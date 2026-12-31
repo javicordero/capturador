@@ -1,6 +1,7 @@
 //! Superficie de lectura exclusiva de una sesión. El DIB se reutiliza hasta
 //! que cambia el tamaño de la ventana o termina la captura.
 
+use super::super::hdr::WindowFrames;
 use super::{Dib, Frame, HWND, RectI, check_snapshot_size, os_error};
 use windows_sys::Win32::Foundation::{POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -50,7 +51,9 @@ impl Drop for ClientDc {
 }
 
 /// Rectángulo del área de cliente en coordenadas de pantalla (píxeles físicos).
-pub(super) fn client_screen_rect(hwnd: HWND) -> Result<RectI, String> {
+pub(in crate::platform::capture::windows) fn client_screen_rect(
+    hwnd: HWND,
+) -> Result<RectI, String> {
     let mut client = RECT::default();
     // SAFETY: `hwnd` is a live window; `client` is a valid out-param.
     if unsafe { GetClientRect(hwnd, &mut client) } == 0 {
@@ -89,6 +92,9 @@ pub(in crate::platform::capture::windows) struct Surface {
     hwnd: HWND,
     dib: Dib,
     reader: Reader,
+    /// Lectura en coma flotante cuando el monitor está en HDR; sustituye a
+    /// ambos lectores GDI, que no respetan el blanco SDR.
+    hdr: Option<WindowFrames>,
 }
 
 impl Surface {
@@ -99,11 +105,48 @@ impl Surface {
     ) -> Result<Self, String> {
         check_snapshot_size(width, height)?;
         let source = ClientDc::acquire(hwnd)?;
+        let client = client_screen_rect(hwnd)?;
+        let same_size = (client.width_u32(), client.height_u32()) == (width, height);
         Ok(Self {
             hwnd,
             dib: Dib::new_blank(source.dc, width, height)?,
             reader: Reader::BitBlt,
+            hdr: same_size
+                .then(|| WindowFrames::open(hwnd, client))
+                .flatten(),
         })
+    }
+
+    /// Filas inferiores de cada muestra que solo valen para la última.
+    pub(in crate::platform::capture::windows) fn footer(&self) -> u32 {
+        self.hdr.as_ref().map_or(0, WindowFrames::footer)
+    }
+
+    #[cfg(test)]
+    pub(in crate::platform::capture::windows) fn reads_hdr(&self) -> bool {
+        self.hdr.is_some()
+    }
+
+    /// Lleva al DIB el último fotograma HDR. `false` si se lee por GDI.
+    fn copy_hdr(&mut self) -> Result<bool, String> {
+        let Some(frames) = &mut self.hdr else {
+            return Ok(false);
+        };
+        let client = client_screen_rect(self.hwnd)?;
+        let (width, height) = (self.dib.width(), self.dib.height());
+        if (client.width_u32(), client.height_u32()) == (width, height) {
+            // Un fallo suelto (la ventana está cambiando de tamaño) conserva el
+            // fotograma anterior: mezclar GDI a mitad cambiaría los colores.
+            let _ = frames.read(client);
+        }
+        let pixels = frames.pixels();
+        // SAFETY: new_blank comprobó longitud, bits no nulos y formato top-down;
+        // &mut self impide otro acceso al DIB.
+        let target =
+            unsafe { std::slice::from_raw_parts_mut(self.dib.bits().cast::<u8>(), pixels.len()) };
+        debug_assert_eq!(pixels.len(), width as usize * height as usize * 4);
+        target.copy_from_slice(pixels);
+        Ok(true)
     }
 
     #[cfg(test)]
@@ -154,6 +197,22 @@ impl Surface {
     pub(in crate::platform::capture::windows) fn sample_bgra(
         &mut self,
     ) -> Result<&mut [u8], String> {
+        if !self.copy_hdr()? {
+            self.read_gdi()?;
+        }
+        let (width, height) = (self.dib.width(), self.dib.height());
+        // SAFETY: new_blank comprobó longitud, bits no nulos y formato top-down.
+        // GDI terminó de escribir y &mut self impide otro acceso al DIB.
+        let pixels = unsafe {
+            std::slice::from_raw_parts_mut(
+                self.dib.bits().cast::<u8>(),
+                width as usize * height as usize * 4,
+            )
+        };
+        Ok(pixels)
+    }
+
+    fn read_gdi(&mut self) -> Result<(), String> {
         let source = ClientDc::acquire(self.hwnd)?;
         let ok = match self.reader {
             Reader::BitBlt => self.blit(&source),
@@ -177,16 +236,7 @@ impl Surface {
             let print_black = !print_ok || self.is_blank();
             self.reader = upgrade_reader(self.reader, true, print_ok, print_black);
         }
-        let (width, height) = (self.dib.width(), self.dib.height());
-        // SAFETY: new_blank comprobó longitud, bits no nulos y formato top-down.
-        // GDI terminó de escribir y &mut self impide otro acceso al DIB.
-        let pixels = unsafe {
-            std::slice::from_raw_parts_mut(
-                self.dib.bits().cast::<u8>(),
-                width as usize * height as usize * 4,
-            )
-        };
-        Ok(pixels)
+        Ok(())
     }
 
     pub(super) fn sample(&mut self) -> Result<Frame<&[u8]>, String> {

@@ -569,3 +569,54 @@ fn measure_escape_cancel() {
         "la cancelación no toca el portapapeles"
     );
 }
+
+/// Rueda dosificada: da tiempo a que la página dibuje cada avance.
+struct PacedInput {
+    start: Instant,
+    events: VecDeque<(u64, LiveEvent)>,
+}
+
+impl LiveInput for PacedInput {
+    fn next_event(&mut self) -> Option<LiveEvent> {
+        let &(at, event) = self.events.front()?;
+        if self.start.elapsed() < Duration::from_millis(at) {
+            return None;
+        }
+        self.events.pop_front();
+        Some(event)
+    }
+}
+
+/// `cargo test hdr_window -- --ignored --nocapture`
+#[test]
+#[ignore = "necesita un monitor con HDR activo y muestra ventanas"]
+fn hdr_window_is_stitched_with_the_colors_on_screen() {
+    use crate::platform::capture::windows::hdr::window::tests::HdrPage;
+    for rounded in [true, false] {
+        let page = HdrPage::open(rounded);
+        let hwnd = page.hwnd as HWND;
+        let client = page.client;
+        assert!(
+            Surface::new(hwnd, client.width_u32(), client.height_u32())
+                .unwrap()
+                .reads_hdr()
+        );
+        let steps = 14;
+        let mut events = VecDeque::from([(0, down())]);
+        events.extend((0..steps).map(|step| (400 + step * 80, wheel(-120))));
+        events.push_back((400 + steps * 80 + 200, LiveEvent::ButtonUp));
+        let mut input = PacedInput {
+            start: Instant::now(),
+            events,
+        };
+        let mut targets = TestTargets::new(Rc::new(Cell::new(hwnd)));
+        let region = run_session(&mut targets, &mut input, test_config())
+            .expect("sesión sin error")
+            .expect("imagen");
+        assert_eq!(
+            region.height as i32,
+            client.height() + steps as i32 * HdrPage::STEP
+        );
+        HdrPage::assert_rows(&region.rgba, region.width, 0);
+    }
+}

@@ -64,7 +64,8 @@
 //! colour management, scaling; X forced opaque on output; no cursor sprite.
 //! Output is always SDR: HDR monitors are read in floating point and mapped to
 //! sRGB at their SDR white level (`windows/hdr.rs`), others stay `BitBlt`.
-//! Scrolling captures still read the window through GDI, HDR or not.
+//! Scrolling captures read an HDR window through Graphics.Capture instead, with
+//! one fixed curve so consecutive samples still match (`windows/hdr/window.rs`).
 //! Output has no source-position metadata; original snapshot pixels returned.
 //! `i32::MAX` GDI; checked `usize` + `u32`; `Err`, not truncation; huge screens
 //! can fail allocation. No `i16`, `GET_X/LPARAM`; `GetCursorPos` `i32`.
@@ -180,6 +181,7 @@
 //!     ├── auto_scroll.rs extensión de Región: desplaza y cose la ventana real
 //!     ├── gdi.rs         propietarios RAII (ScreenDC, Dib, PaintBuffer, GdiObject)
 //!     ├── hdr.rs         monitores HDR: lectura en coma flotante y paso a SDR
+//!     │   └── window.rs  lectura continua de una ventana para el scroll
 //!     ├── jxr.rs         original HDR en JPEG XR mediante WIC
 //!     ├── live.rs        captura con scroll en vivo (hooks, HUD, stitching)
 //!     ├── overlay.rs     overlay de región, pintado, WndProc y bucle modal

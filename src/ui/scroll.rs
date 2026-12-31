@@ -516,7 +516,7 @@ impl ScrollCapture {
     fn new(crop: Crop) -> Self {
         Self {
             crop,
-            image: FrameStitcher::live(),
+            image: FrameStitcher::live(0),
             rgba: Vec::new(),
             unmatched: false,
         }

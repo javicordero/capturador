@@ -39,6 +39,8 @@
 //!   entrega y, si entrega un frame totalmente negro, se reintenta con
 //!   `PrintWindow(PW_CLIENTONLY | PW_RENDERFULLCONTENT)`, que sí compone
 //!   ventanas aceleradas como Chrome.
+//! - En un monitor HDR la ventana se lee en coma flotante (`hdr/window.rs`),
+//!   porque ninguna de las dos vías GDI respeta el blanco SDR.
 //! - Las bandas fijas se estiman al primer avance. Una animación, carga
 //!   diferida o salto sin solape puede impedir que avance el contador.
 //!   El HUD indica la altura que realmente se ha podido unir.
@@ -896,7 +898,7 @@ impl CaptureState {
         let client = client_screen_rect(press.root)?;
         let (width, height) = (client.width_u32(), client.height_u32());
         let mut surface = Surface::new(press.root, width, height)?;
-        let mut stitcher = FrameStitcher::live();
+        let mut stitcher = FrameStitcher::live(surface.footer());
         stitcher
             .push(&surface.sample()?)
             .map_err(|error| error.to_string())?;

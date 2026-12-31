@@ -86,8 +86,9 @@ monitor HDR con brillos o colores que no caben en SDR añade además un JPEG XR
 sin pérdida (`.jxr`) con el mismo nombre. Si todo cabe en SDR no se crea. Al
 guardar la captura se copian los dos archivos; el portapapeles y el arrastre
 llevan solo el PNG. Mientras dura la captura retiene 8 bytes por píxel de los
-monitores HDR (unos 66 MB en 4K). La captura con scroll y las imágenes
-combinadas solo existen en SDR. Se guarda como `keep_hdr_original`.
+monitores HDR (unos 66 MB en 4K). La captura con scroll conserva los
+colores de la pantalla, pero ni ella ni las imágenes combinadas dejan original
+HDR. Se guarda como `keep_hdr_original`.
 
 ### Estado de los atajos
 Es información que aporta la app tras llamar a `RegisterHotKey`: el panel no

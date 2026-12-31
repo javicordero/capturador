@@ -14,6 +14,8 @@ pub(crate) struct Live {
     last: Vec<u8>,
     previous: Crop,
     pub unmatched: bool,
+    /// Filas finales de la franja que se sustituyen en cuanto llegan limpias.
+    footer: usize,
 }
 
 impl Live {
@@ -27,12 +29,21 @@ impl Live {
             last: Vec::new(),
             previous: crop,
             unmatched: false,
+            footer: 0,
         };
         let strip = this.strip(crop.frame.0, crop.frame.1, bytes)?;
         ensure!(strip.len() <= DEFAULT_MAX_STITCH_BYTES, "Scroll: 256 MiB");
         this.rows.extend(strip);
         this.last.extend_from_slice(bytes);
         Ok(this)
+    }
+
+    /// Las últimas `footer` filas de cada franja no son fiables: al ampliar por
+    /// abajo mandan las del fotograma nuevo.
+    #[cfg(any(windows, test))]
+    pub(crate) fn with_footer(mut self, footer: usize) -> Self {
+        self.footer = footer;
+        self
     }
 
     #[cfg(target_os = "linux")]
@@ -115,7 +126,9 @@ impl Live {
             self.rows.extend(&strip[..seam * stride]);
             self.rows.rotate_right(seam * stride);
         } else if offset + n > total {
-            let seam = motion.last.min(total - offset);
+            let seam = motion
+                .last
+                .min((total - offset).saturating_sub(self.footer));
             self.rows.truncate((offset + seam) * stride);
             self.rows.extend(&strip[seam * stride..]);
         }
@@ -346,6 +359,40 @@ mod tests {
                     *p,
                     [first as u8 + (i / 80) as u8, 8 + (i % 80) as u8, 31, 255]
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn damaged_footer_corners_never_stay_inside_the_image() {
+        let c = Crop {
+            frame: (96, 96),
+            left: 0,
+            top: 0,
+            width: 96,
+            height: 96,
+        };
+        // Las 8 filas de abajo pierden sus esquinas en cada fotograma.
+        let frame = |start: u8| {
+            (0..96u8)
+                .flat_map(|y| {
+                    (0..96u8).flat_map(move |x| {
+                        let cut = y >= 88 && !(8..88).contains(&x);
+                        [if cut { 0 } else { start + y }, x, 31, 255]
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut live = Live::new(c, &frame(60)).unwrap().with_footer(8);
+        for start in [63, 66, 90, 120, 100, 40, 20, 50, 90, 122] {
+            live.fold(96, 96, &frame(start)).unwrap();
+        }
+        let result = live.finish();
+        assert_eq!(result.height, 198);
+        for (i, p) in result.rgba.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % 96, i / 96);
+            if y < 190 {
+                assert_eq!(*p, [20 + y as u8, x as u8, 31, 255], "({x}, {y})");
             }
         }
     }
