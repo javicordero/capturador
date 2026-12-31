@@ -21,6 +21,18 @@ evidencia de cada flujo. Conserva los resultados por versión.
 | HP Pavilion 15 | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 | Segundo equipo físico | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 
+### Candidata 1.1.1 · 31 de diciembre de 2026
+
+Cambia el aspecto y el orden de los botones de Ajustes, del aviso de Impr Pant
+y del control de captura con scroll. No toca la captura ni el guardado.
+
+| Equipo y sesión | Resultado |
+|---|---|
+| Windows 11 Pro, compilación 26300 | Pasa: suite completa; Ajustes en ambos temas, confirmación de «Restablecer» y panel con aviso revisados en render headless. Pendiente: instalador y uso interactivo. |
+| Linux, equipos físicos | Pendiente. Solo la suite de CI. |
+
+Publicación autorizada por el autor con esta evidencia.
+
 ### Candidata 1.1.0 · 31 de diciembre de 2026
 
 Cambia la captura de monitores HDR en Windows y añade el original HDR opcional.

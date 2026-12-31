@@ -35,7 +35,7 @@
 ; el usuario pulsa el botón y pide una comprobación física sin anunciar éxito.
 
 #define AppName "Capturador"
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 #define AppPublisher "Capturador"
 #define AppExeName "capturador.exe"
 
