@@ -21,6 +21,18 @@ evidencia de cada flujo. Conserva los resultados por versión.
 | HP Pavilion 15 | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 | Segundo equipo físico | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 
+### Candidata 1.1.2 · 31 de diciembre de 2026
+
+La captura con scroll de ventanas HDR en Windows conserva los colores. En Linux
+la unión de tramos no cambia de comportamiento.
+
+| Equipo y sesión | Resultado |
+|---|---|
+| Windows 11 Pro, compilación 26300, monitor 4K con HDR a 240 nits | Pasa: suite completa, cuatro pruebas en el monitor real y seis capturas de un navegador con ratón simulado (en vivo y estirando una región; foto HDR arriba, abajo y lienzo HDR animado), con todas las filas en orden. Pendiente: instalador, vídeo HDR de plataformas y monitores mezclados. |
+| Linux, equipos físicos | Pendiente. Solo la suite de CI. |
+
+Publicación autorizada por el autor con esta evidencia.
+
 ### Candidata 1.1.1 · 31 de diciembre de 2026
 
 Cambia el aspecto y el orden de los botones de Ajustes, del aviso de Impr Pant
