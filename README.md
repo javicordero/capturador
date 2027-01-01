@@ -73,7 +73,7 @@ I started with a bare Arch Linux install and began building every app I needed.
 
 ## Download Capturador 1.1.2
 
-Tested on Linux and Windows. Linux requires glibc 2.35 or later.
+Tested on Linux and Windows. Linux requires glibc 2.35 or later. The Windows installer is unsigned, so SmartScreen may warn. Free signing through SignPath Foundation is being requested: [Code signing policy](docs/code-signing-policy.md).
 
 | Platform | Direct download |
 | --- | --- |
@@ -217,7 +217,7 @@ Signed desktop builds can check GitHub for updates and download them in the back
 
 Capturador works offline, without accounts or telemetry. History and preferences stay on your computer. Temporary clipboard PNGs are not removed automatically.
 
-[Settings](docs/ajustes.md) · [Demo screenshots](docs/capturas/README.md) · [Testing](docs/pruebas.md) · [Windows installer](docs/instalador.md) · [Linux packages](packaging/linux/README.md) · [Architecture](docs/fase-1.md) · [MIT license](LICENSE) · [Third-party licenses](packaging/TERCEROS.txt)
+[Settings](docs/ajustes.md) · [Demo screenshots](docs/capturas/README.md) · [Testing](docs/pruebas.md) · [Windows installer](docs/instalador.md) · [Linux packages](packaging/linux/README.md) · [Architecture](docs/fase-1.md) · [Code signing policy](docs/code-signing-policy.md) · [MIT license](LICENSE) · [Third-party licenses](packaging/TERCEROS.txt)
 
 ---
 
