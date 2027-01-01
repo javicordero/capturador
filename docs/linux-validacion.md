@@ -21,6 +21,19 @@ evidencia de cada flujo. Conserva los resultados por versión.
 | HP Pavilion 15 | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 | Segundo equipo físico | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | Pendiente | — |
 
+### Candidata 1.1.3 · 1 de enero de 2027
+
+En GNOME sin bandeja el panel vuelve tras capturar, y volver a abrir la app
+muestra el panel. En GNOME Wayland, Región usa la ventana guiada y conserva
+el scroll manual.
+
+| Equipo y sesión | Resultado |
+|---|---|
+| Windows 11 Pro, compilación 26300 | Pendiente. El cambio de panel solo aplica cuando no hay icono de bandeja visible. |
+| Linux, equipos físicos | Pendiente. Solo la suite de CI. GNOME real sin validar. |
+
+Publicación autorizada por el autor con esta evidencia.
+
 ### Candidata 1.1.2 · 31 de diciembre de 2026
 
 La captura con scroll de ventanas HDR en Windows conserva los colores. En Linux
