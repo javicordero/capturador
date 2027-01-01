@@ -986,6 +986,11 @@ pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String
 }
 
 fn capture(handle: &AppHandle<State>) -> Result<Option<Region>> {
+    // Sin layer-shell el selector propio queda bajo la barra de GNOME y su
+    // imagen congelada se desplaza: el selector del portal es el del sistema.
+    if crate::platform::session::current_fullscreen_overlay_degraded() {
+        return Err(OverlayUnavailable.into());
+    }
     if crate::platform::session::current().is_wayland()
         && desktop_capture::require_plugins(&["pipewiresrc", "videoconvert"]).is_ok()
     {
