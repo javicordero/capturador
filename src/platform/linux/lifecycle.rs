@@ -21,13 +21,13 @@ pub struct Instance;
 ///
 /// Rune usa un socket en XDG_RUNTIME_DIR y, si no existe, un directorio
 /// temporal propio del usuario (nunca /tmp directamente). Si ya hay otra
-/// instancia viva, devuelve el mismo mensaje de usuario que Windows.
+/// instancia viva, Rune le entrega este lanzamiento (`App::on_reopen` abre
+/// su panel) y este proceso termina sin diálogo: no ha creado nada aún.
 pub fn initialize() -> Result<Instance, String> {
-    if rune::single_instance(APP_ID) {
-        Ok(Instance)
-    } else {
-        Err("Capturador ya está abierto.".to_string())
+    if !rune::single_instance(APP_ID) {
+        std::process::exit(0);
     }
+    Ok(Instance)
 }
 
 /// Muestra un error de arranque al usuario.

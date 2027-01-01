@@ -75,6 +75,33 @@ pub(crate) fn current() -> Session {
     detect(|name| std::env::var(name).ok())
 }
 
+/// true si el escritorio declarado es GNOME (también `ubuntu:GNOME`,
+/// `pop:GNOME`...).
+pub(crate) fn desktop_is_gnome(lookup: impl Fn(&str) -> Option<String>) -> bool {
+    ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP"]
+        .into_iter()
+        .filter_map(lookup)
+        .any(|value| {
+            value
+                .split(':')
+                .any(|part| part.trim().eq_ignore_ascii_case("GNOME"))
+        })
+}
+
+/// true si un overlay interactivo a pantalla completa no puede colocarse.
+///
+/// Mutter no ofrece `zwlr_layer_shell_v1`: Rune cae a un toplevel que el
+/// compositor coloca bajo la barra superior, así que la imagen congelada se
+/// desplaza y la barra aparece dos veces.
+pub(crate) fn fullscreen_overlay_degraded(lookup: impl Fn(&str) -> Option<String>) -> bool {
+    detect(&lookup).is_wayland() && desktop_is_gnome(lookup)
+}
+
+/// [`fullscreen_overlay_degraded`] para el proceso actual.
+pub(crate) fn current_fullscreen_overlay_degraded() -> bool {
+    fullscreen_overlay_degraded(|name| std::env::var(name).ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,5 +193,44 @@ mod tests {
             detect_in(&[("CAPTURADOR_TEST_SESSION", "nonsense"), ("DISPLAY", ":0")]),
             Session::X11
         );
+    }
+
+    fn degraded_in(vars: &[(&str, &str)]) -> bool {
+        let vars: HashMap<&str, &str> = vars.iter().copied().collect();
+        fullscreen_overlay_degraded(|name| vars.get(name).map(|value| (*value).to_string()))
+    }
+
+    #[test]
+    fn gnome_on_wayland_cannot_place_a_fullscreen_overlay() {
+        for desktop in ["GNOME", "ubuntu:GNOME", "pop:GNOME", "gnome"] {
+            assert!(
+                degraded_in(&[
+                    ("XDG_SESSION_TYPE", "wayland"),
+                    ("XDG_CURRENT_DESKTOP", desktop)
+                ]),
+                "{desktop}"
+            );
+        }
+        assert!(degraded_in(&[
+            ("WAYLAND_DISPLAY", "wayland-0"),
+            ("XDG_SESSION_DESKTOP", "gnome")
+        ]));
+    }
+
+    #[test]
+    fn other_desktops_and_gnome_on_x11_keep_the_overlay() {
+        assert!(!degraded_in(&[
+            ("XDG_SESSION_TYPE", "wayland"),
+            ("XDG_CURRENT_DESKTOP", "KDE")
+        ]));
+        assert!(!degraded_in(&[
+            ("XDG_SESSION_TYPE", "wayland"),
+            ("XDG_CURRENT_DESKTOP", "sway")
+        ]));
+        assert!(!degraded_in(&[
+            ("XDG_SESSION_TYPE", "x11"),
+            ("XDG_CURRENT_DESKTOP", "GNOME")
+        ]));
+        assert!(!degraded_in(&[("XDG_SESSION_TYPE", "wayland")]));
     }
 }

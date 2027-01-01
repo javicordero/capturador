@@ -55,7 +55,8 @@ pub fn run() {
             .keep_running()
             .window_options(panel_window_options(start_hidden).windows(|_| panel_windows_options()))
             .on_focus(auto_hide_on_blur)
-            .on_window_geometry(panel_geometry);
+            .on_window_geometry(panel_geometry)
+            .on_reopen(reopen_panel);
         let main = panel.handle();
         let init_main = main.clone();
         let connect_hud = main.clone();
@@ -464,6 +465,14 @@ fn finish_startup(
         preferences::spawn_orphan_cleanup(path);
     }
     startup_mark("capturador.on_ready.work");
+}
+
+/// Volver a lanzar la app mientras corre (Linux, tras `rune::single_instance`)
+/// abre el panel: sin icono de bandeja visible es la única forma de recuperarlo.
+/// El default de Rune mostraría la última ventana oculta, que puede ser el aviso.
+fn reopen_panel(s: &mut State, _has_visible_windows: bool, _tx: &mut Tx) -> bool {
+    s.show_panel();
+    true
 }
 
 /// Crea la bandeja y su menú. Se llama desde [`finish_startup`]: el icono no

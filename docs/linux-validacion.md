@@ -625,11 +625,17 @@ cosas están degradadas o no existen:
 - **Sin posicionamiento de toplevel**: el compositor coloca el panel y el HUD;
   los hints de panel se ignoran. Los overlays solo funcionan de pleno derecho
   con layer-shell (GNOME no lo trae; puede caer a XWayland o a un toplevel
-  degradado).
+  degradado). En GNOME Wayland, Región no abre el selector a pantalla
+  completa (quedaba bajo la barra superior con la imagen congelada
+  desplazada, issue #16): pide ScreenCast y abre la ventana guiada, que recorta
+  y cose el scroll que hace el usuario a mano. Sin los plugins de PipeWire cae
+  al selector interactivo del portal.
 - **Atajos globales**: solo por el portal `GlobalShortcuts`, que puede pedir
   permiso y no garantiza tu combinación preferida. `PermissionDenied` no es lo
   mismo que `Conflict`.
-- **Bandeja**: solo aparece si hay host SNI.
+- **Bandeja**: solo aparece si hay host SNI. Sin host visible (GNOME sin
+  extensión) una captura no oculta el panel, y volver a lanzar la app abre el
+  panel de la instancia viva en lugar de avisar de que ya está abierta.
 
 Para probar solo el flujo de región ejecuta
 `cargo test --locked portal_region -- --ignored` y acepta una selección.
@@ -786,6 +792,11 @@ Marca cada punto como **pasa**, **falla** o **pendiente**.
 - [ ] El menú abre panel, Ajustes, historial, sesión y salir.
 - [ ] Clic en el icono hace lo documentado (activar/abrir).
 - [ ] Si reinicias la barra del escritorio, el icono vuelve o se informa.
+- [ ] GNOME sin extensión de bandeja: tras capturar el panel vuelve, y volver
+      a lanzar la app con el panel cerrado lo abre sin diálogo.
+- [ ] GNOME Wayland: Región abre la ventana guiada, sin barra superior
+      duplicada; recortar, bajar en la ventana original y Terminar cose el
+      scroll.
 
 ### 5.8 Atajos
 

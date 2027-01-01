@@ -986,7 +986,11 @@ pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String
 }
 
 fn capture(handle: &AppHandle<State>) -> Result<Option<Region>> {
+    // Sin layer-shell (GNOME) el selector a pantalla completa queda bajo la
+    // barra superior con la imagen desplazada: la ventana guiada también cose
+    // el scroll, que el usuario hace a mano.
     if crate::platform::session::current().is_wayland()
+        && !crate::platform::session::current_fullscreen_overlay_degraded()
         && desktop_capture::require_plugins(&["pipewiresrc", "videoconvert"]).is_ok()
     {
         match crate::platform::ScrollInjector::open() {

@@ -168,6 +168,9 @@ pub struct State {
     settings: Option<AppHandle<settings::Settings>>,
     pins: Option<pin_runtime::PinHost<Self>>,
     tray: Option<tray_runtime::TrayHost>,
+    /// Último estado conocido del host de bandeja; `None` sin bandeja o mientras se desconoce.
+    /// Sin un icono visible el panel es la única vía de vuelta y no se oculta al capturar.
+    tray_host_shown: Option<bool>,
     history: Arc<Mutex<Option<HistoryService>>>,
     store: Arc<Mutex<Option<Store>>>,
 }

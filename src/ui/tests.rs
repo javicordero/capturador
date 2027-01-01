@@ -189,7 +189,10 @@ fn session_toggle_updates_the_panel_message_in_the_active_language() {
 /// termina limpia sin runtime; finalizar no encadena otra.
 #[test]
 fn starting_a_session_starts_one_capture_and_finishing_starts_none() {
-    let mut state = State::default();
+    let mut state = State {
+        tray_host_shown: Some(true),
+        ..Default::default()
+    };
     assert!(state.panel_visibility.is_visible());
     state.toggle_session();
     assert!(state.batch.in_session());
@@ -296,7 +299,10 @@ fn toggle_session_starts_exactly_one_capture_and_finish_none() {
 /// captura: nunca finaliza. La finalización tiene su propia ranura.
 #[test]
 fn the_session_shortcut_captures_in_session_and_never_finishes() {
-    let mut state = State::default();
+    let mut state = State {
+        tray_host_shown: Some(true),
+        ..Default::default()
+    };
     assert!(!state.batch.in_session());
     state.session_shortcut();
     assert!(
@@ -834,7 +840,10 @@ fn a_capture_that_cannot_start_finishes_cleanly() {
 /// restaura al terminar (la queja del usuario: reaparecía toda la UX).
 #[test]
 fn a_capture_hides_the_panel_instead_of_bringing_it_back() {
-    let mut state = State::default();
+    let mut state = State {
+        tray_host_shown: Some(true),
+        ..Default::default()
+    };
     assert!(
         state.panel_visibility.is_visible(),
         "el panel arranca visible"
@@ -845,6 +854,24 @@ fn a_capture_hides_the_panel_instead_of_bringing_it_back() {
         "tras capturar solo queda el aviso, no el panel"
     );
     assert!(!state.panel_visibility.is_capturing());
+}
+
+/// Issue #16: en GNOME sin extensión de bandeja no hay icono, así que ocultar
+/// el panel dejaba la app sin ventana a la que volver.
+#[test]
+fn without_a_visible_tray_icon_a_capture_keeps_the_panel() {
+    for shown in [None, Some(false)] {
+        let mut state = State {
+            tray_host_shown: shown,
+            ..Default::default()
+        };
+        state.start_capture(CaptureMode::Region, false);
+        assert!(
+            state.panel_visibility.is_visible(),
+            "{shown:?}: el panel debe volver al terminar la captura"
+        );
+        assert!(!state.panel_visibility.is_capturing());
+    }
 }
 
 /// El aviso apilado con 1/3/N tarjetas crece de arriba a abajo, sin
