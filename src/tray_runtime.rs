@@ -548,6 +548,12 @@ impl TrayHost {
             self.tray.set_menu(menu_for(&status));
         }
     }
+
+    /// Si el escritorio muestra el icono: `None` mientras se desconoce. GNOME sin extensión
+    /// StatusNotifier no tiene host y el icono no se ve.
+    pub fn host_shown(&self) -> Option<bool> {
+        self.tray.host_shown()
+    }
 }
 
 impl Drop for TrayHost {

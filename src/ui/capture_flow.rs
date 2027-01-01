@@ -28,6 +28,12 @@ pub(super) fn capture_refusal(
     }
 }
 
+/// Si una captura puede dejar el panel oculto al terminar: solo cuando el
+/// icono de bandeja se ve y permite volver a abrirlo.
+pub(super) fn hides_panel_for_capture(tray_host_shown: Option<bool>) -> bool {
+    tray_host_shown == Some(true)
+}
+
 /// Qué ventanas ocultas por la captura pueden mostrarse de nuevo al terminar.
 ///
 /// Es la única política de restauración para éxito, error, cancelación y
@@ -206,8 +212,13 @@ impl State {
         // Una captura deja solo el aviso: si el panel estaba abierto se oculta
         // ahora y no se restaura al terminar. AutoHide es la única razón que no
         // es del usuario y que el estado acepta para ocultarlo; no marca la
-        // ocultación como intención del usuario.
-        if self.panel_visibility.is_visible() {
+        // ocultación como intención del usuario. Sin icono de bandeja visible
+        // (GNOME sin extensión) el panel vuelve al terminar: si no, la app
+        // quedaría sin ninguna ventana a la que volver.
+        if let Some(tray) = &self.tray {
+            self.tray_host_shown = tray.host_shown();
+        }
+        if self.panel_visibility.is_visible() && hides_panel_for_capture(self.tray_host_shown) {
             self.apply_panel(crate::panel_state::Event::HideRequested(
                 crate::panel_state::Reason::AutoHide,
             ));
@@ -425,6 +436,13 @@ impl State {
 mod tests {
     use super::*;
     use crate::panel_state::{Event, PanelState, Reason};
+
+    #[test]
+    fn only_a_visible_tray_icon_lets_a_capture_hide_the_panel() {
+        assert!(hides_panel_for_capture(Some(true)));
+        assert!(!hides_panel_for_capture(Some(false)));
+        assert!(!hides_panel_for_capture(None));
+    }
 
     #[test]
     fn a_visible_panel_is_restored_even_outside_a_session() {
