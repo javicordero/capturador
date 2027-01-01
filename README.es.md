@@ -73,7 +73,7 @@ Instalé un Arch Linux vacío y empecé a desarrollar cada aplicación que neces
 
 ## Descargar Capturador 1.1.2
 
-Probado en Linux y Windows. Linux requiere glibc 2.35 o posterior.
+Probado en Linux y Windows. Linux requiere glibc 2.35 o posterior. El instalador de Windows no está firmado, así que SmartScreen puede avisar. Se está solicitando la firma gratuita de SignPath Foundation: [Code signing policy](docs/code-signing-policy.md) (en inglés).
 
 | Plataforma | Descarga directa |
 | --- | --- |
@@ -217,7 +217,7 @@ Las compilaciones con canal firmado pueden consultar GitHub y descargar versione
 
 Capturador funciona sin conexión, sin cuentas ni telemetría. El historial y las preferencias se guardan en tu equipo. Los PNG temporales del portapapeles no se eliminan automáticamente.
 
-[Ajustes](docs/ajustes.md) · [Capturas de demostración](docs/capturas/README.md) · [Pruebas](docs/pruebas.md) · [Instalador de Windows](docs/instalador.md) · [Paquetes Linux](packaging/linux/README.md) · [Arquitectura](docs/fase-1.md) · [Licencia MIT](LICENSE) · [Licencias de terceros](packaging/TERCEROS.txt)
+[Ajustes](docs/ajustes.md) · [Capturas de demostración](docs/capturas/README.md) · [Pruebas](docs/pruebas.md) · [Instalador de Windows](docs/instalador.md) · [Paquetes Linux](packaging/linux/README.md) · [Arquitectura](docs/fase-1.md) · [Code signing policy](docs/code-signing-policy.md) · [Licencia MIT](LICENSE) · [Licencias de terceros](packaging/TERCEROS.txt)
 
 ---
 

@@ -340,6 +340,8 @@ Limitaciones conocidas:
 El artefacto no está firmado. Consecuencias: SmartScreen puede mostrar
 «Windows protegió su PC» y algunos antivirus pueden marcar el ejecutable o el
 desinstalador. No se debe desactivar SmartScreen ni el antivirus para instalar.
+El plan para firmarlo está en la
+[política de firma](../docs/code-signing-policy.md).
 
 Pasos cuando exista un certificado y una máquina con acceso al timestamp:
 
